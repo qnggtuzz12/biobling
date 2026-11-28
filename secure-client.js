@@ -61,14 +61,15 @@ window.BioBling = (() => {
         profile=session.profile;BioBling.onProfile?.(profile);if(profile?.status!=='approved')return;
       }
       const next=await call('/snapshot',{active:!document.hidden});if(currentEpoch!==epoch)return;
-      profile=next.profile;data=next;snapshotReceivedAt=Date.now();BioBling.onProfile?.(profile);notify();
+      const profileChanged=JSON.stringify(profile)!==JSON.stringify(next.profile);
+      profile=next.profile;data=next;snapshotReceivedAt=Date.now();if(profileChanged)BioBling.onProfile?.(profile);notify();
     }catch(e){
       if(e.reported||currentEpoch!==epoch)return;
       if(e.status===403){try{const s=await call('/session');if(currentEpoch===epoch){profile=s.profile;data={};notify(true);BioBling.onProfile?.(profile);}}catch(error){if(!error.reported)BioBling.onError?.(error);}}
       else BioBling.onError?.(e);
     }finally{loading=null;}})();return loading;
   }
-  function schedule(){clearTimeout(timer);if(auth?.currentUser)timer=setTimeout(async()=>{await refresh();schedule();},document.hidden?60000:15000);}
+  function schedule(){clearTimeout(timer);if(auth?.currentUser)timer=setTimeout(async()=>{if(!document.hidden)await refresh();schedule();},document.hidden?60000:15000);}
   async function mutate(path,body){const r=await call(path,body);await refresh();return r;}
   function splitLive(p){const key=p.split('/')[1],match=/^(\d+)_(.+)$/.exec(key||'');if(!match)throw Error('Lượt thi không hợp lệ.');return {userId:match[1],examCode:match[2]};}
   function ref(path){
@@ -96,7 +97,7 @@ window.BioBling = (() => {
         const base=await call('/catalog/read',{kind:p});const rows=modifier(base.value);
         await mutate('/catalog',{kind:p,rows,etag:base.etag});return {committed:true,snapshot:{val:()=>rows}};
       },
-      async push(value){return mutate('/signal',{...splitLive(p),kind:value.kind,content:value.content});},
+      async push(value){return call('/signal',{...splitLive(p),kind:value.kind,content:value.content});},
       async remove(){if(p.startsWith('status/'))return;return mutate('/live/remove',splitLive(p));}
     };
   }
