@@ -55,3 +55,8 @@ test('visible tabs renew presence, hidden tabs do not; cached status expires eve
  h.document.hidden=false;h.events.visibilitychange();await tick();assert.equal(h.requestBodies.at(-1).active,true);
  assert.equal(h.api.isOnline({state:'online'}),false);
 });
+test('submission captures answers at click time while pending work is awaited',async()=>{
+ const h=harness();await h.observe();const answers={mcq:{1:'A'},tf:{},sa:{1:'0'}};
+ const pending=h.api.submit('attempt',answers);answers.mcq[1]='B';answers.sa[1]='99';await pending;
+ const i=h.requests.findIndex(url=>url.endsWith('/attempt/submit'));assert.ok(i>=0);assert.deepEqual(h.requestBodies[i].answers,{mcq:{1:'A'},tf:{},sa:{1:'0'}});
+});

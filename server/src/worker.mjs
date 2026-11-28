@@ -156,10 +156,11 @@ export async function dispatch(path,body,identity,env,store){
   if(path==='/exam/archive') {requireAdmin(user);id(body.code);await store.transaction(`exams/${body.code}`,e=>{requireValue(e,'Không tìm thấy đề.',404);return {...e,archived:true};});return {ok:true};}
   if(path==='/attempt/start'){
     const code=id(body.code),exam=await store.get(`exams/${code}`);requireValue(exam&&!exam.archived&&canAccess(user,exam,true),'Không có quyền làm đề này.',403);
-    validateKeys(exam);const now=Date.now(),deadline=deadlineMs(exam.deadline);requireValue(!deadline||now<deadline,'Đề đã hết hạn.',403);
+    validateKeys(exam);const now=Date.now(),deadline=deadlineMs(exam.deadline);
     const attemptId=id(body.attemptId),slot=`attempts/${identity.uid}/${attemptId}`;
     const attempt=await store.transaction(slot,old=>{
       if(old){requireValue(old.examCode===code,'Lượt thi không khớp.',409);return old;}
+      requireValue(!deadline||now<deadline,'Đề đã hết hạn.',403);
       const timer=exam.isUnlimited?null:now+exam.timeLimit*60000;
       return {id:attemptId,uid:identity.uid,userId:user.id,examCode:code,examSnapshot:exam,startedAt:now,expiresAt:deadline&&timer?Math.min(timer,deadline):(deadline||timer),draft:{mcq:{},tf:{},sa:{}},draftSavedAt:now};
     });

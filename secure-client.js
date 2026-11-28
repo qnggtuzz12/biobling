@@ -131,9 +131,9 @@ window.BioBling = (() => {
     },
     async logout(){try{if(profile?.status==='approved')await call('/presence',{state:'offline'});}catch{}await auth.signOut();clear();},
     queueDraft(attemptId,answers){
-      clearTimeout(draftTimer);const snapshot=clone(answers);
-      draftTimer=setTimeout(()=>{draftPromise=draftPromise.catch(()=>{}).then(()=>call('/attempt/draft',{attemptId,answers:snapshot})).then(()=>{BioBling.onDraftSaved?.();}).catch(e=>BioBling.onDraftError?.(e));},800);
+      clearTimeout(draftTimer);const snapshot=clone(answers),draftEpoch=epoch;
+      draftTimer=setTimeout(()=>{draftPromise=draftPromise.catch(()=>{}).then(()=>{if(draftEpoch!==epoch)return;return call('/attempt/draft',{attemptId,answers:snapshot});}).then(()=>{if(draftEpoch===epoch)BioBling.onDraftSaved?.();}).catch(e=>BioBling.onDraftError?.(e));},800);
     },
-    async submit(attemptId,answers){clearTimeout(draftTimer);await draftPromise;const r=await mutate('/attempt/submit',{attemptId,answers});return r.result;}
+    async submit(attemptId,answers){clearTimeout(draftTimer);const snapshot=clone(answers),submitEpoch=epoch;await draftPromise;if(submitEpoch!==epoch)throw Error('Phiên đăng nhập đã thay đổi.');const r=await mutate('/attempt/submit',{attemptId,answers:snapshot});return r.result;}
   };
 })();

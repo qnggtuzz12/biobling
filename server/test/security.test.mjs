@@ -19,6 +19,14 @@ class MemoryStore {
 const env={OWNER_UID:'teacher',FIREBASE_PROJECT:'biobling',RELEASE_ENABLED:'true',ALLOWED_ORIGINS:'https://qnggtuzz12.github.io'};
 const as=uid=>({uid,email:uid+'@example.com',name:uid});
 const answers={mcq:{1:'B',2:'C'},tf:{1:{a:'Đ',b:'S',c:'Đ',d:'S'}},sa:{1:'0',2:'1.50'}};
+test('expired deadline permits resuming an existing attempt but never creating a new one',async()=>{
+ const s=new MemoryStore();await dispatch('/attempt/start',{code:'BIO_1',attemptId:'resume'},as('alice'),env,s);
+ await dispatch('/attempt/draft',{attemptId:'resume',answers},as('alice'),env,s);
+ s.data.exams.BIO_1.deadline=new Date(Date.now()-1000).toISOString();s.data.attempts.alice.resume.expiresAt=Date.now()-1000;
+ const resumed=await dispatch('/attempt/start',{code:'BIO_1',attemptId:'resume'},as('alice'),env,s);assert.deepEqual(resumed.answers,answers);
+ await assert.rejects(dispatch('/attempt/start',{code:'BIO_1',attemptId:'new'},as('alice'),env,s));
+ const submitted=await dispatch('/attempt/submit',{attemptId:'resume',answers:{mcq:{},tf:{},sa:{}}},as('alice'),env,s);assert.deepEqual(submitted.result.answers,answers);assert.equal(submitted.result.lateSubmission,true);
+});
 test('mentor emotes and banners reach only the intended student and survive draft updates',async()=>{
  const s=new MemoryStore();await dispatch('/attempt/start',{code:'BIO_1',attemptId:'signals'},as('alice'),env,s);
  await dispatch('/live',{examCode:'BIO_1',attemptId:'signals',data:{}},as('alice'),env,s);

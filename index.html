@@ -6005,7 +6005,7 @@
         examCode: String(activeExam.code),
         userId: String(currentUser.id),
         startedAt: activeDraftStartedAt || Date.now(),
-        expiresAt: activeExam.isUnlimited ? null : activeDraftExpiresAt,
+        expiresAt: activeDraftExpiresAt,
         answers: JSON.parse(JSON.stringify(studentLiveAnswers)),
         savedAt: Date.now()
       };
@@ -6049,7 +6049,7 @@
 
       if (currentUser && currentUser.role !== 'admin' && exam.deadline) {
         const deadlineDate = new Date(exam.deadline);
-        if (!isNaN(deadlineDate.getTime()) && Date.now() > deadlineDate.getTime()) {
+        if (!isNaN(deadlineDate.getTime()) && Date.now() > deadlineDate.getTime() && (forceFresh || !readExamDraft(exam))) {
           safeAlert(`Bài thi này đã hết hạn lúc ${formatDeadline(exam.deadline)}. Bạn không thể bắt đầu bài mới.`);
           return;
         }
@@ -6154,12 +6154,14 @@
         safeAlert('Chưa mở được bài học sinh. Vui lòng đóng phòng xem rồi thử lại.');
       }
     }
+    let examServerOffset = 0;
     async function prepareExamRoom(exam, reviewOnly = false, restoredDraft = null) {
       if(!reviewOnly){
         try{
           const attemptId=restoredDraft?.attemptId||makeExamAttemptId();
           const state=await BioBling.call('/attempt/start',{code:exam.code,attemptId});
           if(state.result){await BioBling.refresh();return openReviewExamDirectly(exam.code,null,state.result.id);}
+          examServerOffset=Number.isFinite(state.serverTime)?state.serverTime-Date.now():0;
           exam=state.exam;
           const localAnswers=restoredDraft?.answers;
           restoredDraft={attemptId:state.attemptId,startedAt:state.startedAt,expiresAt:state.expiresAt,answers:localAnswers||state.answers};
@@ -6675,14 +6677,14 @@
     }
 
     function pickLiveOption(q, opt) {
-      if (isLiveReviewMode) return;
+      if (isLiveReviewMode || examSubmitting || examDraftCompleted) return;
       studentLiveAnswers.mcq[q] = (studentLiveAnswers.mcq[q] === opt) ? null : opt;
       persistExamDraft();
       renderLiveExamAnswerSheet();
     }
 
     function pickLiveTfOption(q, sub, val) {
-      if (isLiveReviewMode) return;
+      if (isLiveReviewMode || examSubmitting || examDraftCompleted) return;
       if (!studentLiveAnswers.tf[q]) studentLiveAnswers.tf[q] = {};
       studentLiveAnswers.tf[q][sub] = (studentLiveAnswers.tf[q][sub] === val) ? null : val;
       persistExamDraft();
@@ -6690,7 +6692,7 @@
     }
 
     function pickLiveSaAnswer(q, val) {
-      if (isLiveReviewMode) return;
+      if (isLiveReviewMode || examSubmitting || examDraftCompleted) return;
       studentLiveAnswers.sa[q] = val;
       persistExamDraft();
       updateLiveProgress();
@@ -6760,7 +6762,7 @@
       clearInterval(examCountdownTimer);
       const disp = document.getElementById('liveExamTimer');
       const update = () => {
-        examTimeRemaining = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+        examTimeRemaining = Math.max(0, Math.ceil((expiresAt - (Date.now()+examServerOffset)) / 1000));
         const m = Math.floor(examTimeRemaining / 60);
         const sec = examTimeRemaining % 60;
         disp.innerText = `${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
@@ -6784,6 +6786,7 @@
     }
 
     function confirmExitExam() {
+      if(examSubmitting)return showToast('Đang nộp bài, vui lòng đợi xác nhận.');
       if (isLiveReviewMode) {
         exitExamToHome();
         return;
@@ -6830,6 +6833,7 @@
     }
 
     function exitExamToHome() {
+      if(examSubmitting)return showToast('Đang nộp bài, vui lòng đợi xác nhận.');
       liveOpenRequest++;
       detachStudentLiveMentorChatListener();
       exitExamFullscreenIfActive();
