@@ -19,6 +19,25 @@ class MemoryStore {
 const env={OWNER_UID:'teacher',FIREBASE_PROJECT:'biobling',RELEASE_ENABLED:'true',ALLOWED_ORIGINS:'https://qnggtuzz12.github.io'};
 const as=uid=>({uid,email:uid+'@example.com',name:uid});
 const answers={mcq:{1:'B',2:'C'},tf:{1:{a:'Đ',b:'S',c:'Đ',d:'S'}},sa:{1:'0',2:'1.50'}};
+test('five-minute absence cancels an attempt permanently; shorter absences resume and submitted work is preserved',async()=>{
+ const s=new MemoryStore();const start=id=>dispatch('/attempt/start',{code:'BIO_1',attemptId:id},as('alice'),env,s);
+ await start('away');await dispatch('/attempt/presence',{attemptId:'away',visible:false},as('alice'),env,s);
+ s.data.attempts.alice.away.absentSince=Date.now()-290000;
+ assert.equal((await dispatch('/attempt/presence',{attemptId:'away',visible:true},as('alice'),env,s)).cancelled,false);
+ s.data.attempts.alice.away.absentSince=Date.now()-301000;
+ assert.equal((await dispatch('/attempt/presence',{attemptId:'away',visible:true},as('alice'),env,s)).cancelled,true);
+ await assert.rejects(start('away'));await assert.rejects(dispatch('/attempt/submit',{attemptId:'away',answers},as('alice'),env,s));
+ await start('new');await dispatch('/attempt/submit',{attemptId:'new',answers},as('alice'),env,s);
+ s.data.attempts.alice.new.absentSince=Date.now()-900000;assert.equal((await dispatch('/attempt/presence',{attemptId:'new',visible:true},as('alice'),env,s)).cancelled,false);
+ await start('closed');s.data.attempts.alice.closed.lastSeenAt=Date.now()-321000;await assert.rejects(start('closed'));
+});
+test('signal acknowledgements are restricted to the recipient and retries deduplicate',async()=>{
+ const s=new MemoryStore();await dispatch('/attempt/start',{code:'BIO_1',attemptId:'sig'},as('alice'),env,s);await dispatch('/live',{examCode:'BIO_1',attemptId:'sig',data:{}},as('alice'),env,s);
+ const body={userId:'2',examCode:'BIO_1',signalId:'retry-1',kind:'banner',content:'Kiểm tra bài'};
+ await dispatch('/signal',body,as('teacher'),env,s);await dispatch('/signal',body,as('teacher'),env,s);
+ await dispatch('/signals/ack',{examCode:'BIO_1',ids:['retry-1'],userId:'2'},as('bob'),env,s);assert.equal(s.data.live[2].BIO_1.signals['retry-1'].receivedAt,undefined);
+ await dispatch('/signals/ack',{examCode:'BIO_1',ids:['retry-1']},as('alice'),env,s);assert.ok(s.data.live[2].BIO_1.signals['retry-1'].receivedAt);assert.equal(Object.keys(s.data.live[2].BIO_1.signals).length,1);
+});
 test('expired deadline permits resuming an existing attempt but never creating a new one',async()=>{
  const s=new MemoryStore();await dispatch('/attempt/start',{code:'BIO_1',attemptId:'resume'},as('alice'),env,s);
  await dispatch('/attempt/draft',{attemptId:'resume',answers},as('alice'),env,s);

@@ -2,6 +2,8 @@ import {Store,verifyIdentity} from './firebase.mjs';
 import {social} from './social.mjs';
 import {HttpError,requireValue,object,list,text,id,httpsUrl,classesOf,assigned,admin,canAccess,requireAdmin,safeUser,validateKeys,publicExam,cleanAnswers,grade,deadlineMs,studentSubmission} from './domain.mjs';
 
+function abandoned(a,now=Date.now()) {return !a.result && (a.cancelledAt || (Number.isFinite(a.absentSince)?now-a.absentSince>=300000:Number.isFinite(a.lastSeenAt)&&now-a.lastSeenAt>=320000));}
+const cancelledMessage='Lượt làm đã bị hủy vì rời bài quá 5 phút. Hãy bắt đầu lượt mới.';
 function owner(user,env){return admin(user) && user.uid===env.OWNER_UID;}
 function assertApproved(user){requireValue(user?.status==='approved','Tài khoản đang chờ giảng viên phê duyệt.',403);}
 function uidUser(accounts,uid){return Object.values(accounts||{}).find(u=>u.uid===uid);}
@@ -159,18 +161,30 @@ export async function dispatch(path,body,identity,env,store){
     validateKeys(exam);const now=Date.now(),deadline=deadlineMs(exam.deadline);
     const attemptId=id(body.attemptId),slot=`attempts/${identity.uid}/${attemptId}`;
     const attempt=await store.transaction(slot,old=>{
-      if(old){requireValue(old.examCode===code,'Lượt thi không khớp.',409);return old;}
+      if(old){requireValue(old.examCode===code,'Lượt thi không khớp.',409);return abandoned(old,now)?{...old,cancelledAt:old.cancelledAt||now}:{...old,lastSeenAt:now,absentSince:null};}
       requireValue(!deadline||now<deadline,'Đề đã hết hạn.',403);
       const timer=exam.isUnlimited?null:now+exam.timeLimit*60000;
-      return {id:attemptId,uid:identity.uid,userId:user.id,examCode:code,examSnapshot:exam,startedAt:now,expiresAt:deadline&&timer?Math.min(timer,deadline):(deadline||timer),draft:{mcq:{},tf:{},sa:{}},draftSavedAt:now};
+      return {id:attemptId,uid:identity.uid,userId:user.id,examCode:code,examSnapshot:exam,startedAt:now,lastSeenAt:now,expiresAt:deadline&&timer?Math.min(timer,deadline):(deadline||timer),draft:{mcq:{},tf:{},sa:{}},draftSavedAt:now};
     });
+    requireValue(!attempt.cancelledAt,cancelledMessage,409);
     return {attemptId,startedAt:attempt.startedAt,expiresAt:attempt.expiresAt,answers:attempt.draft||{},exam:publicExam(attempt.examSnapshot),result:attempt.result?studentSubmission(attempt.result,attempt.examSnapshot):null,serverTime:Date.now()};
+  }
+  if(path==='/attempt/presence'){
+    const key='attempts/'+identity.uid+'/'+id(body.attemptId),now=Date.now();
+    const a=await store.transaction(key,old=>{
+      requireValue(old&&old.uid===identity.uid,'Không tìm thấy lượt thi.',404);
+      if(old.result)return old;
+      if(abandoned(old,now))return {...old,cancelledAt:old.cancelledAt||now};
+      return body.visible===true?{...old,lastSeenAt:now,absentSince:null}:{...old,absentSince:old.absentSince??now};
+    });if(a.cancelledAt){await store.transaction('live/'+user.id+'/'+a.examCode,live=>live?.attemptId===a.id?{...live,status:'cancelled',updatedAt:now}:live);}
+    return {cancelled:!!a.cancelledAt,serverTime:now};
   }
   if(path==='/attempt/draft'||path==='/attempt/submit'){
     const attemptId=id(body.attemptId),slot=`attempts/${identity.uid}/${attemptId}`,submit=path.endsWith('/submit'),now=Date.now();
     const a=await store.transaction(slot,old=>{
       requireValue(old&&old.uid===identity.uid,'Không tìm thấy lượt thi.',404);
       requireValue(canAccess(user,old.examSnapshot,true),'Không còn quyền làm đề này.',403);
+      requireValue(!abandoned(old,now),cancelledMessage,409);
       if(old.result)return old; // Idempotent retry returns the first accepted result.
       const expired=old.expiresAt&&now>old.expiresAt;
       if(!submit)requireValue(!expired,'Đã hết giờ; hãy nộp bản nháp cuối cùng đã đồng bộ.',409);
@@ -193,19 +207,23 @@ export async function dispatch(path,body,identity,env,store){
   if(path==='/live'){
     id(body.examCode);const data=body.data||{},key=`${user.id}_${body.examCode}`;
     const mine=await store.get(`attempts/${identity.uid}/${id(body.attemptId)}`);requireValue(mine&&mine.examCode===body.examCode,'Lượt thi không hợp lệ.',403);
-    const next={attemptId:mine.id,sessionKey:key,userId:user.id,username:user.username,fullName:user.fullName,classNames:classesOf(user).join(', '),examCode:mine.examCode,examTitle:mine.examSnapshot.title,status:mine.result?'submitted':(data.status==='paused'?'paused':'active'),startedAt:mine.startedAt,expiresAt:mine.expiresAt,answers:mine.draft||{},updatedAt:Date.now(),totalItems:0};
+    const next={attemptId:mine.id,sessionKey:key,userId:user.id,username:user.username,fullName:user.fullName,classNames:classesOf(user).join(', '),examCode:mine.examCode,examTitle:mine.examSnapshot.title,status:mine.cancelledAt?'cancelled':mine.result?'submitted':(data.status==='paused'?'paused':'active'),startedAt:mine.startedAt,expiresAt:mine.expiresAt,answers:mine.draft||{},updatedAt:Date.now(),totalItems:0};
     const e=mine.examSnapshot;next.totalItems=Object.keys(e.mcqKeys||{}).length+Object.keys(e.tfKeys||{}).length+Object.keys(e.saKeys||{}).length;
     next.totalCount=next.totalItems;
     next.answeredCount=Object.keys(next.answers.mcq||{}).length+Object.values(next.answers.tf||{}).filter(x=>Object.keys(x).length===4).length+Object.keys(next.answers.sa||{}).length;
-    await store.patch(`live/${user.id}/${body.examCode}`,next);return {ok:true};
+    await store.transaction(`live/${user.id}/${body.examCode}`,old=>({...old,...next,signals:old?.attemptId&&old.attemptId!==mine.id?{}:old?.signals||{}}));return {ok:true};
+  }
+  if(path==='/signals/ack'){
+    const code=id(body.examCode);requireValue(Array.isArray(body.ids)&&body.ids.length<=20);
+    await store.transaction('live/'+user.id+'/'+code+'/signals',old=>{old=old||{};for(const key of body.ids){id(key);if(old[key])old[key].receivedAt=old[key].receivedAt||Date.now();}return old;});return {ok:true};
   }
   if(path==='/signals'){
     const code=id(body.examCode);return {signals:await store.get(`live/${user.id}/${code}/signals`)||{}};
   }
   if(path==='/signal'){
     requireAdmin(user);const target=id(body.userId),code=id(body.examCode),s=await store.get(`live/${target}/${code}`);requireValue(s,'Lượt thi không còn hoạt động.',404);
-    const signalId=crypto.randomUUID(),signal={senderName:user.fullName||user.username,kind:body.kind==='emote'?'emote':'banner',content:text(body.content,500,true),time:Date.now()};
-    await store.transaction(`live/${target}/${code}/signals`,old=>Object.fromEntries([...Object.entries(old||{}).sort((a,b)=>a[1].time-b[1].time).slice(-19),[signalId,signal]]));return {ok:true};
+    const signalId=body.signalId?id(body.signalId):crypto.randomUUID(),signal={senderName:user.fullName||user.username,kind:body.kind==='emote'?'emote':'banner',content:text(body.content,500,true),time:Date.now()};
+    await store.transaction(`live/${target}/${code}/signals`,old=>old?.[signalId]?old:Object.fromEntries([...Object.entries(old||{}).sort((a,b)=>a[1].time-b[1].time).slice(-19),[signalId,signal]]));return {ok:true,signalId};
   }
   if(path==='/live/remove'){requireAdmin(user);id(body.userId);id(body.examCode);await store.put(`live/${body.userId}/${body.examCode}`,null);return {ok:true};}
   if(path==='/presence') {await store.put(`status/${user.username}`,{state:body.state==='offline'?'offline':'online',lastChanged:Date.now()});return {ok:true};}

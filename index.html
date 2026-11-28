@@ -3879,6 +3879,7 @@
           </div>
         </div>
 
+        <div style="padding:7px 14px;font-size:11px;color:#92400e;background:#fffbeb;" role="note">Rời phòng thi, chuyển tab hoặc mất kết nối quá 5 phút: lượt làm sẽ bị hủy.</div>
         <div id="examDraftSaveStatus" class="draft-status" role="status" aria-live="polite">🔒 Bài làm được tự động lưu & đồng bộ Live</div>
         <div id="liveReviewStatsBanner" style="display:none; margin:6px 14px 0; padding:8px 10px; border-radius:9px; background:#f8fafc; border:1px solid #e2e8f0; font-size:11px; color:#334155;"></div>
         <div id="liveAnswerSheetList" style="flex:1; overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:14px;" class="custom-scrollbar"></div>
@@ -5280,10 +5281,11 @@
 
     function syncStudentLiveExamStateToRtdb() {
       if(!activeExam||isLiveReviewMode||!activeDraftAttemptId||!currentUser)return;
-      BioBling.call('/live',{examCode:activeExam.code,attemptId:activeDraftAttemptId,data:{status:'active'}}).catch(()=>{});
+      BioBling.call('/live',{examCode:activeExam.code,attemptId:activeDraftAttemptId,data:{status:document.hidden?'paused':'active'}}).catch(()=>{});
     }
 
     function markStudentLiveExamStatus(status) {
+      if(status==='paused'&&activeDraftAttemptId)BioBling.call('/attempt/presence',{attemptId:activeDraftAttemptId,visible:false}).catch(()=>{});
       if(activeExam&&activeDraftAttemptId)BioBling.call('/live',{examCode:activeExam.code,attemptId:activeDraftAttemptId,data:{status}}).catch(()=>{});
     }
 
@@ -5327,16 +5329,17 @@
         const raw = snap.val() || {};
         const entries = Object.entries(raw);
         if (!initialLoadDone) {
-          entries.forEach(([id]) => _seenSignalIds.add(id));
+          entries.filter(([,sig])=>sig.receivedAt).forEach(([id]) => _seenSignalIds.add(id));
           initialLoadDone = true;
-          return;
         }
         entries.forEach(([id, sig]) => {
-          if (!_seenSignalIds.has(id)) {
+          if (!document.hidden && document.getElementById('liveExamModal')?.classList.contains('open') && !isLiveReviewMode && !_seenSignalIds.has(id)) {
             _seenSignalIds.add(id);
             if(document.getElementById('liveExamModal')?.classList.contains('open') && !isLiveReviewMode)displayIncomingMentorSignal(sig);
           }
         });
+        const shown=entries.filter(([id,sig])=>_seenSignalIds.has(id)&&!sig.receivedAt).map(([id])=>id);
+        if(shown.length)BioBling.call('/signals/ack',{examCode:activeExam.code,ids:shown}).catch(()=>{});
       };
       _studentSignalRef.on('value', listener);
       const generation=signalPollGeneration,code=activeExam.code;
@@ -5367,8 +5370,8 @@
           time: Date.now()
         });
         showToast(kind === 'emote'
-          ? `Đã thả biểu tượng ${content} tới màn hình học viên!`
-          : `📡 Đã phát tín hiệu chạy qua màn hình học viên!`);
+          ? `Đã gửi biểu tượng ${content}; đang chờ học viên nhận.`
+          : `Đã gửi thông báo; đang chờ học viên nhận.`);
         return true;
       } catch (e) { safeAlert('Chưa gửi được: '+e.message); return false; }
     }
@@ -5449,9 +5452,10 @@
 
     function updateSpectatorRoomFromRealtime(sData) {
       if (!isLiveSpectatorMode || !activeExam || !sData || isAdminEditingExamKeys) return;
+      const changed=JSON.stringify(studentLiveAnswers)!==JSON.stringify(sData.answers||{});
       studentLiveAnswers = JSON.parse(JSON.stringify(sData.answers || { mcq: {}, tf: {}, sa: {} }));
       const sheet=document.getElementById('liveAnswerSheetList'), scroll=sheet?.scrollTop || 0;
-      renderLiveExamAnswerSheet();
+      if(changed)renderLiveExamAnswerSheet();
       if(sheet)sheet.scrollTop=scroll;
 
       const mcqKeys = activeExam.mcqKeys || {};
@@ -5460,8 +5464,10 @@
       const calc = computeScoreForAnswersAndKeys(studentLiveAnswers, mcqKeys, tfKeys, saKeys, !!activeExam.practiceOnly);
 
       setElText('spectatorStudentNameLabel', `👤 ${sData.fullName || sData.username} (@${sData.username})`);
-      setElText('spectatorLiveScoreLabel', `Đã làm: ${sData.answeredCount || 0}/${sData.totalCount || 0} · Điểm tạm tính: ${calc.finalScore !== null ? calc.finalScore + ' đ' : 'Luyện tập'} (${sData.status === 'active' ? 'Đang làm bài' : 'Đã nộp / Tạm dừng'})`);
-      showExamDraftStatus(`📡 Đang đồng bộ trực tiếp 1:1 với màn hình của ${sData.fullName || sData.username} (Cập nhật: ${sData.updatedAt ? formatDraftClock(sData.updatedAt) : 'vừa xong'})`);
+      setElText('spectatorLiveScoreLabel', `Đã làm: ${sData.answeredCount || 0}/${sData.totalCount || 0} · Điểm tạm tính: ${calc.finalScore !== null ? calc.finalScore + ' đ' : 'Luyện tập'} (${sData.status === 'cancelled' ? 'Đã hủy lượt làm' : sData.status === 'submitted' ? 'Đã nộp' : sData.status === 'active' ? 'Đang làm bài' : 'Đang rời bài'})`);
+      const signals=Object.values(sData.signals||{}),received=signals.filter(x=>x.receivedAt).length;
+      const age=Date.now()-(sData.updatedAt||0);
+      showExamDraftStatus(`${age>60000?'⚠️ Chưa có cập nhật mới hơn một phút.':'📡 Đang theo dõi.'} Thông báo đã hiển thị: ${received}/${signals.length}. Cập nhật: ${sData.updatedAt?formatDraftClock(sData.updatedAt):'chưa có'}`);
     }
 
     function returnToMultiProctorWallFromSpectator() {
@@ -6154,6 +6160,17 @@
         safeAlert('Chưa mở được bài học sinh. Vui lòng đóng phòng xem rồi thử lại.');
       }
     }
+    let examPresenceTimer,examPresenceBusy=false;
+    async function checkExamPresence() {
+      if(examPresenceBusy||!activeExam||isLiveReviewMode||examDraftCompleted||!activeDraftAttemptId)return;
+      const attempt=activeDraftAttemptId;examPresenceBusy=true;
+      try {
+        const result=await BioBling.call('/attempt/presence',{attemptId:attempt,visible:!document.hidden});
+        if(result.cancelled&&attempt===activeDraftAttemptId){clearExamDraft();examSubmitting=false;exitExamToHome();safeAlert('Lượt làm đã bị hủy vì rời bài quá 5 phút. Bạn cần bắt đầu lượt mới.');}
+      } catch(error){showExamDraftStatus('Chưa kết nối được máy chủ. Rời bài hoặc mất kết nối quá 5 phút có thể hủy lượt làm.',true);}
+      finally{examPresenceBusy=false;}
+    }
+    document.addEventListener('visibilitychange',()=>{checkExamPresence();});
     let examServerOffset = 0;
     async function prepareExamRoom(exam, reviewOnly = false, restoredDraft = null) {
       if(!reviewOnly){
@@ -6165,7 +6182,7 @@
           exam=state.exam;
           const localAnswers=restoredDraft?.answers;
           restoredDraft={attemptId:state.attemptId,startedAt:state.startedAt,expiresAt:state.expiresAt,answers:localAnswers||state.answers};
-        }catch(err){safeAlert(err.message);return;}
+        }catch(err){if(err.message.includes('Lượt làm đã bị hủy'))clearExamDraft(exam);safeAlert(err.message);return;}
       }
       if (!exam) {
         safeAlert("Lỗi: Không tìm thấy dữ liệu bài thi!");
@@ -6299,6 +6316,8 @@
         detachStudentLiveMentorChatListener();
       }
 
+      clearInterval(examPresenceTimer);
+      if(!reviewOnly){checkExamPresence();examPresenceTimer=setInterval(checkExamPresence,15000);}
       const examModal = document.getElementById('liveExamModal');
       examModal.classList.add('open');
       document.body.style.overflow = 'hidden';
@@ -6791,7 +6810,7 @@
         exitExamToHome();
         return;
       }
-      if (safeConfirm('Bài làm đã được tự động lưu trên thiết bị. Bạn có muốn rời phòng thi và quay lại làm tiếp sau không?\nLưu ý: đồng hồ của đề có giới hạn thời gian vẫn tiếp tục chạy.')) {
+      if (safeConfirm('Rời bài quá 5 phút sẽ hủy lượt làm, kể cả khi đã lưu bản nháp. Bài làm đã được tự động lưu trên thiết bị. Bạn có muốn rời phòng thi và quay lại làm tiếp sau không?\nLưu ý: đồng hồ của đề có giới hạn thời gian vẫn tiếp tục chạy.')) {
         persistExamDraft();
         markStudentLiveExamStatus('paused');
         detachStudentLiveMentorChatListener();
@@ -6834,7 +6853,7 @@
 
     function exitExamToHome() {
       if(examSubmitting)return showToast('Đang nộp bài, vui lòng đợi xác nhận.');
-      liveOpenRequest++;
+      liveOpenRequest++;clearInterval(examPresenceTimer);
       detachStudentLiveMentorChatListener();
       exitExamFullscreenIfActive();
       isAdminEditingExamKeys = false;
