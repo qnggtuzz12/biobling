@@ -193,7 +193,13 @@ export async function dispatch(path,body,identity,env,store){
       if(!submit)return {...old,draft:answers,draftSavedAt:now};
       const e=old.examSnapshot,result={...grade(answers,e),id:attemptId,attemptId,userId:user.id,username:user.username,fullName:user.fullName,classId:user.classId||'',examCode:e.code,examTitle:e.title,rawDocsUrl:e.rawDocsUrl,embedUrl:e.embedUrl,practiceOnly:!!e.practiceOnly,startedAt:new Date(old.startedAt).toISOString(),submittedAt:new Date(now).toISOString(),examUpdatedAt:e.updatedAt,gradedBy:'server',lateSubmission:!!expired,questionStructure:publicExam(e)};
       return {...old,result,draft:answers};
-    });return {result:a.result?studentSubmission(a.result,a.examSnapshot):null,savedAt:a.draftSavedAt};
+    });
+    if(a.result)await store.transaction(`live/${user.id}/${a.examCode}`,old=>old&&old.attemptId!==a.id?old:{...old,sessionKey:`${user.id}_${a.examCode}`,attemptId:a.id,userId:user.id,username:user.username,fullName:user.fullName,examCode:a.examCode,examTitle:a.examSnapshot.title,status:'submitted',answers:a.result.answers,updatedAt:Date.now(),submittedAt:a.result.submittedAt,score:a.result.score,totalCount:a.result.mcqTotal+a.result.tfTotalSubCount/4+a.result.saTotal,answeredCount:Object.keys(a.result.answers.mcq||{}).length+Object.values(a.result.answers.tf||{}).filter(x=>Object.keys(x).length===4).length+Object.keys(a.result.answers.sa||{}).length});
+    return {result:a.result?studentSubmission(a.result,a.examSnapshot):null,savedAt:a.draftSavedAt};
+  }
+  if(path==='/live/feed'){
+    requireAdmin(user);const rows=await store.get('live');
+    return {live_exams:Object.fromEntries(Object.values(rows||{}).flatMap(x=>Object.values(x||{})).filter(Boolean).map(s=>[s.sessionKey,s])),serverTime:Date.now()};
   }
   if(path==='/live/view'){
     requireAdmin(user);const target=id(body.userId),code=id(body.examCode);
@@ -211,7 +217,7 @@ export async function dispatch(path,body,identity,env,store){
     const e=mine.examSnapshot;next.totalItems=Object.keys(e.mcqKeys||{}).length+Object.keys(e.tfKeys||{}).length+Object.keys(e.saKeys||{}).length;
     next.totalCount=next.totalItems;
     next.answeredCount=Object.keys(next.answers.mcq||{}).length+Object.values(next.answers.tf||{}).filter(x=>Object.keys(x).length===4).length+Object.keys(next.answers.sa||{}).length;
-    await store.transaction(`live/${user.id}/${body.examCode}`,old=>({...old,...next,signals:old?.attemptId&&old.attemptId!==mine.id?{}:old?.signals||{}}));return {ok:true};
+    await store.transaction(`live/${user.id}/${body.examCode}`,old=>old?.attemptId===mine.id&&old.status==='submitted'&&next.status!=='submitted'?old:({...old,...next,signals:old?.attemptId&&old.attemptId!==mine.id?{}:old?.signals||{}}));return {ok:true};
   }
   if(path==='/signals/ack'){
     const code=id(body.examCode);requireValue(Array.isArray(body.ids)&&body.ids.length<=20);

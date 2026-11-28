@@ -19,6 +19,13 @@ class MemoryStore {
 const env={OWNER_UID:'teacher',FIREBASE_PROJECT:'biobling',RELEASE_ENABLED:'true',ALLOWED_ORIGINS:'https://qnggtuzz12.github.io'};
 const as=uid=>({uid,email:uid+'@example.com',name:uid});
 const answers={mcq:{1:'B',2:'C'},tf:{1:{a:'Đ',b:'S',c:'Đ',d:'S'}},sa:{1:'0',2:'1.50'}};
+test('live feed reports server-accepted submission without a client status call and denies students',async()=>{
+ const s=new MemoryStore();await dispatch('/attempt/start',{code:'BIO_1',attemptId:'feed'},as('alice'),env,s);
+ await dispatch('/attempt/submit',{attemptId:'feed',answers},as('alice'),env,s);
+ const feed=await dispatch('/live/feed',{},as('teacher'),env,s),row=feed.live_exams['2_BIO_1'];
+ assert.equal(row.status,'submitted');assert.equal(row.attemptId,'feed');assert.deepEqual(row.answers,answers);assert.equal(row.totalCount,5);assert.equal(row.answeredCount,5);
+ await assert.rejects(dispatch('/live/feed',{},as('alice'),env,s));
+});
 test('five-minute absence cancels an attempt permanently; shorter absences resume and submitted work is preserved',async()=>{
  const s=new MemoryStore();const start=id=>dispatch('/attempt/start',{code:'BIO_1',attemptId:id},as('alice'),env,s);
  await start('away');await dispatch('/attempt/presence',{attemptId:'away',visible:false},as('alice'),env,s);

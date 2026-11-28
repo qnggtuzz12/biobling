@@ -2529,6 +2529,12 @@
   .page-header > div { min-width:0; max-width:100%; }
   .modal-box input, .modal-box select { max-width:100%; box-sizing:border-box; }
 }
+#closeLiveWall,#closeExamRoom{position:absolute;right:14px;top:14px;width:36px;height:36px;padding:0!important;display:grid;place-items:center;border-radius:50%;background:#f0f6f2;color:#264b39;z-index:30}
+#liveProctorModal>.modal-box{position:relative;border-radius:22px;padding-top:24px!important}
+#liveProctorModal>.modal-box>div:first-child{padding-right:44px}
+#examRoomHeader{position:relative;padding-right:64px!important;flex-shrink:0;background:linear-gradient(110deg,#f0f8f3,#fff)!important}
+#adminSpectatorControlBar{background:#f0f8f3;border-bottom:1px solid #cde4d5;gap:12px}
+@media(max-width:650px){#examRoomHeader{gap:8px}#adminSpectatorControlBar{max-height:30vh;overflow:auto}#liveExamTitle{overflow-wrap:anywhere}}
 </style>
 </head>
 <body><div id="startupScreen" class="startup-screen" role="status" aria-live="polite"><div class="startup-card"><img src="favicon.png" alt="BioBling"><h1>Đang mở lớp học của bạn…</h1><p>Đang khôi phục phiên đăng nhập và chuẩn bị bài học.</p><div class="startup-spinner" aria-hidden="true"></div><div id="startupRetry" hidden><p>Chưa thể mở lớp học. Kiểm tra kết nối rồi thử tải lại.</p><button class="primary" onclick="location.reload()">Thử tải lại</button></div></div></div><script>window.startupWaitTimer=setTimeout(function(){document.getElementById('startupRetry').hidden=false;},12000);</script>
@@ -3639,7 +3645,7 @@
           <button type="button" class="secondary" onclick="clearFinishedLiveSessions()" style="font-size:11.5px; padding:7px 11px;" title="Dọn các phiên đã nộp xong khỏi màn hình giám sát">
             🧹 Dọn phiên đã nộp
           </button>
-          <button type="button" class="secondary" onclick="closeLiveProctorModal()">Đóng ✕</button>
+          <button type="button" class="secondary" id="closeLiveWall" aria-label="Đóng phòng giám sát" onclick="closeLiveProctorModal()">✕</button>
         </div>
       </div>
 
@@ -3759,7 +3765,7 @@
       <div id="examQuestionGroups"></div>
     </dialog>
     <!-- Header Phòng Thi -->
-    <div style="background:#fff; border-bottom:1px solid #e2e8f0; padding:10px 20px; display:flex; justify-content:space-between; align-items:center; z-index:20;">
+    <div id="examRoomHeader" style="background:#fff; border-bottom:1px solid #e2e8f0; padding:10px 20px; display:flex; justify-content:space-between; align-items:center; z-index:20;">
       <div style="display:flex; align-items:center; gap:12px;">
         <div style="background:#2563eb; color:#fff; width:34px; height:34px; border-radius:10px; display:grid; place-items:center;">
           <i class="fa-solid fa-file-signature"></i>
@@ -3787,8 +3793,8 @@
         <div id="liveExamTimerBox" style="background:#fff1f2; color:#e11d48; border:1px solid #fecdd3; padding:6px 14px; border-radius:8px; font-weight:700; font-family:monospace; font-size:14px; display:flex; align-items:center; gap:6px;">
           <i class="fa-solid fa-stopwatch"></i> <span id="liveExamTimer">45:00</span>
         </div>
-        <button onclick="confirmExitExam()" class="secondary" style="padding:6px 12px; font-size:11.5px; border-color:#cbd5e1;">
-          ✕ Thoát phòng thi
+        <button id="closeExamRoom" aria-label="Đóng phòng xem bài hoặc rời phòng thi" onclick="confirmExitExam()" class="secondary" style="padding:6px 12px; font-size:11.5px; border-color:#cbd5e1;">
+          ✕
         </button>
       </div>
     </div>
@@ -5476,8 +5482,11 @@
     }
 
     // Lắng nghe toàn bộ phòng thi Live cho Giảng viên / Admin
-    rtdb.ref('/live_exams').on('value', (snap) => {
-      liveExamsDataMap = snap.val() || {};
+    let liveFeedBusy=false,liveFeedFingerprint='',liveFeedCurrent=false;
+    function watchingLive(){return currentUser?.role==='admin'&&!document.hidden&&(isLiveSpectatorMode||document.getElementById('liveProctorModal')?.classList.contains('open'));}
+    function applyLiveFeed(data){
+      const fingerprint=JSON.stringify(data||{});if(fingerprint===liveFeedFingerprint)return;liveFeedFingerprint=fingerprint;
+      liveExamsDataMap = data || {};
       const now = Date.now();
       const activeList = Object.values(liveExamsDataMap).filter(item =>
         item && item.status === 'active' && (now - (item.updatedAt || 0) < 3 * 60 * 60 * 1000)
@@ -5490,18 +5499,36 @@
       if (isLiveSpectatorMode && spectatingSessionKey && liveExamsDataMap[spectatingSessionKey]) {
         updateSpectatorRoomFromRealtime(liveExamsDataMap[spectatingSessionKey]);
       }
-    });
+    }
+    async function refreshLiveFeed(){
+      if(!watchingLive()||liveFeedBusy)return;liveFeedBusy=true;const uid=currentUser.id;
+      try{const result=await BioBling.call('/live/feed');if(currentUser?.id===uid&&watchingLive()){liveFeedCurrent=true;applyLiveFeed(result.live_exams);}}
+      catch(error){liveFeedCurrent=false;if(isLiveSpectatorMode)showExamDraftStatus('Chưa cập nhật được phòng live. Đang thử kết nối lại…',true);}
+      finally{liveFeedBusy=false;}
+    }
+    setInterval(refreshLiveFeed,2000);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshLiveFeed();});
+    rtdb.ref('/live_exams').on('value',snap=>{if(!watchingLive()||!liveFeedCurrent)applyLiveFeed(snap.val());});
 
     function openLiveProctorModal() {
       renderLiveProctorModalContent();
-      document.getElementById('liveProctorModal')?.classList.add('open');
+      document.getElementById('liveProctorModal')?.classList.add('open');refreshLiveFeed();
     }
 
     function closeLiveProctorModal() {
       document.getElementById('liveProctorModal')?.classList.remove('open');
     }
 
-    function renderLiveProctorModalContent() {
+    function renderLiveProctorModalContent(){
+      const modal=document.getElementById('liveProctorModal'),focus=document.activeElement;
+      const drafts=[...modal.querySelectorAll('input[id]')].map(x=>({id:x.id,value:x.value}));
+      const focused=focus&&modal.contains(focus)?{id:focus.id,start:focus.selectionStart,end:focus.selectionEnd}:null,scroll=modal.scrollTop;
+      renderLiveProctorWall();
+      for(const draft of drafts){const input=document.getElementById(draft.id);if(input)input.value=draft.value;}
+      if(focused?.id){const input=document.getElementById(focused.id);if(input){input.focus({preventScroll:true});if(typeof focused.start==='number')input.setSelectionRange(focused.start,focused.end);}}
+      modal.scrollTop=scroll;
+    }
+    function renderLiveProctorWall() {
       const wallEl = document.getElementById('proctorMultiWallContainer');
       const filterSel = document.getElementById('proctorExamFilterSelect');
       if (!wallEl) return;
@@ -5574,7 +5601,7 @@
 
         const statusBadge = isActive
           ? `<span class="badge-online"><span class="status-dot status-online"></span>Đang thi Live</span>`
-          : `<span class="badge-offline">${s.status === 'submitted' ? 'Đã nộp bài' : 'Tạm rời'}</span>`;
+          : `<span class="badge-offline">${s.status === 'submitted' ? '✓ Đã nộp bài' : s.status==='cancelled'?'Đã hủy lượt':'Tạm rời'}</span>`;
 
         return `
           <div class="proctor-wall-card">
