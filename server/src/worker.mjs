@@ -40,15 +40,15 @@ function validateExam(input){
 async function snapshot(store,user,active=false){
   if(active)await store.put(`status/${user.username}`,{state:'online',lastChanged:Date.now()});
   const elevated=admin(user);
-  const [catalog,exams,accounts,attempts,legacy,live,status,legacyKeys]=await Promise.all([
-    store.get('catalog'),store.get('exams'),store.get('accounts'),store.get(elevated?'attempts':`attempts/${user.uid}`),store.get('legacySubmissions'),store.get(elevated?'live':`live/${user.id}`),store.get('status'),store.get('legacyPrivateKeys')
+  const [catalog,exams,accounts,attempts,legacy,live,status,legacyKeys,hidden]=await Promise.all([
+    store.get('catalog'),store.get('exams'),store.get('accounts'),store.get(elevated?'attempts':`attempts/${user.uid}`),store.get('legacySubmissions'),store.get(elevated?'live':`live/${user.id}`),store.get('status'),store.get('legacyPrivateKeys'),elevated?store.get('examHidden/'+user.uid):null
   ]);
   const submissions=elevated?Object.values(attempts||{}).flatMap(x=>Object.values(x||{})):Object.values(attempts||{});
   const mine=classesOf(user);
   const users=Object.values(accounts||{}).filter(u=>elevated||u.id===user.id||(u.status==='approved'&&classesOf(u).some(c=>mine.includes(c)))).map(u=>safeUser(u,elevated||u.id===user.id));
   const userNames=new Set(users.map(u=>u.username));
   const liveRows=elevated?Object.values(live||{}).flatMap(x=>Object.values(x||{})):Object.values(live||{});
-  return {profile:safeUser(user,true),classes:list(catalog?.classes).filter(c=>elevated||mine.includes(String(c.id))),
+  return {hiddenExamCodes:Object.entries(hidden||{}).filter(([,value])=>value===true).map(([code])=>code),profile:safeUser(user,true),classes:list(catalog?.classes).filter(c=>elevated||mine.includes(String(c.id))),
     sessions:list(catalog?.sessions).filter(s=>canAccess(user,s)),media:list(catalog?.media).filter(m=>canAccess(user,m)),users,
     exams:Object.values(exams||{}).filter(e=>!e.archived && canAccess(user,e,true)).map(e=>elevated?e:publicExam(e)),
     submissions:[...submissions.filter(a=>a.result).map(a=>elevated?{...a.result,gradingKeys:{mcq:a.examSnapshot.mcqKeys||{},tf:a.examSnapshot.tfKeys||{},sa:a.examSnapshot.saKeys||{}}}:studentSubmission(a.result,a.examSnapshot)),...Object.values(legacy||{}).filter(s=>elevated||String(s.userId)===String(user.id)).map(s=>elevated?{...s,...(legacyKeys?.[s.id]?{gradingKeys:legacyKeys[s.id]}:{})}:studentSubmission(s,legacyKeys?.[s.id]?{...s,mcqKeys:legacyKeys[s.id].mcq,tfKeys:legacyKeys[s.id].tf,saKeys:legacyKeys[s.id].sa}:null))],
@@ -120,6 +120,10 @@ export async function dispatch(path,body,identity,env,store){
     await store.put(`catalog/${body.kind}`,rows,current.etag);return {ok:true};
   }
   if(path==='/catalog/read') {requireAdmin(user);requireValue(['classes','sessions','media'].includes(body.kind));return store.request(`catalog/${body.kind}`);}
+  if(path==='/exam/visibility'){
+    requireAdmin(user);const code=id(body.code);requireValue(typeof body.hidden==='boolean');requireValue(await store.get('exams/'+code),'Không tìm thấy đề.',404);
+    await store.put('examHidden/'+identity.uid+'/'+code,body.hidden?true:null);return {ok:true};
+  }
   if(path==='/exam/regrade') {
     requireAdmin(user);const code=id(body.code),keys={mcqKeys:body.mcqKeys,tfKeys:body.tfKeys,saKeys:body.saKeys};validateKeys(keys);
     const shape=e=>JSON.stringify(['mcqKeys','tfKeys','saKeys'].map(k=>Object.keys(e[k]||{}).sort()));

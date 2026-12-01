@@ -2541,6 +2541,7 @@
 .live-monitor-count{display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border-radius:7px;background:#ffe4e6;color:#9f1239;font-size:11px;font-weight:600;white-space:nowrap}
 .live-monitor-count strong{font-variant-numeric:tabular-nums;font-weight:800}
 .review-correction{display:inline-flex;align-items:baseline;gap:4px;flex-wrap:wrap;padding:3px 7px;border-radius:6px;background:#dcfce7;color:#166534;font-size:11px;line-height:1.5;overflow-wrap:anywhere;max-width:100%}
+.exam-folded{margin-top:16px;border:1px solid #d9e7df;border-radius:14px;overflow:hidden;background:white}.exam-folded>summary{cursor:pointer;padding:14px 18px;background:#edf6f0;color:#23533c;font:700 13px/1.5 Inter,system-ui,sans-serif}.exam-folded[open]>summary{border-bottom:1px solid #d9e7df}
 </style>
 </head>
 <body><div id="startupScreen" class="startup-screen" role="status" aria-live="polite"><div class="startup-card"><img src="favicon.png" alt="BioBling"><h1>Đang mở lớp học của bạn…</h1><p>Đang khôi phục phiên đăng nhập và chuẩn bị bài học.</p><div class="startup-spinner" aria-hidden="true"></div><div id="startupRetry" hidden><p>Chưa thể mở lớp học. Kiểm tra kết nối rồi thử tải lại.</p><button class="primary" onclick="location.reload()">Thử tải lại</button></div></div></div><script>window.startupWaitTimer=setTimeout(function(){document.getElementById('startupRetry').hidden=false;},12000);</script>
@@ -3004,14 +3005,7 @@
                   <option value="test">Bài kiểm tra / Thi</option>
                   <option value="practice">Đề cương luyện tập</option>
                 </select>
-                <div class="exam-view-toggle" role="group" aria-label="Chế độ quan sát đề">
-                  <button type="button" id="btnExamViewTable" class="active" onclick="setExamListViewMode('table')" title="Dạng bảng gọn dễ nhìn, bao quát nhanh">
-                    <i class="fa-solid fa-table-list"></i> Bảng gọn dễ nhìn
-                  </button>
-                  <button type="button" id="btnExamViewGrid" onclick="setExamListViewMode('grid')" title="Dạng thẻ chi tiết">
-                    <i class="fa-solid fa-grip"></i> Dạng thẻ
-                  </button>
-                </div>
+
               </div>
             </div>
           </div>
@@ -5216,7 +5210,7 @@
     }
 
     function setExamListViewMode(mode) {
-      currentExamListViewMode = mode === 'grid' ? 'grid' : 'table';
+      currentExamListViewMode = 'table';
       document.getElementById('btnExamViewTable')?.classList.toggle('active', currentExamListViewMode === 'table');
       document.getElementById('btnExamViewGrid')?.classList.toggle('active', currentExamListViewMode === 'grid');
       renderExamsList();
@@ -5689,9 +5683,20 @@
       renderExamsList();
     }
 
+    function isExamFolded(exam,isAdmin){
+      return isAdmin?adminHiddenExamCodes.includes(String(exam.code)):examSubmissionsFor(exam.code,currentUser.id).length>0;
+    }
+    let adminHiddenExamCodes=[];
+    rtdb.ref('hiddenExamCodes').on('value',snap=>{adminHiddenExamCodes=snap.val()||[];renderExamsList();});
+    async function toggleExamHidden(code,button){
+      if(!requireAdmin())return;if(button)button.disabled=true;
+      try{await BioBling.mutate('/exam/visibility',{code:String(code),hidden:!adminHiddenExamCodes.includes(String(code))});renderExamsList();}
+      catch(error){safeAlert(error.message);}finally{if(button)button.disabled=false;}
+    }
     function renderExamsList() {
       const container = document.getElementById('examsCardsContainer');
       const secondaryToolbar = document.getElementById('examSecondaryToolbar');
+      const foldedOpen=!!container?.querySelector('details.exam-folded')?.open;
       if (!container) return;
 
       renderExamClassButtons();
@@ -5752,7 +5757,8 @@
       }
 
       // Chế độ 1: BẢNG GỌN DỄ QUAN SÁT (Mặc định) + Nút Xem Nhanh Đề Cỡ Lớn
-      if (currentExamListViewMode === 'table') {
+      {
+        const folded=visible.map(e=>isExamFolded(e,isAdmin));
         container.className = '';
         container.innerHTML = `
           <div class="exam-compact-table-wrap">
@@ -5817,6 +5823,7 @@
 
                   if (isAdmin) {
                     actionButtons += `
+                      <button type="button" class="secondary" style="padding:6px 10px;font-size:11.5px" onclick="toggleExamHidden(${escapeHTML(JSON.stringify(String(e.code)))},this)">${adminHiddenExamCodes.includes(String(e.code)) ? 'Hiện lại' : 'Tạm ẩn'}</button>
                       <button type="button" onclick="openAdminScoreboardModal(${escapeHTML(JSON.stringify(String(e.code)))})" class="secondary" style="padding:6px 10px; font-size:11.5px; color:#1e40af; border-color:#bfdbfe; background:#eff6ff;">
                         <i class="fa-solid fa-chart-column"></i> Bảng điểm
                       </button>
@@ -5888,125 +5895,21 @@
             </table>
           </div>
         `;
+        if(folded.some(Boolean)){
+          const table=container.querySelector('table'),rows=[...table.tBodies[0].rows];
+          const secondary=table.cloneNode(false);secondary.appendChild(table.tHead.cloneNode(true));const body=document.createElement('tbody');secondary.appendChild(body);
+          rows.forEach((row,i)=>{if(folded[i])body.appendChild(row);});
+          const details=document.createElement('details');details.className='exam-folded';details.open=foldedOpen;
+          const summary=document.createElement('summary');summary.textContent=(isAdmin?'Đề tạm ẩn':'Đề đã làm')+' ('+body.rows.length+') — Bấm để xem';details.appendChild(summary);
+          const wrapper=document.createElement('div');wrapper.className='exam-compact-table-wrap';wrapper.style.overflowX='auto';wrapper.appendChild(secondary);details.appendChild(wrapper);
+          if(!table.tBodies[0].rows.length)container.innerHTML='<div class="notice">'+(isAdmin?'Các đề trong bộ lọc này đang được tạm ẩn.':'Bạn đã làm tất cả đề trong danh sách này.')+'</div>';
+          container.appendChild(details);
+        }
         return;
       }
 
-      // Chế độ 2: DẠNG THẺ (Grid) có bổ sung nút Xem Đề Cỡ Lớn
-      container.className = 'grid-3';
-      container.innerHTML = visible.map(e => {
-        const countMcq = Object.keys(e.mcqKeys || e.keys || {}).length;
-        const countTf = Object.keys(e.tfKeys || {}).length;
-        const countSa = Object.keys(e.saKeys || {}).length;
-        const structureDesc = `${countMcq} TN · ${countTf} Đúng/Sai · ${countSa} T.Lời Ngắn`;
-
-        const isUnlimited = !!e.isUnlimited;
-        const isPractice = !!e.practiceOnly;
-        const timeBadge = isUnlimited ? 'Vô hạn thời gian' : `${e.timeLimit || 50} phút`;
-        const targetClassName = getAssignedClassNames(e, true);
-        const hasDeadline = !!e.deadline;
-        const deadlineDate = hasDeadline ? new Date(e.deadline) : null;
-        const isDeadlineValid = deadlineDate && !isNaN(deadlineDate.getTime());
-        const isOverdue = !!(isDeadlineValid && Date.now() > deadlineDate.getTime());
-
-        const myAttempts = !isAdmin && currentUser ? examSubmissionsFor(e.code,currentUser.id) : [];
-        const userSubmission = myAttempts.length ? myAttempts[myAttempts.length-1] : null;
-        const savedDraft = !isAdmin ? readExamDraft(e) : null;
-
-        let examActionHtml = '';
-        if (userSubmission && !isAdmin) {
-          const scoreText = userSubmission.practiceOnly ? 'Đã hoàn thành' : `${userSubmission.score} đ`;
-          const scores=myAttempts.filter(s=>!s.practiceOnly && s.score!==null && Number.isFinite(Number(s.score))).map(s=>Number(s.score));
-          const bestText=scores.length ? `Điểm cao nhất: ${Math.max(...scores).toFixed(2)}` : `${myAttempts.length} lượt luyện tập`;
-          examActionHtml = `
-            <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:12px; padding:10px 12px; margin-top:8px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;gap:8px;">
-                <span style="font-size:11px; font-weight:700; color:#166534;">ĐÃ NỘP ${myAttempts.length} LƯỢT</span>
-                <span style="font-size:13px; font-weight:800; color:#15803d;">${escapeHTML(scoreText)}</span>
-              </div>
-              <div style="font-size:10.5px;color:#5a7965;">${escapeHTML(bestText)} · Gần nhất: ${escapeHTML(formatExamSubmittedAt(userSubmission))}</div>
-              <div class="exam-v8-actions">
-                <button type="button" class="secondary" onclick="previewExamDocQuickly(${escapeHTML(JSON.stringify(String(e.code)))})"><i class="fa-solid fa-file-lines"></i> Xem đề</button>
-                <button type="button" class="secondary" onclick="openExamAttemptHistory(${escapeHTML(JSON.stringify(String(e.code)))})"><i class="fa-solid fa-clock-rotate-left"></i> Lịch sử (${myAttempts.length})</button>
-                <button type="button" class="secondary" onclick="openReviewExamDirectly(${escapeHTML(JSON.stringify(String(e.code)))})"><i class="fa-solid fa-eye"></i> Xem KQ</button>
-              </div>
-              ${!isOverdue ? `<div class="exam-v8-actions"><button type="button" class="primary" style="background:#217951" onclick="promptStartExam(${escapeHTML(JSON.stringify(String(e.code)))})"><i class="fa-solid fa-rotate"></i> ${savedDraft?'Tiếp tục lượt đang làm':'Làm lại bài (lượt '+(myAttempts.length+1)+')'}</button></div>` : '<small style="color:#b91c1c;display:block;margin-top:6px;">Đã hết hạn — chỉ xem được lịch sử bài nộp</small>'}
-              ${savedDraft?'<small style="color:#16814b;display:block;margin-top:7px">💾 Lượt đang làm đã lưu trên trình duyệt</small>':''}
-            </div>`;
-        } else if (!isAdmin && isOverdue) {
-          examActionHtml = `
-            <div class="card-foot" style="padding-top:10px; gap:8px;">
-              <button type="button" class="secondary" onclick="previewExamDocQuickly(${escapeHTML(JSON.stringify(String(e.code)))})"><i class="fa-solid fa-eye"></i> Xem đề</button>
-              <button class="secondary" disabled style="flex:1;justify-content:center;color:#b91c1c;border-color:#fecaca;background:#fef2f2;cursor:not-allowed;">Đã hết hạn</button>
-            </div>`;
-        } else {
-          examActionHtml = `
-            <div class="card-foot" style="padding-top:10px; gap:8px;">
-              <button type="button" class="secondary" style="padding:10px; font-size:12px; color:#0369a1; border-color:#bae6fd; background:#f0f9ff;" onclick="previewExamDocQuickly(${escapeHTML(JSON.stringify(String(e.code)))})">
-                <i class="fa-solid fa-eye"></i> Xem đề
-              </button>
-              <button class="primary" style="flex:1; justify-content:center; padding:10px; font-size:12.5px; background:#2563eb; border-color:#2563eb;" onclick="promptStartExam(${escapeHTML(JSON.stringify(String(e.code)))})">
-                <i class="fa-solid fa-pencil"></i> ${savedDraft ? '↩ Tiếp tục' : 'Làm Bài Ngay'}
-              </button>
-            </div>
-            ${savedDraft ? '<small style="color:#15803d;font-weight:650;">💾 Đã có bài làm lưu trên thiết bị này</small>' : ''}
-          `;
-        }
-
-        let adminActionsHtml = '';
-        if (isAdmin) {
-          adminActionsHtml = `
-            <div style="display:flex; gap:6px; align-items:center; margin-top:10px; border-top:1px solid #edf2ed; padding-top:10px; flex-wrap:wrap;">
-              <button type="button" onclick="openAdminScoreboardModal(${escapeHTML(JSON.stringify(String(e.code)))})" class="secondary" style="padding:5px 10px; font-size:11px; color:#1e40af; border-color:#bfdbfe; background:#eff6ff;">
-                <i class="fa-solid fa-chart-column"></i> Bảng điểm
-              </button>
-              <button onclick="previewExamDocQuickly(${escapeHTML(JSON.stringify(String(e.code)))})" class="secondary" style="padding:5px 10px; font-size:11px; color:#0369a1; border-color:#bae6fd; background:#f0f9ff;">
-                <i class="fa-solid fa-eye"></i> Xem đề
-              </button>
-              <button onclick="promptStartExam(${escapeHTML(JSON.stringify(String(e.code)))})" class="primary" style="padding:5px 10px; font-size:11px; background:#10b981; border-color:#10b981;">
-                Làm thử
-              </button>
-              <button onclick="editAdminExam('${escapeHTML(e.code)}')" class="secondary" style="padding:5px 10px; font-size:11px;">
-                Sửa
-              </button>
-              <button onclick="deleteAdminExam('${escapeHTML(e.code)}')" class="super-del-btn" style="padding:4px 8px; font-size:11px;">
-                Xóa
-              </button>
-            </div>
-          `;
-        }
-
-        return `
-          <div class="card">
-            <div class="card-top">
-              <div class="file-icon" style="background:${isPractice ? '#fef3c7' : '#e0f2fe'}; color:${isPractice ? '#b45309' : '#0284c7'};">
-                <i class="fa-solid fa-graduation-cap"></i>
-              </div>
-              <div style="display:flex; flex-direction:column; align-items:flex-end; gap:3px;">
-                <span class="tag ${isPractice ? 'session-badge' : 'status-done'}" style="font-size:10px;">
-                  ${isPractice ? 'Đề Cương Luyện Tập' : 'Bài Kiểm Tra / Thi'}
-                </span>
-                <span class="tag status-class" style="font-size:9.5px;">🏫 ${escapeHTML(targetClassName)}</span>
-              </div>
-            </div>
-
-            <h3 style="font-size:15px; margin:12px 0 4px;">${escapeHTML(e.title)}</h3>
-            <span style="font-size:11px; color:#64748b; font-family:monospace; font-weight:700;">Mã đề: ${escapeHTML(e.code)}</span>
-
-            <div style="background:#f8fafc; border:1px solid #edf2f7; border-radius:10px; padding:8px 10px; margin:10px 0; font-size:11.5px; color:#475569;">
-              <div>⏱️ Thời lượng: <strong>${timeBadge}</strong></div>
-              <div style="margin-top:2px;">📑 Cấu trúc: <strong>${structureDesc}</strong></div>
-              ${isDeadlineValid ? `<div style="margin-top:4px; color:${isOverdue ? '#b91c1c' : '#c2410c'}; font-weight:700;">📅 ${isOverdue ? 'Đã hết hạn' : 'Hạn làm bài'}: <strong>${escapeHTML(formatDeadline(e.deadline))}</strong></div>` : '<div style="margin-top:4px;color:#64748b;">📅 Hạn làm bài: <strong>Không giới hạn</strong></div>'}
-            </div>
-
-            ${examActionHtml}
-            ${adminActionsHtml}
-          </div>
-        `;
-      }).join('');
     }
 
-    // Bài làm được giữ lại sau khi đóng tab, F5, lỗi trình duyệt hoặc mất mạng.
-    // Đồng hồ dựa trên mốc kết thúc, không cộng lại thời gian khi tải trang.
     function examDraftKey(exam = activeExam) {
       if (!exam || !currentUser) return null;
       return EXAM_DRAFT_PREFIX + encodeURIComponent(String(currentUser.id)) + '_' + encodeURIComponent(String(exam.code));

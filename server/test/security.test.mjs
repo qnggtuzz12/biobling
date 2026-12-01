@@ -19,6 +19,13 @@ class MemoryStore {
 const env={OWNER_UID:'teacher',FIREBASE_PROJECT:'biobling',RELEASE_ENABLED:'true',ALLOWED_ORIGINS:'https://qnggtuzz12.github.io'};
 const as=uid=>({uid,email:uid+'@example.com',name:uid});
 const answers={mcq:{1:'B',2:'C'},tf:{1:{a:'Đ',b:'S',c:'Đ',d:'S'}},sa:{1:'0',2:'1.50'}};
+test('admin folding preferences persist, restore and never hide exams from students',async()=>{
+ const s=new MemoryStore();await dispatch('/exam/visibility',{code:'BIO_1',hidden:true},as('teacher'),env,s);
+ assert.deepEqual((await dispatch('/snapshot',{},as('teacher'),env,s)).hiddenExamCodes,['BIO_1']);
+ const student=await dispatch('/snapshot',{},as('alice'),env,s);assert.deepEqual(student.hiddenExamCodes,[]);assert.ok(student.exams.some(e=>e.code==='BIO_1'));assert.ok(student.submissions.some(x=>x.id==='s1'));
+ await assert.rejects(dispatch('/exam/visibility',{code:'BIO_1',hidden:true},as('alice'),env,s));
+ await dispatch('/exam/visibility',{code:'BIO_1',hidden:false},as('teacher'),env,s);assert.deepEqual((await dispatch('/snapshot',{},as('teacher'),env,s)).hiddenExamCodes,[]);
+});
 test('live feed reports server-accepted submission without a client status call and denies students',async()=>{
  const s=new MemoryStore();await dispatch('/attempt/start',{code:'BIO_1',attemptId:'feed'},as('alice'),env,s);
  await dispatch('/attempt/submit',{attemptId:'feed',answers},as('alice'),env,s);
