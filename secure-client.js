@@ -2,6 +2,7 @@
 window.BioBling = (() => {
   let auth, profile, data = {}, timer, loading, epoch=0, draftTimer, draftPromise=Promise.resolve(), loginPromise;
   let persistenceReady=false, persistenceError, expiryTimer, snapshotReceivedAt=0;
+  let hiddenVersion=0;const hiddenPending=new Map();
   const SESSION_MAX_AGE_MS=30*24*60*60*1000;
   const expiredMessage='Phiên đăng nhập đã đủ 30 ngày. Vui lòng đăng nhập Google lại để tiếp tục.';
   function loginError(error){
@@ -46,21 +47,23 @@ window.BioBling = (() => {
   }
   const normalized=p=>p.replace(/^\//,'');
   function valueAt(p){return p.split('/').reduce((v,k)=>v?.[k],data)??null;}
-  function notify(force=false){
-    for(const [p,set] of listeners){const value=valueAt(p),fingerprint=JSON.stringify(value);
+  function notify(force=false,onlyPath=null){
+    for(const [p,set] of listeners){if(onlyPath!==null&&p!==onlyPath)continue;const value=valueAt(p),fingerprint=JSON.stringify(value);
       for(const listener of set){if(force||listener.previous!==fingerprint){listener.previous=fingerprint;listener.cb({val:()=>clone(value)});}}
     }
   }
-  function clear(){data={};profile=null;epoch++;clearTimeout(timer);clearTimeout(expiryTimer);clearTimeout(draftTimer);notify(true);BioBling.onProfile?.(null);}
+  function clear(){hiddenVersion++;hiddenPending.clear();data={};profile=null;epoch++;clearTimeout(timer);clearTimeout(expiryTimer);clearTimeout(draftTimer);notify(true);BioBling.onProfile?.(null);}
   async function refresh(){
     if(loading)return loading;if(!auth?.currentUser)return;
-    const currentEpoch=epoch;
+    const currentEpoch=epoch,hiddenAtStart=hiddenVersion;
     loading=(async()=>{try{
       if(profile?.status!=='approved'){
         const session=await call('/session');if(currentEpoch!==epoch)return;
         profile=session.profile;BioBling.onProfile?.(profile);if(profile?.status!=='approved')return;
       }
       const next=await call('/snapshot',{active:!document.hidden});if(currentEpoch!==epoch)return;
+      if(hiddenAtStart!==hiddenVersion)next.hiddenExamCodes=data.hiddenExamCodes||[];
+      const hiddenSet=new Set(next.hiddenExamCodes||[]);for(const [code,hidden] of hiddenPending){if(hidden)hiddenSet.add(code);else hiddenSet.delete(code);}next.hiddenExamCodes=[...hiddenSet];
       const profileChanged=JSON.stringify(profile)!==JSON.stringify(next.profile);
       profile=next.profile;data=next;snapshotReceivedAt=Date.now();if(profileChanged)BioBling.onProfile?.(profile);notify();
     }catch(e){
@@ -113,6 +116,15 @@ window.BioBling = (() => {
     };}
   };}};
   return {call,mutate,refresh,ref,db,loginError,get profile(){return profile;},get auth(){return auth;},
+    async setExamHidden(code,hidden){
+      code=String(code);if(hiddenPending.has(code))return;
+      const mine=epoch,previous=(data.hiddenExamCodes||[]).includes(code);
+      const apply=value=>{const set=new Set(data.hiddenExamCodes||[]);if(value)set.add(code);else set.delete(code);data.hiddenExamCodes=[...set];notify(false,'hiddenExamCodes');};
+      hiddenPending.set(code,hidden);hiddenVersion++;apply(hidden);
+      try{return await call('/exam/visibility',{code,hidden});}
+      catch(error){if(mine===epoch)apply(previous);throw error;}
+      finally{if(mine===epoch){hiddenPending.delete(code);hiddenVersion++;}}
+    },
     isOnline(status){const now=Number(data.serverTime)+Math.max(0,Date.now()-snapshotReceivedAt);return status?.state==='online'&&Number.isFinite(status.lastChanged)&&now>=status.lastChanged&&now-status.lastChanged<90000;},
     init(){auth=firebase.auth();preparePersistence();auth.onAuthStateChanged(async user=>{
       clear();if(!user){BioBling.onReady?.();return;}

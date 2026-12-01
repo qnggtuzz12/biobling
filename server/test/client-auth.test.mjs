@@ -14,7 +14,7 @@ function harness(age=0){
   const context=vm.createContext({firebase,Date:class extends Date{static now(){return now;}},document:{hidden:false,addEventListener:(type,cb)=>{events[type]=cb;}},setTimeout:(cb,delay)=>{timers.set(++timerId,{cb,delay});return timerId;},clearTimeout:id=>timers.delete(id),fetch:async(url,options)=>{requests.push(url);requestBodies.push(JSON.parse(options.body));return {ok:true,json:async()=>({profile:{uid:'student',status:'approved'},users:[],serverTime:now-3600000})};}});
   context.window=context;context.BIOBLING_API_URL='https://biobling-api.example.workers.dev';vm.runInContext(source,context);
   const api=context.BioBling;api.onError=e=>errors.push(e);api.onProfile=p=>profiles.push(p);api.init();
-  return {api,auth,user,persist,requests,requestBodies,errors,profiles,timers,events,document:context.document,observe:()=>observer(auth.currentUser),advance:ms=>{now+=ms;},get popupCalls(){return popupCalls;},get signouts(){return signouts;}};
+  return {context,api,auth,user,persist,requests,requestBodies,errors,profiles,timers,events,document:context.document,observe:()=>observer(auth.currentUser),advance:ms=>{now+=ms;},get popupCalls(){return popupCalls;},get signouts(){return signouts;}};
 }
 test('persistent login is prepared once and popup opens in click call without awaiting storage',async()=>{
   const h=harness();await tick();assert.deepEqual(h.persist,['local']);
@@ -59,4 +59,23 @@ test('submission captures answers at click time while pending work is awaited',a
  const h=harness();await h.observe();const answers={mcq:{1:'A'},tf:{},sa:{1:'0'}};
  const pending=h.api.submit('attempt',answers);answers.mcq[1]='B';answers.sa[1]='99';await pending;
  const i=h.requests.findIndex(url=>url.endsWith('/attempt/submit'));assert.ok(i>=0);assert.deepEqual(h.requestBodies[i].answers,{mcq:{1:'A'},tf:{},sa:{1:'0'}});
+});
+
+test('exam hide updates immediately, sends one write and does not reload the snapshot',async()=>{
+ const h=harness();await h.observe();const seen=[];h.api.ref('hiddenExamCodes').on('value',s=>seen.push(JSON.parse(JSON.stringify(s.val()))));const before=h.requests.length;
+ const write=h.api.setExamHidden('BIO_1',true);assert.deepEqual(seen.at(-1),['BIO_1']);await h.api.setExamHidden('BIO_1',true);await write;
+ assert.equal(h.requests.length,before+1);assert.ok(h.requests.at(-1).endsWith('/exam/visibility'));
+});
+test('failed hide restores its previous state and allows a retry',async()=>{
+ const h=harness();await h.observe();const seen=[];h.api.ref('hiddenExamCodes').on('value',s=>seen.push(JSON.parse(JSON.stringify(s.val()))));
+ const original=h.context.fetch;h.context.fetch=async()=>{throw Error('Offline');};
+ await assert.rejects(h.api.setExamHidden('BIO_1',true));assert.deepEqual(seen.at(-1),[]);
+ h.context.fetch=original;await h.api.setExamHidden('BIO_1',true);assert.deepEqual(seen.at(-1),['BIO_1']);
+});
+test('a snapshot started before a hide cannot undo the confirmed change',async()=>{
+ const h=harness();await h.observe();const seen=[];h.api.ref('hiddenExamCodes').on('value',s=>seen.push(JSON.parse(JSON.stringify(s.val()))));const original=h.context.fetch;let resolve;
+ h.context.fetch=async(url,opts)=>url.endsWith('/snapshot')?new Promise(r=>{resolve=r;}):original(url,opts);
+ const refresh=h.api.refresh();await tick();await h.api.setExamHidden('BIO_1',true);
+ resolve({ok:true,json:async()=>({profile:{uid:'student',status:'approved'},users:[],hiddenExamCodes:[]})});await refresh;
+ assert.deepEqual(seen.at(-1),['BIO_1']);
 });

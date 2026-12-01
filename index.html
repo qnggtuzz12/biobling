@@ -5686,12 +5686,14 @@
     function isExamFolded(exam,isAdmin){
       return isAdmin?adminHiddenExamCodes.includes(String(exam.code)):examSubmissionsFor(exam.code,currentUser.id).length>0;
     }
-    let adminHiddenExamCodes=[];
-    rtdb.ref('hiddenExamCodes').on('value',snap=>{adminHiddenExamCodes=snap.val()||[];renderExamsList();});
+    let adminHiddenExamCodes=[];const examHiddenSaving=new Set();
+    rtdb.ref('hiddenExamCodes').on('value',snap=>{const next=snap.val()||[];if(JSON.stringify(next.slice().sort())===JSON.stringify(adminHiddenExamCodes.slice().sort()))return;adminHiddenExamCodes=next;if(document.querySelector('.page.active')?.id==='exams')renderExamsList();});
     async function toggleExamHidden(code,button){
-      if(!requireAdmin())return;if(button)button.disabled=true;
-      try{await BioBling.mutate('/exam/visibility',{code:String(code),hidden:!adminHiddenExamCodes.includes(String(code))});renderExamsList();}
-      catch(error){safeAlert(error.message);}finally{if(button)button.disabled=false;}
+      if(!requireAdmin())return;code=String(code);if(examHiddenSaving.has(code))return;
+      examHiddenSaving.add(code);
+      try{await BioBling.setExamHidden(code,!adminHiddenExamCodes.includes(code));}
+      catch(error){safeAlert('Chưa lưu được thay đổi. Đề đã trở về vị trí trước đó. '+error.message);}
+      finally{examHiddenSaving.delete(code);document.querySelectorAll('[data-exam-hide]').forEach(btn=>{if(btn.dataset.examHide===code){btn.disabled=false;btn.textContent=adminHiddenExamCodes.includes(code)?'Hiện lại':'Tạm ẩn';}});}
     }
     function renderExamsList() {
       const container = document.getElementById('examsCardsContainer');
@@ -5758,9 +5760,13 @@
 
       // Chế độ 1: BẢNG GỌN DỄ QUAN SÁT (Mặc định) + Nút Xem Nhanh Đề Cỡ Lớn
       {
-        const folded=visible.map(e=>isExamFolded(e,isAdmin));
+        const byExam=new Map();
+        for(const sub of studentSubmissions){if(!isAdmin&&String(sub.userId)!==String(currentUser.id))continue;const key=String(sub.examCode);if(!byExam.has(key))byExam.set(key,[]);byExam.get(key).push(sub);}
+        for(const rows of byExam.values())rows.sort(compareExamSubmissions);
+        const hiddenCodes=new Set(adminHiddenExamCodes),primary=[],foldedExams=[];
+        for(const e of visible)(isAdmin?hiddenCodes.has(String(e.code)):(byExam.get(String(e.code))||[]).length>0)?foldedExams.push(e):primary.push(e);
         container.className = '';
-        container.innerHTML = `
+        const renderTable=items=> `
           <div class="exam-compact-table-wrap">
             <table class="exam-compact-table">
               <thead>
@@ -5774,7 +5780,7 @@
                 </tr>
               </thead>
               <tbody>
-                ${visible.map((e, idx) => {
+                ${items.map((e, idx) => {
                   const countMcq = Object.keys(e.mcqKeys || e.keys || {}).length;
                   const countTf = Object.keys(e.tfKeys || {}).length;
                   const countSa = Object.keys(e.saKeys || {}).length;
@@ -5786,10 +5792,10 @@
                   const isDeadlineValid = deadlineDate && !isNaN(deadlineDate.getTime());
                   const isOverdue = !!(isDeadlineValid && Date.now() > deadlineDate.getTime());
 
-                  const myAttempts = !isAdmin && currentUser ? examSubmissionsFor(e.code, currentUser.id) : [];
+                  const myAttempts = !isAdmin && currentUser ? (byExam.get(String(e.code))||[]) : [];
                   const userSubmission = myAttempts.length ? myAttempts[myAttempts.length - 1] : null;
                   const savedDraft = !isAdmin ? readExamDraft(e) : null;
-                  const allExamSubs = isAdmin ? examSubmissionsFor(e.code) : [];
+                  const allExamSubs = isAdmin ? (byExam.get(String(e.code))||[]) : [];
 
                   let statusCol = '';
                   if (isAdmin) {
@@ -5823,7 +5829,7 @@
 
                   if (isAdmin) {
                     actionButtons += `
-                      <button type="button" class="secondary" style="padding:6px 10px;font-size:11.5px" onclick="toggleExamHidden(${escapeHTML(JSON.stringify(String(e.code)))},this)">${adminHiddenExamCodes.includes(String(e.code)) ? 'Hiện lại' : 'Tạm ẩn'}</button>
+                      <button type="button" class="secondary" style="padding:6px 10px;font-size:11.5px" data-exam-hide="${escapeHTML(e.code)}" ${examHiddenSaving.has(String(e.code))?'disabled':''} onclick="toggleExamHidden(${escapeHTML(JSON.stringify(String(e.code)))},this)">${examHiddenSaving.has(String(e.code))?'Đang lưu…':hiddenCodes.has(String(e.code))?'Hiện lại':'Tạm ẩn'}</button>
                       <button type="button" onclick="openAdminScoreboardModal(${escapeHTML(JSON.stringify(String(e.code)))})" class="secondary" style="padding:6px 10px; font-size:11.5px; color:#1e40af; border-color:#bfdbfe; background:#eff6ff;">
                         <i class="fa-solid fa-chart-column"></i> Bảng điểm
                       </button>
@@ -5895,15 +5901,13 @@
             </table>
           </div>
         `;
-        if(folded.some(Boolean)){
-          const table=container.querySelector('table'),rows=[...table.tBodies[0].rows];
-          const secondary=table.cloneNode(false);secondary.appendChild(table.tHead.cloneNode(true));const body=document.createElement('tbody');secondary.appendChild(body);
-          rows.forEach((row,i)=>{if(folded[i])body.appendChild(row);});
+        container.innerHTML=primary.length?renderTable(primary):'<div class="notice">'+(isAdmin?'Các đề trong bộ lọc này đang được tạm ẩn.':'Bạn đã làm tất cả đề trong danh sách này.')+'</div>';
+        if(foldedExams.length){
           const details=document.createElement('details');details.className='exam-folded';details.open=foldedOpen;
-          const summary=document.createElement('summary');summary.textContent=(isAdmin?'Đề tạm ẩn':'Đề đã làm')+' ('+body.rows.length+') — Bấm để xem';details.appendChild(summary);
-          const wrapper=document.createElement('div');wrapper.className='exam-compact-table-wrap';wrapper.style.overflowX='auto';wrapper.appendChild(secondary);details.appendChild(wrapper);
-          if(!table.tBodies[0].rows.length)container.innerHTML='<div class="notice">'+(isAdmin?'Các đề trong bộ lọc này đang được tạm ẩn.':'Bạn đã làm tất cả đề trong danh sách này.')+'</div>';
-          container.appendChild(details);
+          const summary=document.createElement('summary');summary.textContent=(isAdmin?'Đề tạm ẩn':'Đề đã làm')+' ('+foldedExams.length+') — Bấm để xem';details.appendChild(summary);
+          const body=document.createElement('div');details.appendChild(body);let built=false;
+          const build=()=>{if(!details.open||built)return;body.innerHTML=renderTable(foldedExams);built=true;};
+          details.addEventListener('toggle',build);build();container.appendChild(details);
         }
         return;
       }
