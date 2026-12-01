@@ -110,5 +110,9 @@ export function answerFeedback(answers,exam) {
 }
 export function studentSubmission(s,exam=null) {
   const {gradingKeys,examSnapshot,privateKeys, ...safe}=s;
-  return exam?{...safe,questionStructure:publicExam(exam),feedback:answerFeedback(s.answers,exam)}:safe;
+  if(!exam)return safe;
+  const feedback=answerFeedback(s.answers,exam),corrections={mcq:{},tf:{},sa:{}};
+  for(const part of ['mcq','sa'])for(const [q,status] of Object.entries(feedback[part]))if(status==='wrong')corrections[part][q]=exam[part+'Keys'][q];
+  for(const [q,subs] of Object.entries(feedback.tf))for(const [sub,status] of Object.entries(subs))if(status==='wrong'){corrections.tf[q]??={};corrections.tf[q][sub]=exam.tfKeys[q][sub];}
+  return {...safe,questionStructure:publicExam(exam),feedback,corrections};
 }

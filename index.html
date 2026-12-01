@@ -2540,6 +2540,7 @@
 .live-monitor-dot{width:7px;height:7px;flex-shrink:0;background:#e11d48;border-radius:50%;box-shadow:0 0 0 3px #ffe4e6}
 .live-monitor-count{display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border-radius:7px;background:#ffe4e6;color:#9f1239;font-size:11px;font-weight:600;white-space:nowrap}
 .live-monitor-count strong{font-variant-numeric:tabular-nums;font-weight:800}
+.review-correction{display:inline-flex;align-items:baseline;gap:4px;flex-wrap:wrap;padding:3px 7px;border-radius:6px;background:#dcfce7;color:#166534;font-size:11px;line-height:1.5;overflow-wrap:anywhere;max-width:100%}
 </style>
 </head>
 <body><div id="startupScreen" class="startup-screen" role="status" aria-live="polite"><div class="startup-card"><img src="favicon.png" alt="BioBling"><h1>Đang mở lớp học của bạn…</h1><p>Đang khôi phục phiên đăng nhập và chuẩn bị bài học.</p><div class="startup-spinner" aria-hidden="true"></div><div id="startupRetry" hidden><p>Chưa thể mở lớp học. Kiểm tra kết nối rồi thử tải lại.</p><button class="primary" onclick="location.reload()">Thử tải lại</button></div></div></div><script>window.startupWaitTimer=setTimeout(function(){document.getElementById('startupRetry').hidden=false;},12000);</script>
@@ -5143,6 +5144,7 @@
       const reviewExam = {
         ...exam,
         feedback: submission.feedback || null,
+        corrections: submission.corrections || null,
         ...(submission.questionStructure || {}),
         mcqKeys: JSON.parse(JSON.stringify(masterMcq)),
         tfKeys: JSON.parse(JSON.stringify(masterTf)),
@@ -6462,6 +6464,12 @@
 
     function renderLiveExamAnswerSheet() {
       const feedback = activeExam?.feedback;
+      const correctionLabel=(part,q,sub)=>{
+        const value=sub?activeExam?.corrections?.[part]?.[q]?.[sub]:activeExam?.corrections?.[part]?.[q];
+        if(value===undefined||value===null)return '';
+        const label=part==='tf'?(value==='Đ'?'Đúng':'Sai'):String(value);
+        return '<span class="review-correction">Đáp án đúng: <strong>'+escapeHTML(label)+'</strong></span>';
+      };
       const revealKeys = isLiveReviewMode && !activeExam?.answersHidden;
       const showCorrectAnswers = isLiveReviewMode && (revealKeys || !!feedback);
       // Firebase omits empty maps; an unanswered section is valid, including old attempts.
@@ -6523,7 +6531,7 @@
             } else if (isQuestionCorrect) {
               statusBadge = `<span class="correct-pill">✓ Đúng</span>`;
             } else {
-              statusBadge = `<span class="wrong-pill">✕ Sai (Chọn ${escapeHTML(userPick)})</span>`;
+              statusBadge = `<span class="wrong-pill">✕ Sai (Chọn ${escapeHTML(userPick)})</span>${correctionLabel('mcq',q)}`;
             }
           }
 
@@ -6589,7 +6597,7 @@
             if (showCorrectAnswers) {
               if (isSubBlank) subBadge = `<span class="unanswered-pill" style="font-size:9.5px;padding:1px 6px;">⚪ Chưa làm</span>`;
               else if (isSubCorrect) subBadge = `<span class="correct-pill" style="font-size:9.5px;padding:1px 6px;">✓ Đúng</span>`;
-              else subBadge = `<span class="wrong-pill" style="font-size:9.5px;padding:1px 6px;">✕ Sai</span>`;
+              else subBadge = `<span class="wrong-pill" style="font-size:9.5px;padding:1px 6px;">✕ Sai</span>${correctionLabel('tf',q,sub)}`;
             }
 
             const getStyle = (val) => {
@@ -6664,7 +6672,7 @@
           if (showCorrectAnswers) {
             if (isBlank) statusBadge = `<span class="unanswered-pill">⚪ Chưa làm</span>`;
             else if (isCorrect) statusBadge = `<span class="correct-pill">✓ Đúng</span>`;
-            else statusBadge = `<span class="wrong-pill">✕ Sai</span>`;
+            else statusBadge = `<span class="wrong-pill">✕ Sai</span>${correctionLabel('sa',q)}`;
           }
 
           let inputSt = "border:1px solid #cbd5e1; border-radius:6px; padding:4px 8px; font-size:12px; font-family:monospace; width:105px; outline:none; ";

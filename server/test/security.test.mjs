@@ -237,3 +237,8 @@ test('verified Firebase signature, issuer, audience, provider and expiry are req
   for(const p of [{...payload,aud:'other'},{...payload,iss:'https://evil.test'},{...payload,exp:now-1},{...payload,email_verified:false},{...payload,firebase:{sign_in_provider:'custom'}}])await assert.rejects(verifyIdentity(await sign(p),'biobling',fetcher));
   const valid=await sign(payload);const forged=valid.split('.');forged[1]=enc({...payload,sub:'teacher'});await assert.rejects(verifyIdentity(forged.join('.'),'biobling',fetcher));
 });
+test('submitted wrong answers include corrections from grading version without changing active exam projection',()=>{
+ const result=studentSubmission({answers:{mcq:{1:'A',2:'C'},tf:{1:{a:'S'}},sa:{1:'99'}}},exam);
+ assert.deepEqual(result.corrections,{mcq:{1:'B'},tf:{1:{a:'Đ'}},sa:{1:'0'}});
+ assert.equal(publicExam(exam).corrections,undefined);assert.equal(publicExam(exam).mcqKeys[1],'');
+});
