@@ -3054,10 +3054,7 @@
               <div class="quote-vi" id="quoteVietText" style="font-size:12.5px;color:#475569;margin-top:5px;">💡 Mẹo nhỏ hôm nay: Kiên trì hoàn thành thêm 1 đề luyện tập — mỗi câu làm sai hôm nay là một câu chắc chắn đúng trong phòng thi thật!</div>
             </div>
             <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
-              <button type="button" class="quote-badge-btn" onclick="cycleMotivationalQuote()" title="Đổi câu truyền động lực khác ngay lập tức">
-                <i class="fa-solid fa-wand-magic-sparkles"></i> Đổi câu truyền lửa
-              </button>
-              <span style="font-size:10.5px;color:#64748b;">Tự động làm mới sau mỗi ngày</span>
+<span style="font-size:10.5px;color:#64748b;">Tự động làm mới sau mỗi ngày</span>
             </div>
           </div>
 
@@ -7738,7 +7735,7 @@
       { quote: "Mệt mỏi chỉ là tạm thời, nhưng niềm tự hào khi đỗ vào ngôi trường mơ ước sẽ theo bạn suốt cuộc đời.", tip: "Giữ tư thế ngồi thẳng và ánh sáng đầy đủ để bảo vệ mắt khi ôn luyện buổi tối nhé." }
     ];
 
-    let _manualQuoteOffset = 0;
+
 
     function getDayOfYearIndex() {
       const now = new Date();
@@ -7750,18 +7747,13 @@
     function renderDailyMotivationalQuote() {
       const dayIdx = getDayOfYearIndex();
       const total = DAILY_MOTIVATION_POOL.length;
-      const item = DAILY_MOTIVATION_POOL[(dayIdx + _manualQuoteOffset) % total];
+      const item = DAILY_MOTIVATION_POOL[dayIdx % total];
       setElText('quoteFrenchText', `"${item.quote}"`);
       setElText('quoteVietText', `💡 Gợi ý hành động hôm nay: ${item.tip}`);
       const d = new Date();
       setElText('quoteDayCounterLabel', `NGÀY ${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`);
     }
 
-    function cycleMotivationalQuote() {
-      _manualQuoteOffset = (_manualQuoteOffset + 1) % DAILY_MOTIVATION_POOL.length;
-      renderDailyMotivationalQuote();
-      showToast("✨ Đã nạp thêm năng lượng mới cho bạn!");
-    }
 
     function initDashboardView() {
       if (!currentUser) return;
