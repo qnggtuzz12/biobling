@@ -19,6 +19,18 @@ class MemoryStore {
 const env={OWNER_UID:'teacher',FIREBASE_PROJECT:'biobling',RELEASE_ENABLED:'true',ALLOWED_ORIGINS:'https://qnggtuzz12.github.io'};
 const as=uid=>({uid,email:uid+'@example.com',name:uid});
 const answers={mcq:{1:'B',2:'C'},tf:{1:{a:'Đ',b:'S',c:'Đ',d:'S'}},sa:{1:'0',2:'1.50'}};
+test('member profile colors persist, reject arbitrary CSS, and remain class scoped',async()=>{
+ const s=new MemoryStore();
+ await dispatch('/profile',{bio:'Mục tiêu Y khoa',vipTheme:'royal'},as('alice'),env,s);
+ const own=await dispatch('/snapshot',{},as('alice'),env,s);
+ assert.equal(own.profile.vipTheme,'royal');assert.equal(own.profile.bio,'Mục tiêu Y khoa');
+ const other=await dispatch('/snapshot',{},as('bob'),env,s);
+ assert.equal(other.users.some(u=>u.id===alice.id),false);
+ const staff=await dispatch('/snapshot',{},as('teacher'),env,s);
+ assert.equal(staff.users.find(u=>u.id===alice.id).vipTheme,'royal');
+ await assert.rejects(dispatch('/profile',{vipTheme:'url(https://example.com)'},as('alice'),env,s));
+ assert.equal((await s.get('accounts/'+alice.id)).vipTheme,'royal');
+});
 test('admin folding preferences persist, restore and never hide exams from students',async()=>{
  const s=new MemoryStore();await dispatch('/exam/visibility',{code:'BIO_1',hidden:true},as('teacher'),env,s);
  assert.deepEqual((await dispatch('/snapshot',{},as('teacher'),env,s)).hiddenExamCodes,['BIO_1']);

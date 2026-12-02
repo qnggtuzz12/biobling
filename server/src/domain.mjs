@@ -31,7 +31,7 @@ export function canAccess(user, item, exam = false) {
 }
 export function requireAdmin(user) { requireValue(admin(user), 'Bạn không có quyền quản trị.', 403); }
 export function safeUser(u, ownOrAdmin = false) {
-  const fields = ['id','username','fullName','role','status','classId','classIds','avatar','bio','createdAt'];
+  const fields = ['id','username','fullName','role','status','classId','classIds','avatar','bio','vipTheme','createdAt'];
   if (ownOrAdmin) fields.push('uid','email','migrationRequired');
   return Object.fromEntries(fields.filter(k => u[k] !== undefined).map(k => [k, u[k]]));
 }

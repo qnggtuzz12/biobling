@@ -5,6 +5,20 @@
   --shadow:0 2px 8px rgb(25 47 36 / 4%); --radius:12px;
 }
 body { background:#f3f5f4; color:var(--ink); }
+.member-profile-link { padding:3px 0; border:0; background:none; color:var(--green-dark); font:600 13px/1.5 Inter,system-ui,sans-serif; text-align:left; cursor:pointer; }
+.member-profile-link:hover { text-decoration:underline; text-underline-offset:3px; }
+.member-profile-dialog { padding:0; border:1px solid var(--line); border-radius:18px; width:min(350px,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto; color:var(--ink); background:#fff; box-shadow:0 20px 70px #10251c40; }
+.member-profile-dialog::backdrop { background:#11251c55; }
+.member-profile-banner { min-height:104px; padding:16px 18px; background:radial-gradient(ellipse at top right,#ffffff30,transparent 65%),linear-gradient(120deg,var(--profile-start),var(--profile-end)); color:white; display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.member-profile-banner>span { font-size:11px; font-weight:600; padding-top:10px; }
+.member-profile-banner button { width:36px; height:36px; flex-shrink:0; border:1px solid #ffffff40; border-radius:50%; color:white; background:#00000020; font-size:23px; cursor:pointer; }
+.member-profile-body { padding:0 22px 24px; }
+.member-profile-avatar { position:relative; margin-top:-26px; width:64px; height:64px; border:4px solid white; border-radius:50%; background:#eef4f0; color:var(--profile-start); display:grid; place-items:center; font-size:24px; font-weight:700; overflow:hidden; }
+.member-profile-avatar img { width:100%; height:100%; object-fit:cover; }
+.member-profile-body h2 { margin:12px 0 3px; font-size:20px; overflow-wrap:anywhere; }
+.member-profile-role { margin:0; color:var(--muted); font-size:12px; }
+.member-profile-body h3 { margin:20px 0 8px; font-size:12px; font-weight:650; }
+.member-profile-bio { font-size:13px; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; margin:0; }
 button,input,select,textarea { font-family:inherit; }
 button { transition:background-color .16s,color .16s,border-color .16s; }
 :focus-visible { outline:3px solid #46775f; outline-offset:3px; }

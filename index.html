@@ -3091,14 +3091,7 @@
                   <option value="approved">Đã duyệt</option>
                   <option value="pending">Chờ duyệt</option>
                 </select>
-                <div class="exam-view-toggle" role="group" aria-label="Chế độ xem danh sách thành viên">
-                  <button type="button" id="btnMemberViewTable" class="active" onclick="setMemberListViewMode('table')" title="Danh sách bảng gọn dễ quản lý">
-                    <i class="fa-solid fa-table-list"></i> Bảng gọn dễ quản lý
-                  </button>
-                  <button type="button" id="btnMemberViewGrid" onclick="setMemberListViewMode('grid')" title="Dạng thẻ">
-                    <i class="fa-solid fa-grip"></i> Dạng thẻ
-                  </button>
-                </div>
+                
               </div>
             </div>
           </div>
@@ -3553,7 +3546,7 @@
 
                 <!-- Chọn tông màu yêu thích -->
                 <div style="margin-top:14px;padding-top:12px;border-top:1px solid #edf3ee;">
-                  <label style="font-size:12px;font-weight:750;color:#3b604b;display:block;">🎨 Tông màu giao diện yêu thích:</label>
+                  <label style="font-size:12px;font-weight:750;color:#3b604b;display:block;">🎨 Tông màu giao diện yêu thích:</label><p class="account-description">Bấm Lưu hồ sơ để đồng bộ màu thẻ thành viên với bạn cùng lớp.</p>
                   <div class="theme-swatch-row">
                     <button type="button" class="theme-swatch-btn active" id="themeBtn_emerald" onclick="applyAppAccentTheme('emerald')">
                       <span style="width:12px;height:12px;border-radius:50%;background:#266f51;display:inline-block;"></span> Xanh Rừng BioBling
@@ -3571,30 +3564,16 @@
                 </div>
               </div>
 
-              <!-- Đếm ngược ngày thi & Đồng hồ Pomodoro -->
+              <!-- Ngày thi mục tiêu -->
               <div class="panel">
-                <h3><span class="feature-icon icon-amber"><i class="fa-solid fa-stopwatch" aria-hidden="true"></i></span> Góc Tập Trung (Pomodoro) & Đếm Ngược Kỳ Thi</h3>
+                <h3><span class="feature-icon icon-amber"><i class="fa-solid fa-stopwatch" aria-hidden="true"></i></span> Đếm Ngược Kỳ Thi</h3>
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;align-items:center;">
-                  <div>
-                    <div class="pomo-display" id="pomoClockDisplay">25:00</div>
-                    <div style="display:flex;gap:6px;justify-content:center;margin-top:8px;">
-                      <button type="button" class="primary" style="padding:6px 12px;font-size:11.5px;" id="btnPomoStart" onclick="togglePomodoroTimer()">▶ Bắt đầu</button>
-                      <button type="button" class="secondary" style="padding:6px 10px;font-size:11.5px;" onclick="resetPomodoroTimer(25)">25p</button>
-                      <button type="button" class="secondary" style="padding:6px 10px;font-size:11.5px;" onclick="resetPomodoroTimer(50)">50p</button>
-                    </div>
-                  </div>
                   <div style="background:#f8fbf9;border:1px solid #dce8df;border-radius:14px;padding:12px;">
                     <label for="settingExamDateInput" style="font-size:11.5px;font-weight:750;color:#23533c;display:block;margin-bottom:5px;">📅 Ngày thi mục tiêu của bạn:</label>
                     <input type="date" id="settingExamDateInput" onchange="saveTargetExamDate(this.value)" style="width:100%;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:12px;">
                     <div id="settingExamCountdownText" style="margin-top:8px;font-size:12px;font-weight:800;color:#15803d;"></div>
                   </div>
                 </div>
-              </div>
-
-              <!-- Đổi mật khẩu -->
-              <div class="panel">
-                <h3>🔒 Đổi mật khẩu tài khoản</h3>
-                <div class="notice">Bạn đăng nhập qua Google. Mật khẩu được quản lý trong tài khoản Google của bạn.</div>
               </div>
             </div>
           </div>
@@ -7821,7 +7800,7 @@
     }
 
     function setMemberListViewMode(mode) {
-      currentMemberListViewMode = mode === 'grid' ? 'grid' : 'table';
+      currentMemberListViewMode = 'table';
       document.getElementById('btnMemberViewTable')?.classList.toggle('active', currentMemberListViewMode === 'table');
       document.getElementById('btnMemberViewGrid')?.classList.toggle('active', currentMemberListViewMode === 'grid');
       renderClassMembersView(currentClassViewId);
@@ -7971,7 +7950,7 @@
 
       if (currentClassViewId === 'all_users' && isAdmin) {
         setElText('myClassPageTitle', 'Toàn Bộ Tài Khoản Hệ Thống');
-        setElText('myClassPageSubtitle', isMaster ? 'Chế độ Super Admin: Kiểm tra tên đăng nhập, mật khẩu và phân lớp của mọi tài khoản.' : 'Danh sách tổng hợp tất cả tài khoản trong hệ thống BioBling - 2B.');
+        setElText('myClassPageSubtitle', isMaster ? 'Chế độ Super Admin: Kiểm tra hồ sơ và phân lớp của mọi tài khoản.' : 'Danh sách tổng hợp tất cả tài khoản trong hệ thống BioBling - 2B.');
         members = userDatabase.slice();
       } else if (currentClassViewId === 'unassigned' && isAdmin) {
         setElText('myClassPageTitle', 'Học Viên Chưa Xếp Lớp');
@@ -8021,7 +8000,7 @@
       }
 
       // Chế độ 1: BẢNG GỌN DỄ QUẢN LÝ ("Làm lạnh" danh sách)
-      if (currentMemberListViewMode === 'table') {
+      {
         container.className = '';
         container.innerHTML = `
           <div class="member-compact-table-wrap">
@@ -8096,7 +8075,7 @@
                             ${m.avatar ? `<img src="${escapeHTML(safeAvatarUrl(m.avatar))}">` : initial}
                           </div>
                           <div>
-                            <b style="font-size:13px; color:#173d2e;">${escapeHTML(m.fullName || m.username)} ${isMe ? '(Tôi)' : ''}</b>
+                            <button type="button" class="member-profile-link" data-member-profile="${Number(m.id)}">${escapeHTML(m.fullName || m.username)} ${isMe ? '(Tôi)' : ''}</button>
                             <span style="display:block; font-size:10.5px; color:#64748b;">${m.role === 'admin' ? 'Giảng viên' : 'Học viên'}${m.bio ? ' · ' + escapeHTML(m.bio) : ''}</span>
                           </div>
                         </div>
@@ -8128,78 +8107,6 @@
         return;
       }
 
-      // Chế độ 2: DẠNG THẺ (Grid)
-      container.className = 'grid-3';
-      container.innerHTML = members.map(m => {
-        const online = isUserOnline(m);
-        const isMe = currentUser && m.id === currentUser.id;
-        const initial = (m.fullName || m.username).charAt(0).toUpperCase();
-        const userClassName = getUserEnrolledClassNames(m);
-        const isPending = m.status === 'pending';
-        const showPass = !!revealedAccountIds[m.id];
-
-        let actionBtnHtml = '';
-        if (isAdmin && m.role !== 'admin') {
-          const rmClassId = targetClass ? targetClass.id : (getUserEnrolledClassIds(m)[0] || '');
-          if (rmClassId) {
-            actionBtnHtml = `
-              <button onclick="removeUserFromClass(${m.id}, '${escapeHTML(rmClassId)}')" class="del-btn" style="color:#b91c1c; font-size:11px; padding:3px 6px; border:1px solid #fecaca; background:#fff5f5; border-radius:6px;" title="Gỡ khỏi lớp">
-                Gỡ lớp
-              </button>
-            `;
-          }
-        }
-
-        let deleteAccountBtn = '';
-        if (isMaster && m.username.toLowerCase() !== 'admin1') {
-          deleteAccountBtn = `
-            <button onclick="deleteUserPermanently(${m.id})" class="super-del-btn">
-              <i class="fa-solid fa-trash-can"></i> Xóa
-            </button>
-          `;
-        }
-
-        let masterCredHtml = '';
-
-        return `
-          <div class="card" style="padding: 16px;">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <div style="display:flex; align-items:center; gap:10px;">
-                <div class="user-avatar-small" style="width:40px; height:40px; font-size:14px;">
-                  ${m.avatar ? `<img src="${escapeHTML(safeAvatarUrl(m.avatar))}">` : initial}
-                </div>
-                <div>
-                  <b style="font-size:13.5px; color:#173d2e;">${escapeHTML(m.fullName || m.username)} ${isMe ? '(Tôi)' : ''}</b>
-                  <span style="display:block; font-size:11px; color:#71877d;">@${escapeHTML(m.username)} · ${m.role === 'admin' ? 'Giảng viên' : 'Học viên'}</span>
-                </div>
-              </div>
-              <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
-                <span class="${online ? 'badge-online' : 'badge-offline'}">
-                  <span class="status-dot ${online ? 'status-online' : 'status-offline'}"></span>
-                  ${online ? 'Online' : 'Offline'}
-                </span>
-                ${isPending ? '<span class="tag" style="background:#fef3c7;color:#92400e;font-size:9.5px;">Chờ duyệt</span>' : ''}
-              </div>
-            </div>
-
-            ${masterCredHtml}
-            
-            <div style="margin-top:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-              <span style="font-size:11px; color:#23694b; background:#f0f8f2; padding:3px 8px; border-radius:6px; font-weight:600;">
-                🏫 ${escapeHTML(userClassName)}
-              </span>
-              <div style="display:flex; gap:6px; align-items:center;">
-                ${actionBtnHtml}
-                ${deleteAccountBtn}
-              </div>
-            </div>
-
-            <p style="margin-top:8px; font-size:12px; color:#567061; line-height:1.4;">
-              ${escapeHTML(m.bio || 'Chưa cập nhật mục tiêu học tập.')}
-            </p>
-          </div>
-        `;
-      }).join('');
     }
 
     let targetClassForAdd = null;
@@ -9331,9 +9238,6 @@
 
     const APP_THEME_STORAGE_KEY = "biobling_accent_theme_v1";
     const TARGET_EXAM_DATE_KEY = "biobling_target_exam_date_v1";
-    let _pomoInterval = null;
-    let _pomoSeconds = 25 * 60;
-    let _pomoRunning = false;
 
     function getStudentStudyRankBadge() {
       const data = getUserStudyData();
@@ -9424,45 +9328,6 @@
       }
     }
 
-    function renderPomodoroClock() {
-      const m = Math.floor(_pomoSeconds / 60);
-      const s = _pomoSeconds % 60;
-      setElText('pomoClockDisplay', `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`);
-    }
-
-    function togglePomodoroTimer() {
-      const btn = document.getElementById('btnPomoStart');
-      if (_pomoRunning) {
-        clearInterval(_pomoInterval);
-        _pomoRunning = false;
-        if (btn) btn.textContent = "▶ Tiếp tục";
-      } else {
-        _pomoRunning = true;
-        if (btn) btn.textContent = "⏸ Tạm dừng";
-        _pomoInterval = setInterval(() => {
-          if (_pomoSeconds > 0) {
-            _pomoSeconds--;
-            renderPomodoroClock();
-          } else {
-            clearInterval(_pomoInterval);
-            _pomoRunning = false;
-            if (btn) btn.textContent = "▶ Bắt đầu";
-            celebrateMotivationSpark();
-            showToast("🎉 Hoàn thành phiên tập trung Pomodoro! Nghỉ giải lao 5 phút nhé!");
-          }
-        }, 1000);
-      }
-    }
-
-    function resetPomodoroTimer(mins) {
-      clearInterval(_pomoInterval);
-      _pomoRunning = false;
-      _pomoSeconds = (Number(mins) || 25) * 60;
-      renderPomodoroClock();
-      const btn = document.getElementById('btnPomoStart');
-      if (btn) btn.textContent = "▶ Bắt đầu";
-    }
-
     function celebrateMotivationSpark() {
       const emojis = ['🧬', '🩺', '🏆', '✨', '🌿', '💯', '🎉'];
       for (let i = 0; i < 18; i++) {
@@ -9492,15 +9357,14 @@
 
       updateLiveStudentIdCard();
       renderTargetExamCountdown();
-      renderPomodoroClock();
-      const savedTheme = safeStorage.getItem(APP_THEME_STORAGE_KEY) || 'emerald';
+      const savedTheme = currentUser.vipTheme || safeStorage.getItem(APP_THEME_STORAGE_KEY) || 'emerald';
       applyAppAccentTheme(savedTheme, true);
     }
 
     async function handleUpdateProfile(e) {
       e.preventDefault();if(!currentUser)return;
       const avatar=document.getElementById('settingAvatarPreview').getAttribute('data-temp-avatar')||currentUser.avatar||'';
-      try{await BioBling.mutate('/profile',{fullName:document.getElementById('settingFullName').value.trim(),bio:document.getElementById('settingBio').value.trim(),avatar});showToast('Đã lưu hồ sơ.');}catch(err){presentStorageError(err);}
+      try{await BioBling.mutate('/profile',{fullName:document.getElementById('settingFullName').value.trim(),bio:document.getElementById('settingBio').value.trim(),vipTheme:safeStorage.getItem(APP_THEME_STORAGE_KEY)||currentUser.vipTheme||'emerald',avatar});showToast('Đã lưu hồ sơ.');}catch(err){presentStorageError(err);}
     }
     
     function handleChangePassword(e) { e.preventDefault();safeAlert('BioBling dùng đăng nhập Google. Bạn quản lý mật khẩu trong tài khoản Google.'); }
@@ -9527,6 +9391,7 @@
       BioBling.init();checkAuthSession();
     });
   </script>
+<script src="member-profile.js"></script>
 <script src="social-client.js"></script>
 </body>
 </html>
