@@ -2580,19 +2580,19 @@
       <!-- Hero giới thiệu trung tâm & tương tác nhanh -->
       <div class="landing-hero">
         <span class="landing-pill-badge reveal-seq" data-reveal-step="1">
-          <i class="fa-solid fa-dna"></i> ĐỘI NGŨ MENTOR SINH HỌC ĐẠI HỌC Y HÀ NỘI · THPT CHUYÊN BẮC NINH
+          <i class="fa-solid fa-dna"></i> BIOBLING · HỌC SINH HỌC CÙNG TÚ & ĐỨC ANH
         </span>
-        <h1 class="reveal-seq" data-reveal-step="2">Đồng Hành Chinh Phục <span class="kinetic-gradient-text">9+ Sinh Học THPT, HSG Tỉnh & Chuyên Sinh</span></h1>
+        <h1 class="reveal-seq" data-reveal-step="2">Học Sinh học.<br><span class="kinetic-gradient-text">Hiểu sâu, làm bài chắc.</span></h1>
         <div class="kinetic-typewriter-line reveal-seq" data-reveal-step="3">
           <i class="fa-solid fa-sparkles" style="color:#fbbf24;font-size:14px;margin-right:4px;"></i>
           <span id="kineticTypewriterText">Lộ trình cá nhân hóa từng học viên</span><span class="typewriter-caret" aria-hidden="true"></span>
         </div>
         <p class="reveal-seq" data-reveal-step="4">
-          Không gian học tập trực tuyến tích hợp kho video chuyên đề, thư viện tài liệu chuẩn hóa và phòng khảo thí luyện đề theo cấu trúc mới của Bộ GD&ĐT — dẫn dắt trực tiếp bởi hai Mentor đạt giải Quốc gia & Tuyển thẳng Y khoa Đại học Y Hà Nội.
+          Ôn thi THPT, HSG và chuyên Sinh cùng Nguyễn Quang Tú và Trần Đức Anh. Học 1:1 hoặc nhóm nhỏ, có video để xem lại và đề luyện tập ngay trên BioBling.
         </p>
         <div class="landing-quick-cta reveal-seq" data-reveal-step="5">
           <a href="https://web.facebook.com/ngcasta" target="_blank" rel="noopener noreferrer" class="cta-social-btn fb">
-            <i class="fa-brands fa-facebook-f"></i> Nhắn tin Facebook (Nguyễn Quang Tú)
+            <i class="fa-brands fa-facebook-f"></i> Trao đổi lộ trình với Tú
           </a>
           <a href="tel:0868285730" class="cta-social-btn phone" onclick="copyContactQuick('0868285730', 'SĐT Mentor Quang Tú')">
             <i class="fa-solid fa-phone-volume"></i> Gọi / Zalo: 0868 285 730
@@ -2601,11 +2601,13 @@
             <i class="fa-solid fa-phone"></i> Gọi / Zalo Đức Anh: 0364 912 075
           </a>
           <button type="button" class="cta-social-btn" onclick="openAuthPopup('login')" style="background:rgba(255,255,255,0.14);border-color:rgba(255,255,255,0.35);">
-            <i class="fa-solid fa-laptop-medical"></i> Vào Phòng Học LMS →
+            <i class="fa-solid fa-laptop-medical"></i> Đã có tài khoản? Vào lớp →
           </button>
         </div>
+        <div class="landing-bottom-line"><a href="#meetMentors" onclick="document.getElementById('meetMentors').scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});return false;">Gặp giảng viên <span aria-hidden="true">↓</span></a><button type="button" id="landingMotionToggle" aria-pressed="false" onclick="toggleLandingMotion()">Tạm dừng hiệu ứng</button></div>
       </div>
 
+      <div class="landing-mentor-intro" id="meetMentors"><div><span>NGƯỜI ĐỒNG HÀNH</span><h2>Hai người thầy. Cùng mê Sinh học.</h2></div><p>Từ lớp chuyên Sinh đến giảng đường Y khoa.<br>Xem quá trình học tập và cách dạy của từng giảng viên bên dưới.</p></div>
       <!-- Hồ sơ số hóa của 2 Mentor -->
       <div class="mentor-grid">
 
@@ -7382,6 +7384,12 @@
     let _kineticTimer = null;
     let _revealTimers = [];
 
+    function toggleLandingMotion(){
+      const overlay=document.getElementById('authOverlay'),paused=overlay.classList.toggle('motion-paused');
+      const button=document.getElementById('landingMotionToggle');button.setAttribute('aria-pressed',String(paused));button.textContent=paused?'Bật hiệu ứng':'Tạm dừng hiệu ứng';
+      clearTimeout(_kineticTimer);
+      if(paused)document.getElementById('kineticTypewriterText').textContent='Học 1:1 · Nhóm nhỏ · Ôn thi THPT & HSG';else startKineticTypewriter();
+    }
     function runLandingKineticAnimations() {
       _revealTimers.forEach(t => clearTimeout(t));
       _revealTimers = [];
@@ -7405,7 +7413,7 @@
       clearTimeout(_kineticTimer);
       const target = document.getElementById('kineticTypewriterText');
       if (!target) return;
-
+      if(document.getElementById('authOverlay').classList.contains('motion-paused')||window.matchMedia('(prefers-reduced-motion: reduce)').matches){target.textContent='Học 1:1 · Nhóm nhỏ · Ôn thi THPT & HSG';return;}
       const phrases = [
         "Giải Nhì HSG Quốc Gia môn Sinh học & Tuyển thẳng Y Khoa ĐH Y Hà Nội",
         "Huy chương Vàng Chuyên Duyên hải Bắc Bộ & Olympic KHTN",
@@ -7420,6 +7428,7 @@
         const overlay = document.getElementById('authOverlay');
         if (!overlay || overlay.style.display === 'none') return;
 
+        if(document.hidden){_kineticTimer=setTimeout(tick,1000);return;}
         const currentPhrase = phrases[phraseIdx];
         if (!isDeleting) {
           charIdx++;
