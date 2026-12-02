@@ -1,6 +1,6 @@
 const fs=require('node:fs'),path=require('node:path');
 const out=path.join(__dirname,'dist');fs.mkdirSync(out,{recursive:true});
-for(const file of ['index.html','secure-client.js','social-client.js','secure-config.js','favicon.png','favicon.ico'])fs.copyFileSync(path.join(__dirname,file),path.join(out,file));
+for(const file of ['index.html','mature-theme.css','secure-client.js','social-client.js','secure-config.js','favicon.png','favicon.ico'])fs.copyFileSync(path.join(__dirname,file),path.join(out,file));
 // Emit embedded photographs once as cacheable assets instead of repeating them in HTML.
 const crypto=require('node:crypto');
 let html=fs.readFileSync(path.join(out,'index.html'),'utf8');

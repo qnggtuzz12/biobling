@@ -2542,7 +2542,7 @@
 .live-monitor-count strong{font-variant-numeric:tabular-nums;font-weight:800}
 .review-correction{display:inline-flex;align-items:baseline;gap:4px;flex-wrap:wrap;padding:3px 7px;border-radius:6px;background:#dcfce7;color:#166534;font-size:11px;line-height:1.5;overflow-wrap:anywhere;max-width:100%}
 .exam-folded{margin-top:16px;border:1px solid #d9e7df;border-radius:14px;overflow:hidden;background:white}.exam-folded>summary{cursor:pointer;padding:14px 18px;background:#edf6f0;color:#23533c;font:700 13px/1.5 Inter,system-ui,sans-serif}.exam-folded[open]>summary{border-bottom:1px solid #d9e7df}
-</style>
+</style><link rel="stylesheet" href="mature-theme.css">
 </head>
 <body><div id="startupScreen" class="startup-screen" role="status" aria-live="polite"><div class="startup-card"><img src="favicon.png" alt="BioBling"><h1>Đang mở lớp học của bạn…</h1><p>Đang khôi phục phiên đăng nhập và chuẩn bị bài học.</p><div class="startup-spinner" aria-hidden="true"></div><div id="startupRetry" hidden><p>Chưa thể mở lớp học. Kiểm tra kết nối rồi thử tải lại.</p><button class="primary" onclick="location.reload()">Thử tải lại</button></div></div></div><script>window.startupWaitTimer=setTimeout(function(){document.getElementById('startupRetry').hidden=false;},12000);</script>
 
@@ -5793,7 +5793,7 @@
                   if (isAdmin) {
                     const uniqueStudents = new Set(allExamSubs.map(s => String(s.userId))).size;
                     statusCol = `
-                      <div style="font-size:11.5px; font-weight:700; color:#1e40af;">📊 ${uniqueStudents} HV đã nộp (${allExamSubs.length} lượt)</div>
+                      <div class="exam-submission-count"> ${uniqueStudents} HV đã nộp (${allExamSubs.length} lượt)</div>
                       <div style="font-size:11px; color:${isOverdue ? '#b91c1c' : '#64748b'}; margin-top:2px;">
                         ${isDeadlineValid ? (isOverdue ? 'Đã quá hạn: ' : 'Hạn: ') + escapeHTML(formatDeadline(e.deadline)) : 'Không giới hạn hạn nộp'}
                       </div>
@@ -5807,7 +5807,7 @@
                   } else {
                     statusCol = `
                       <span class="tag ${isOverdue ? 'status-pending' : 'session-badge'}" style="font-size:10.5px; ${isOverdue ? 'background:#fef2f2;color:#b91c1c;border-color:#fecaca;' : ''}">
-                        ${isOverdue ? 'Đã hết hạn' : (savedDraft ? '💾 Đang làm dở' : 'Chưa làm bài')}
+                        ${isOverdue ? 'Đã hết hạn' : (savedDraft ? 'Đang làm dở' : 'Chưa làm bài')}
                       </span>
                       ${isDeadlineValid ? `<div style="font-size:10.5px; color:${isOverdue ? '#b91c1c' : '#c2410c'}; margin-top:3px;">Hạn: ${escapeHTML(formatDeadline(e.deadline))}</div>` : '<div style="font-size:10.5px; color:#64748b; margin-top:3px;">Tự do</div>'}
                     `;
@@ -5826,7 +5826,7 @@
                         <i class="fa-solid fa-chart-column"></i> Bảng điểm
                       </button>
                       <button type="button" onclick="openReviewExamDirectly(${escapeHTML(JSON.stringify(String(e.code)))})" class="secondary" style="padding:6px 10px; font-size:11.5px; color:#b45309; border-color:#fde68a; background:#fffbeb;" title="Mở phòng đề để đối chiếu hoặc sửa đáp án trực tiếp">
-                        🔑 Xem & Sửa Đ/A
+                        <i class="fa-solid fa-key" aria-hidden="true"></i> Đáp án
                       </button>
                       <button type="button" onclick="promptStartExam(${escapeHTML(JSON.stringify(String(e.code)))})" class="primary" style="padding:6px 10px; font-size:11.5px; background:#10b981; border-color:#10b981;">
                         Làm thử
@@ -5863,21 +5863,21 @@
                           <span class="tag ${isPractice ? 'session-badge' : 'status-done'}" style="font-size:9.5px; padding:2px 7px;">
                             ${isPractice ? 'Đề cương' : 'Đề thi'}
                           </span>
-                          <span style="font-family:monospace; font-size:11px; font-weight:800; color:#2563eb; background:#eff6ff; padding:2px 6px; border-radius:6px;">
+                          <span class="exam-code">
                             ${escapeHTML(e.code)}
                           </span>
                         </div>
                         <div style="font-weight:750; font-size:13.5px; color:#173d2e; margin-top:4px;">${escapeHTML(e.title)}</div>
                       </td>
                       <td>
-                        <div style="font-weight:700; color:#1e293b;">⏱️ ${timeBadge}</div>
+                        <div style="font-weight:700; color:#1e293b;">${timeBadge}</div>
                         <div style="font-size:11px; color:#526b5c; margin-top:2px;">
                           <strong>${countMcq}</strong> TN · <strong>${countTf}</strong> Đ/S · <strong>${countSa}</strong> TLN
                         </div>
                       </td>
                       <td>
                         <span class="tag status-class" style="font-size:10px; white-space:normal; display:inline-block; max-width:210px; line-height:1.35;">
-                          🏫 ${escapeHTML(targetClassName)}
+                          ${escapeHTML(targetClassName)}
                         </span>
                       </td>
                       <td>${statusCol}</td>
