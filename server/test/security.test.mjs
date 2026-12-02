@@ -30,6 +30,12 @@ test('member profile colors persist, reject arbitrary CSS, and remain class scop
  assert.equal(staff.users.find(u=>u.id===alice.id).vipTheme,'royal');
  await assert.rejects(dispatch('/profile',{vipTheme:'url(https://example.com)'},as('alice'),env,s));
  assert.equal((await s.get('accounts/'+alice.id)).vipTheme,'royal');
+ for(const vipTheme of ['rose','teal','midnight','sunset'])await dispatch('/profile',{vipTheme},as('alice'),env,s);
+ await dispatch('/profile',{studyLevel:3},as('alice'),env,s);
+ await dispatch('/profile',{studyLevel:1},as('alice'),env,s);
+ assert.equal((await s.get('accounts/'+alice.id)).studyLevel,3);
+ await assert.rejects(dispatch('/profile',{studyLevel:99},as('alice'),env,s));
+ assert.equal((await dispatch('/snapshot',{},as('teacher'),env,s)).users.find(u=>u.id===alice.id).studyLevel,3);
 });
 test('admin folding preferences persist, restore and never hide exams from students',async()=>{
  const s=new MemoryStore();await dispatch('/exam/visibility',{code:'BIO_1',hidden:true},as('teacher'),env,s);

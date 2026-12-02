@@ -12,7 +12,8 @@ function profileChanges(value){
   if(value.fullName!==undefined)out.fullName=text(value.fullName,100,true);
   if(value.bio!==undefined)out.bio=text(value.bio,1000);
   if(value.avatar!==undefined){text(value.avatar,180000);requireValue(!value.avatar || /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value.avatar) || httpsUrl(value.avatar));out.avatar=value.avatar;}
-  if(value.vipTheme!==undefined){requireValue(['emerald','ocean','royal','amber'].includes(value.vipTheme));out.vipTheme=value.vipTheme;}
+  if(value.vipTheme!==undefined){requireValue(['emerald','ocean','royal','amber','rose','teal','midnight','sunset'].includes(value.vipTheme));out.vipTheme=value.vipTheme;}
+  if(value.studyLevel!==undefined){requireValue(Number.isInteger(value.studyLevel)&&value.studyLevel>=1&&value.studyLevel<=4);out.studyLevel=value.studyLevel;}
   return out;
 }
 function validateCatalog(kind, rows){
@@ -87,7 +88,7 @@ export async function dispatch(path,body,identity,env,store){
     return {comments:Object.values(await store.get(location)||{}).sort((a,b)=>b.createdAt-a.createdAt).map(({uid,...c})=>({...c,avatar:uidUser(accounts,uid)?.avatar||''}))};
   }
   if(path==='/profile'){
-    const patch=profileChanges(body);await store.transaction('accounts',old=>{requireValue(old?.[user.id]?.uid===identity.uid,'Tài khoản đã thay đổi.',403);return {...old,[user.id]:{...old[user.id],...patch}};});return {ok:true};
+    const patch=profileChanges(body);await store.transaction('accounts',old=>{requireValue(old?.[user.id]?.uid===identity.uid,'Tài khoản đã thay đổi.',403);return {...old,[user.id]:{...old[user.id],...patch,studyLevel:Math.max(old[user.id].studyLevel||1,patch.studyLevel||1)}};});return {ok:true};
   }
   if(path==='/users'){
     requireAdmin(user);requireValue(Array.isArray(body.users)&&body.users.length<=3000);

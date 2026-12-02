@@ -2543,7 +2543,7 @@
 .review-correction{display:inline-flex;align-items:baseline;gap:4px;flex-wrap:wrap;padding:3px 7px;border-radius:6px;background:#dcfce7;color:#166534;font-size:11px;line-height:1.5;overflow-wrap:anywhere;max-width:100%}
 .exam-folded{margin-top:16px;border:1px solid #d9e7df;border-radius:14px;overflow:hidden;background:white}.exam-folded>summary{cursor:pointer;padding:14px 18px;background:#edf6f0;color:#23533c;font:700 13px/1.5 Inter,system-ui,sans-serif}.exam-folded[open]>summary{border-bottom:1px solid #d9e7df}
 </style><link rel="stylesheet" href="mature-theme.css">
-</head>
+<script src="profile-themes.js"></script></head>
 <body><div id="startupScreen" class="startup-screen" role="status" aria-live="polite"><div class="startup-card"><img src="favicon.png" alt="BioBling"><h1>Đang mở lớp học của bạn…</h1><p>Đang khôi phục phiên đăng nhập và chuẩn bị bài học.</p><div class="startup-spinner" aria-hidden="true"></div><div id="startupRetry" hidden><p>Chưa thể mở lớp học. Kiểm tra kết nối rồi thử tải lại.</p><button class="primary" onclick="location.reload()">Thử tải lại</button></div></div></div><script>window.startupWaitTimer=setTimeout(function(){document.getElementById('startupRetry').hidden=false;},12000);</script>
 
   <!-- AUTH OVERLAY & PUBLIC MENTOR SHOWCASE LANDING -->
@@ -2997,6 +2997,23 @@
 
         <!-- 1. DASHBOARD TỔNG QUAN -->
         <section id="dashboard" class="page active">
+          <div class="quote-box">
+            <div class="quote-content">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">
+                <span class="quote-label">
+                  Mỗi ngày một lời nhắn · <span id="quoteDayCounterLabel">NGÀY MỚI</span>
+                </span>
+              </div>
+              <div class="quote-fr" id="quoteFrenchText" style="font-style:normal;font-size:16px;color:#14532d;">"Nỗ lực của ngày hôm nay chính là chiếc áo blouse trắng và tấm vé bước vào giảng đường mơ ước ngày mai."</div>
+              <div class="quote-vi" id="quoteVietText" style="font-size:12.5px;color:#475569;margin-top:5px;">💡 Mẹo nhỏ hôm nay: Kiên trì hoàn thành thêm 1 đề luyện tập — mỗi câu làm sai hôm nay là một câu chắc chắn đúng trong phòng thi thật!</div>
+            </div>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
+<span style="font-size:10.5px;color:#64748b;">Tự động làm mới sau mỗi ngày</span>
+            </div>
+          </div>
+
+
+
           <div class="hero">
             <div>
               <span class="eyebrow">BioBling Learning Management System</span>
@@ -3038,22 +3055,6 @@
           </div>
 
           <div id="dashboardAssignmentsContainer" class="grid-3" style="margin-bottom:28px;"></div>
-          <div class="quote-box">
-            <div class="quote-content">
-              <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">
-                <span class="quote-label">
-                  Mỗi ngày một lời nhắn · <span id="quoteDayCounterLabel">NGÀY MỚI</span>
-                </span>
-              </div>
-              <div class="quote-fr" id="quoteFrenchText" style="font-style:normal;font-size:16px;color:#14532d;">"Nỗ lực của ngày hôm nay chính là chiếc áo blouse trắng và tấm vé bước vào giảng đường mơ ước ngày mai."</div>
-              <div class="quote-vi" id="quoteVietText" style="font-size:12.5px;color:#475569;margin-top:5px;">💡 Mẹo nhỏ hôm nay: Kiên trì hoàn thành thêm 1 đề luyện tập — mỗi câu làm sai hôm nay là một câu chắc chắn đúng trong phòng thi thật!</div>
-            </div>
-            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
-<span style="font-size:10.5px;color:#64748b;">Tự động làm mới sau mỗi ngày</span>
-            </div>
-          </div>
-
-
         </section>
 
         <!-- 2. TRANG: LỚP HỌC & BẠN CÙNG LỚP -->
@@ -3490,6 +3491,7 @@
 
               <div style="font-size:11.5px;font-weight:750;color:#3b604b;margin-top:6px;">Hoặc chọn nhanh Avatar biểu tượng vui nhộn:</div>
               <div class="preset-avatar-bar">
+<button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🦊','#c2410c')" title="Cáo">🦊</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🐼','#475569')" title="Gấu trúc">🐼</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🐧','#0369a1')" title="Chim cánh cụt">🐧</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🐬','#0891b2')" title="Cá heo">🐬</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🦋','#7c3aed')" title="Bươm bướm">🦋</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🌻','#b45309')" title="Hướng dương">🌻</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🌵','#15803d')" title="Xương rồng">🌵</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🍄','#be123c')" title="Nấm">🍄</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🪐','#6d28d9')" title="Hành tinh">🪐</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🚀','#1d4ed8')" title="Tên lửa">🚀</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🧪','#0f766e')" title="Ống nghiệm">🧪</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🐢','#15803d')" title="Rùa">🐢</button>
                 <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🧬','#166534')" title="ADN Di truyền">🧬</button>
                 <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🩺','#0369a1')" title="Bác sĩ tương lai">🩺</button>
                 <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🔬','#6d28d9')" title="Kính hiển vi">🔬</button>
@@ -3548,20 +3550,7 @@
                 <!-- Chọn tông màu yêu thích -->
                 <div style="margin-top:14px;padding-top:12px;border-top:1px solid #edf3ee;">
                   <label style="font-size:12px;font-weight:750;color:#3b604b;display:block;">🎨 Tông màu giao diện yêu thích:</label><p class="account-description">Bấm Lưu hồ sơ để đồng bộ màu thẻ thành viên với bạn cùng lớp.</p>
-                  <div class="theme-swatch-row">
-                    <button type="button" class="theme-swatch-btn active" id="themeBtn_emerald" onclick="applyAppAccentTheme('emerald')">
-                      <span style="width:12px;height:12px;border-radius:50%;background:#266f51;display:inline-block;"></span> Xanh Rừng BioBling
-                    </button>
-                    <button type="button" class="theme-swatch-btn" id="themeBtn_ocean" onclick="applyAppAccentTheme('ocean')">
-                      <span style="width:12px;height:12px;border-radius:50%;background:#1d4ed8;display:inline-block;"></span> Xanh Y Khoa HMU
-                    </button>
-                    <button type="button" class="theme-swatch-btn" id="themeBtn_royal" onclick="applyAppAccentTheme('royal')">
-                      <span style="width:12px;height:12px;border-radius:50%;background:#6d28d9;display:inline-block;"></span> Tím Di Truyền
-                    </button>
-                    <button type="button" class="theme-swatch-btn" id="themeBtn_amber" onclick="applyAppAccentTheme('amber')">
-                      <span style="width:12px;height:12px;border-radius:50%;background:#b45309;display:inline-block;"></span> Cam Năng Lượng
-                    </button>
-                  </div>
+                  <div class="theme-swatch-row" id="profileThemeOptions"></div>
                 </div>
               </div>
 
@@ -7652,6 +7641,7 @@
       const today = getTodayKey();
       userData.dates[today] = (userData.dates[today] || 0) + 1;
       saveUserStudyData(userData);
+      syncStudyLevel();
       const dashTimeEl = document.getElementById('dashStudyTimeToday');
       if (dashTimeEl) dashTimeEl.textContent = `${userData.dates[today]} phút`;
     }, 60 * 1000);
@@ -9240,15 +9230,20 @@
     const APP_THEME_STORAGE_KEY = "biobling_accent_theme_v1";
     const TARGET_EXAM_DATE_KEY = "biobling_target_exam_date_v1";
 
+    function getStudentStudyLevel() {
+      const data=getUserStudyData(),mins=Object.values(data.dates||{}).reduce((a,b)=>a+Number(b||0),0),streak=data.streak||1;
+      return Math.max(Number(currentUser?.studyLevel)||1,mins>=300||streak>=14?4:mins>=120||streak>=7?3:mins>=30||streak>=3?2:1);
+    }
     function getStudentStudyRankBadge() {
-      const data = getUserStudyData();
-      const streak = data.streak || 1;
-      const totalMins = Object.values(data.dates || {}).reduce((a, b) => a + Number(b || 0), 0);
-      if (currentUser?.role === 'admin') return "👑 Ban Giảng Viên BioBling - 2B";
-      if (totalMins >= 300 || streak >= 14) return "🏆 Chiến Thần Sinh Học (Level Max)";
-      if (totalMins >= 120 || streak >= 7) return "🧬 Chuyên Gia Di Truyền (Level 3)";
-      if (totalMins >= 30 || streak >= 3) return "🔬 Nhà Nghiên Cứu Trẻ (Level 2)";
-      return "🌱 Tân Binh Sinh Học (Level 1)";
+      if(currentUser?.role==='admin')return '👑 Ban Giảng Viên BioBling - 2B';
+      return ['','🌱 Tân Binh Sinh Học (Level 1)','🔬 Nhà Nghiên Cứu Trẻ (Level 2)','🧬 Chuyên Gia Di Truyền (Level 3)','🏆 Chiến Thần Sinh Học (Level Max)'][getStudentStudyLevel()];
+    }
+    let levelSyncBusy=false,levelSyncAfter=0;
+    async function syncStudyLevel(){
+      if(!currentUser||currentUser.role==='admin'||levelSyncBusy||Date.now()<levelSyncAfter)return;
+      const user=currentUser,level=getStudentStudyLevel();if(level<=(user.studyLevel||1))return;
+      levelSyncBusy=true;levelSyncAfter=Date.now()+60000;
+      try{await BioBling.call('/profile',{studyLevel:level});if(currentUser?.id===user.id)currentUser.studyLevel=level;}catch{}finally{levelSyncBusy=false;}
     }
 
     function updateLiveStudentIdCard() {
@@ -9277,12 +9272,7 @@
     }
 
     function applyAppAccentTheme(themeKey, silent = false) {
-      const palettes = {
-        emerald: { green: '#266f51', dark: '#1f503c', strip: '#214c38', card: 'linear-gradient(135deg, #164e35 0%, #23694b 55%, #0f3928 100%)' },
-        ocean:   { green: '#1d4ed8', dark: '#1e3a8a', strip: '#172554', card: 'linear-gradient(135deg, #1e3a8a 0%, #2563eb 55%, #0f172a 100%)' },
-        royal:   { green: '#6d28d9', dark: '#4c1d95', strip: '#2e1065', card: 'linear-gradient(135deg, #4c1d95 0%, #7c3aed 55%, #1e1b4b 100%)' },
-        amber:   { green: '#b45309', dark: '#78350f', strip: '#451a03', card: 'linear-gradient(135deg, #78350f 0%, #d97706 55%, #451a03 100%)' }
-      };
+      const palettes = window.BIOBLING_THEMES;
       const p = palettes[themeKey] || palettes.emerald;
       document.documentElement.style.setProperty('--green', p.green);
       document.documentElement.style.setProperty('--green-dark', p.dark);
@@ -9291,7 +9281,7 @@
       const card = document.getElementById('liveStudentIdCard');
       if (card) card.style.background = p.card;
 
-      ['emerald', 'ocean', 'royal', 'amber'].forEach(k => {
+      Object.keys(palettes).forEach(k => {
         document.getElementById('themeBtn_' + k)?.classList.toggle('active', k === themeKey);
       });
       safeStorage.setItem(APP_THEME_STORAGE_KEY, themeKey);
@@ -9356,6 +9346,7 @@
       if(currentUser.avatar) prevBox.innerHTML = `<img src="${escapeHTML(safeAvatarUrl(currentUser.avatar))}">`;
       else prevBox.textContent = (currentUser.fullName||currentUser.username).charAt(0).toUpperCase();
 
+      document.getElementById('profileThemeOptions').innerHTML=Object.entries(window.BIOBLING_THEMES).map(([key,p])=>`<button type="button" class="theme-swatch-btn" id="themeBtn_${key}" onclick="applyAppAccentTheme('${key}')"><span style="width:12px;height:12px;border-radius:50%;background:${p.green}"></span>${p.label}</button>`).join('');
       updateLiveStudentIdCard();
       renderTargetExamCountdown();
       const savedTheme = currentUser.vipTheme || safeStorage.getItem(APP_THEME_STORAGE_KEY) || 'emerald';
@@ -9365,7 +9356,7 @@
     async function handleUpdateProfile(e) {
       e.preventDefault();if(!currentUser)return;
       const avatar=document.getElementById('settingAvatarPreview').getAttribute('data-temp-avatar')||currentUser.avatar||'';
-      try{await BioBling.mutate('/profile',{fullName:document.getElementById('settingFullName').value.trim(),bio:document.getElementById('settingBio').value.trim(),vipTheme:safeStorage.getItem(APP_THEME_STORAGE_KEY)||currentUser.vipTheme||'emerald',avatar});showToast('Đã lưu hồ sơ.');}catch(err){presentStorageError(err);}
+      try{await BioBling.mutate('/profile',{fullName:document.getElementById('settingFullName').value.trim(),bio:document.getElementById('settingBio').value.trim(),studyLevel:getStudentStudyLevel(),vipTheme:safeStorage.getItem(APP_THEME_STORAGE_KEY)||currentUser.vipTheme||'emerald',avatar});showToast('Đã lưu hồ sơ.');}catch(err){presentStorageError(err);}
     }
     
     function handleChangePassword(e) { e.preventDefault();safeAlert('BioBling dùng đăng nhập Google. Bạn quản lý mật khẩu trong tài khoản Google.'); }
@@ -9383,7 +9374,7 @@
           userDatabase=[];classDatabase=[];sessionDatabase=[];mediaDatabase=[];examsList=[];studentSubmissions=[];
           for(const key of [AUTH_STORAGE_KEY,SESSION_STORAGE_KEY,CLASSES_STORAGE_KEY,SESSIONS_STORAGE_KEY,MEDIA_STORAGE_KEY])safeStorage.removeItem(key);
           checkAuthSession();if(p)showAuthNotice(p.status==='pending'?'Đã đăng nhập Google. Tài khoản đang chờ giảng viên duyệt hoặc liên kết hồ sơ cũ.':'Tài khoản hiện bị tạm khóa. Hãy liên hệ giảng viên.',false);
-        }else if(!was||was.id!==currentUser.id)checkAuthSession();else updateUserUI();
+        }else {if(!was||was.id!==currentUser.id){applyAppAccentTheme(currentUser.vipTheme||'emerald',true);checkAuthSession();syncStudyLevel();}else updateUserUI();}
       };
       BioBling.onError=e=>showAuthNotice(e.code?.startsWith('auth/')?BioBling.loginError(e).message:e.message,false);
       BioBling.onDraftSaved=()=>{showExamDraftStatus('Đã lưu trên thiết bị và máy chủ');syncStudentLiveExamStateToRtdb();};

@@ -8,7 +8,7 @@ export async function social(path,b,user,accounts,store){
   const allowed=r=>admin(user)||(r.members.includes(me)&&classesOf(user).includes(r.classId));
   if(path==='/social/list'){
     const [friends,rooms]=await Promise.all([store.get('friendships'),store.get('rooms')]);
-    return {peers:peers.map(u=>({id:u.id,name:u.fullName||u.username,role:u.role,avatar:u.avatar||'',bio:u.bio||'',vipTheme:u.vipTheme||'emerald',classIds:classesOf(u)})),friends:Object.values(friends||{}).filter(f=>f.members.includes(me)&&f.members.every(m=>m===me||visible.has(m))),rooms:Object.values(rooms||{}).filter(allowed)};
+    return {peers:peers.map(u=>({id:u.id,name:u.fullName||u.username,role:u.role,avatar:u.avatar||'',bio:u.bio||'',studyLevel:u.studyLevel||1,vipTheme:u.vipTheme||'emerald',classIds:classesOf(u)})),friends:Object.values(friends||{}).filter(f=>f.members.includes(me)&&f.members.every(m=>m===me||visible.has(m))),rooms:Object.values(rooms||{}).filter(allowed)};
   }
   if(path==='/social/friend'){
     const other=id(String(b.userId));requireValue(visible.has(other),'Chỉ kết bạn với người cùng lớp.',403);
