@@ -43,7 +43,7 @@ body { background:#f3f5f4; color:var(--ink); }
 .landing-detail-card .mentor-footer-qr { margin-top:20px; gap:16px; padding-top:20px; }
 .landing-detail-card .mentor-contact-chip { max-width:100%; overflow-wrap:anywhere; }
 .landing-detail-card .mentor-contact-strip { gap:10px; }
-#authOverlay .mentor-grid { align-items:start; }
+#authOverlay .mentor-grid { align-items:stretch; }
 @media(max-width:760px) {
   .landing-detail-grid { grid-template-columns:1fr; gap:18px; }
   .landing-detail-card { padding:20px 16px; }
