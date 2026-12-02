@@ -5,6 +5,20 @@
   --shadow:0 2px 8px rgb(25 47 36 / 4%); --radius:12px;
 }
 body { background:#f3f5f4; color:var(--ink); }
+.landing-info-section { margin-top:52px; scroll-margin-top:130px; }
+.landing-detail-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; align-items:start; }
+.landing-detail-card { min-width:0; border:1px solid #ffffff30; border-top:3px solid #5294ed; border-radius:14px; padding:24px; color:#1e293b; background:#fff; }
+.landing-detail-card.theme-emerald { border-top-color:#36b58a; }
+.landing-detail-card>h3 { font-size:16px; margin:0 0 20px; letter-spacing:-.01em; }
+.landing-detail-card .mentor-footer-qr { margin-top:20px; gap:16px; padding-top:20px; }
+.landing-detail-card .mentor-contact-chip { max-width:100%; overflow-wrap:anywhere; }
+.landing-detail-card .mentor-contact-strip { gap:10px; }
+#authOverlay .mentor-grid { align-items:start; }
+@media(max-width:760px) {
+  .landing-detail-grid { grid-template-columns:1fr; gap:18px; }
+  .landing-detail-card { padding:20px 16px; }
+  .landing-info-section { margin-top:36px; }
+}
 /* Public campaign page: expressive color, clear hierarchy, real mentor profiles. */
 #authOverlay .landing-container { max-width:1240px; padding-top:48px; }
 #authOverlay .landing-hero { text-align:left; max-width:none; margin:0 0 56px; position:relative; }
