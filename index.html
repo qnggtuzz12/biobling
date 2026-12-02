@@ -2876,48 +2876,43 @@
         <p class="nav-title">Menu Quản Lý & Học Tập</p>
         <nav class="nav" aria-label="Điều hướng">
           <button class="active" id="navBtnDashboard" data-page="dashboard" onclick="navigateTo('dashboard')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 11 9-8 9 8v9H3z"/><path d="M9 20v-6h6v6"/></svg>
+            <span class="nav-icon icon-green"><i class="fa-solid fa-house" aria-hidden="true"></i></span>
             Tổng quan
           </button>
 
           <!-- TIỆN ÍCH: PHÒNG THI & LUYỆN ĐỀ -->
           <button id="navBtnExams" data-page="exams" onclick="navigateTo('exams')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            <span class="nav-icon icon-blue"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i></span>
             Phòng Khảo Thí & Luyện Đề
           </button>
 
           <button id="navBtnVideos" data-page="videos" onclick="navigateTo('videos')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+            <span class="nav-icon icon-green"><i class="fa-solid fa-circle-play" aria-hidden="true"></i></span>
             Video Bài Giảng
           </button>
 
           <button id="navBtnDocs" data-page="documents" onclick="navigateTo('documents')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+            <span class="nav-icon icon-violet"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i></span>
             Tài Liệu & Đề Thi
           </button>
 
 <button id="navBtnMyClass" data-page="my_class" onclick="navigateTo('my_class')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+            <span class="nav-icon icon-blue"><i class="fa-solid fa-school" aria-hidden="true"></i></span>
             Lớp Học Của Tôi
           </button>
 
           <button id="navBtnAdmin" data-page="class_admin" style="display:none;" onclick="navigateTo('class_admin')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+            <span class="nav-icon icon-amber"><i class="fa-solid fa-layer-group" aria-hidden="true"></i></span>
             Quản Lý Lớp & Học Liệu
           </button>
 
           <button id="navBtnCreateAdmin" data-page="create_admin" style="display:none;" onclick="navigateTo('create_admin')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-              <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-              <circle cx="8.5" cy="7" r="4"/>
-              <line x1="20" y1="8" x2="20" y2="14"/>
-              <line x1="23" y1="11" x2="17" y2="11"/>
-            </svg>
+            <span class="nav-icon icon-violet"><i class="fa-solid fa-user-group" aria-hidden="true"></i></span>
             Quản lý tài khoản
           </button>
 
           <button id="navBtnSettings" data-page="account_settings" onclick="navigateTo('account_settings')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span class="nav-icon icon-slate"><i class="fa-solid fa-gear" aria-hidden="true"></i></span>
             Cài Đặt Tài Khoản
           </button>
         </nav>
@@ -3012,30 +3007,30 @@
         <section id="dashboard" class="page active">
           <div class="hero">
             <div>
-              <span class="eyebrow">BIOBLING LEARNING HUB</span>
+              <span class="eyebrow">LMS</span>
               <h1>Không Gian Học Tập Sinh Học Chuyên Sâu</h1>
               <p>Hệ thống bài giảng, video chuyên đề di truyền học, sinh thái học và kho tài liệu ôn thi trực tuyến.</p>
             </div>
-            <div class="hero-art">🧬</div>
+            <div class="hero-art" aria-hidden="true"><i class="fa-solid fa-dna" aria-hidden="true"></i></div>
           </div>
 
           <div class="stat-row">
             <div class="stat">
-              <div class="stat-icon" style="background:#fef3c7;color:#b45309;">⏱</div>
+              <div class="stat-icon" style="background:#fef3c7;color:#b45309;"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i></div>
               <div>
                 <b id="dashStudyTimeToday">0 phút</b>
                 <span>Thời gian học hôm nay</span>
               </div>
             </div>
             <div class="stat">
-              <div class="stat-icon" style="background:#fee2e2;color:#b91c1c;">🔥</div>
+              <div class="stat-icon" style="background:#fee2e2;color:#b91c1c;"><i class="fa-solid fa-fire-flame-curved" aria-hidden="true"></i></div>
               <div>
                 <b id="dashStudyStreak">1 ngày</b>
                 <span>Chuỗi học (Streak)</span>
               </div>
             </div>
             <div class="stat">
-              <div class="stat-icon" style="background:#e0f2fe;color:#0369a1;">🏫</div>
+              <div class="stat-icon" style="background:#e0f2fe;color:#0369a1;"><i class="fa-solid fa-school" aria-hidden="true"></i></div>
               <div>
                 <b id="dashCurrentClassName">Đang tải...</b>
                 <span>Lớp sinh học hiện tại</span>
@@ -3486,7 +3481,7 @@
           <div class="two-col" style="margin-top:0;">
             <!-- Cột trái: Hồ sơ & Ảnh đại diện -->
             <div class="panel">
-              <h3>📸 Hồ sơ & Ảnh đại diện</h3>
+              <h3><span class="feature-icon icon-blue"><i class="fa-solid fa-camera" aria-hidden="true"></i></span> Hồ sơ & Ảnh đại diện</h3>
               <div style="display:flex;align-items:center;gap:18px;margin-bottom:16px;">
                 <div class="user-avatar-small" id="settingAvatarPreview" style="width:78px;height:78px;font-size:26px;box-shadow:0 8px 20px rgba(36,115,77,.18);border:2.5px solid #bbf7d0;">2B</div>
                 <div style="min-width:0;flex:1;">
@@ -3544,7 +3539,7 @@
               <!-- Thẻ Học Viên BioBling -->
               <div class="panel">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-                  <h3 style="margin:0;">🪪 Thẻ Thành Viên BioBling - 2B</h3>
+                  <h3 style="margin:0;"><span class="feature-icon icon-green"><i class="fa-solid fa-id-card" aria-hidden="true"></i></span> Thẻ Thành Viên BioBling - 2B</h3>
                   <button type="button" class="secondary" style="padding:5px 10px;font-size:11px;" onclick="celebrateMotivationSpark()">
                     🎉 Tung pháo hoa lấy hên
                   </button>
@@ -3586,7 +3581,7 @@
 
               <!-- Đếm ngược ngày thi & Đồng hồ Pomodoro -->
               <div class="panel">
-                <h3>⏱️ Góc Tập Trung (Pomodoro) & Đếm Ngược Kỳ Thi</h3>
+                <h3><span class="feature-icon icon-amber"><i class="fa-solid fa-stopwatch" aria-hidden="true"></i></span> Góc Tập Trung (Pomodoro) & Đếm Ngược Kỳ Thi</h3>
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;align-items:center;">
                   <div>
                     <div class="pomo-display" id="pomoClockDisplay">25:00</div>
@@ -7794,7 +7789,7 @@
         const isVid = m.type==='drive_video';
         return `
         <div class="card">
-          <div class="card-top"><div class="file-icon">${isVid?'🎬':'📄'}</div><span class="tag session-badge">${escapeHTML(sessionTitleForMedia(m))}</span></div>
+          <div class="card-top"><div class="file-icon ${isVid?'icon-green':'icon-violet'}"><i class="fa-solid ${isVid?'fa-circle-play':'fa-file-pdf'}" aria-hidden="true"></i></div><span class="tag session-badge">${escapeHTML(sessionTitleForMedia(m))}</span></div>
           <h3>${escapeHTML(m.title)}</h3><p>${escapeHTML(m.note || "Học liệu theo chuyên đề.")}</p>
           ${getDeadlineBadgeHTML(m.deadline)}
           <div class="card-foot">
@@ -8528,7 +8523,7 @@
         container.innerHTML = '<div class="notice" style="grid-column:1/-1;text-align:center;padding:24px;">Lớp / buổi học này hiện chưa có tài liệu nào.</div>';
         return;
       }
-      container.innerHTML = filtered.map(doc => `<div class="card"><div class="card-top"><div class="file-icon">📄</div><span class="tag session-badge">${escapeHTML(sessionTitleForMedia(doc, selectedClassId))}</span></div>
+      container.innerHTML = filtered.map(doc => `<div class="card"><div class="card-top"><div class="file-icon icon-violet"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i></div><span class="tag session-badge">${escapeHTML(sessionTitleForMedia(doc, selectedClassId))}</span></div>
         <h3>${escapeHTML(doc.title)}</h3><p>${escapeHTML(doc.note || 'Tài liệu học tập chuẩn.')}</p>
         ${getDeadlineBadgeHTML(doc.deadline)}<div class="card-foot"><span class="tag status-class">Word / PPTX / PDF</span>
         <button class="primary" style="padding:6px 12px;font-size:11.5px;" onclick="openDocViewer('${escapeHTML(doc.url)}', '${escapeHTML(doc.title)}')">👁️ Xem tài liệu</button></div></div>`).join('');
@@ -8963,7 +8958,7 @@
           <div class="media-admin-row">
             <div style="display:flex;gap:12px;align-items:flex-start;min-width:0;flex:1;">
               <div class="file-icon" style="width:38px;height:38px;font-size:17px;flex:none;background:${isVid ? '#dcfce7' : '#e0f2fe'};color:${isVid ? '#15803d' : '#0369a1'};">
-                ${isVid ? '🎬' : '📄'}
+                <i class="fa-solid ${isVid ? 'fa-circle-play' : 'fa-file-pdf'}" aria-hidden="true"></i>
               </div>
               <div style="min-width:0;flex:1;">
                 <div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-bottom:4px;">
