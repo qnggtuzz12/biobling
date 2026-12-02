@@ -5,6 +5,26 @@
   --shadow:0 2px 8px rgb(25 47 36 / 4%); --radius:12px;
 }
 body { background:#f3f5f4; color:var(--ink); }
+.top-strip { text-transform:none; }
+/* Overview: prioritize assigned work over decorative panels. */
+#dashboard .hero { min-height:190px; padding:28px 32px; margin-bottom:20px; border-radius:12px; }
+#dashboard .hero h1 { font-size:clamp(23px,2.4vw,30px); line-height:1.35; margin:12px 0 8px; }
+#dashboard .hero p { font-size:13px; max-width:65ch; margin:0; }
+#dashboard .hero .hero-art { font-size:64px; opacity:.35; }
+#dashboard .hero .eyebrow { border:0; padding:0; background:none; font-size:10px; letter-spacing:.06em; }
+#dashboard .stat-row { grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; margin-bottom:28px; }
+#dashboard .stat { border:0; border-radius:0; box-shadow:none; padding:18px 20px; background:transparent; }
+#dashboard .stat+.stat { border-left:1px solid var(--line); }
+#dashboard .stat b { font-size:20px; font-weight:650; }
+#dashboard .quote-box { background:transparent; border:0; border-top:1px solid var(--line); border-radius:0; box-shadow:none; padding:20px 0 0; margin:24px 0 0; gap:12px; }
+#dashboard .quote-label { font-size:11px; color:var(--muted); font-weight:600; }
+#dashboard .quote-fr { font-family:inherit; line-height:1.7; }
+#dashboard .section-head { margin-bottom:16px; }
+@media(max-width:580px) {
+  #dashboard .hero { padding:24px 20px; min-height:180px; }
+  #dashboard .stat-row { grid-template-columns:1fr; }
+  #dashboard .stat+.stat { border-left:0; border-top:1px solid var(--line); }
+}
 .member-profile-link { padding:3px 0; border:0; background:none; color:var(--green-dark); font:600 13px/1.5 Inter,system-ui,sans-serif; text-align:left; cursor:pointer; }
 .member-profile-link:hover { text-decoration:underline; text-underline-offset:3px; }
 .member-profile-dialog { padding:0; border:1px solid var(--line); border-radius:18px; width:min(350px,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto; color:var(--ink); background:#fff; box-shadow:0 20px 70px #10251c40; }
