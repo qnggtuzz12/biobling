@@ -98,28 +98,25 @@ body #examFloat strong { color:var(--green-dark); font-variant-numeric:tabular-n
   *,*::before,*::after { animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; scroll-behavior:auto!important; }
 }
 
-/* Selective shine on identity surfaces; no animated filters or layout changes. */
+/* Diffuse light on the overview; gloss stays limited to identity cards. */
 #dashboard .hero {
-  background:radial-gradient(ellipse at 72% -20%,#ffffff55,transparent 62%),linear-gradient(120deg,var(--green-dark),var(--green) 58%,var(--green-dark));
-  border:1px solid #ffffff50;
-  box-shadow:inset 0 1px 0 #ffffff80,inset 0 -1px 0 #ffffff20,0 8px 24px #183f3120;
+  background:linear-gradient(115deg,var(--green-dark),var(--green) 65%,var(--green-dark));
+  border:1px solid #ffffff18;
+  box-shadow:0 8px 24px #183f3112;
   isolation:isolate;
 }
 #dashboard .hero::before {
   inset:0; width:auto; height:auto; border:0; border-radius:inherit; opacity:1;
-  background:linear-gradient(120deg,transparent 12%,#ffffff06 24%,#ffffff25 34%,#ffffff08 43%,transparent 44%);
+  background:radial-gradient(ellipse at 78% 18%,#c8eaff35,transparent 48%),radial-gradient(ellipse at 96% 80%,#b7ffd22b,transparent 44%);
 }
 #dashboard .hero::after {
-  inset:0; width:auto; height:auto; border:0; border-radius:inherit; opacity:.7;
-  background:linear-gradient(105deg,transparent 38%,#ffffff20 49%,transparent 60%);
-  transform:translateX(-110%); transition:transform 1.1s ease-out; pointer-events:none;
-}
-@media(hover:hover) and (prefers-reduced-motion:no-preference) {
-  #dashboard .hero:hover::after { transform:translateX(110%); }
+  inset:0; width:auto; height:auto; border:0; border-radius:inherit; opacity:.6;
+  background:radial-gradient(ellipse at 55% 110%,#d4beff30,transparent 58%);
+  pointer-events:none;
 }
 #dashboard .eyebrow {
-  background:linear-gradient(155deg,#ffffff65 0%,#ffffff22 48%,#ffffff0d 52%,#ffffff30 100%);
-  border:1px solid #ffffff65; box-shadow:inset 0 1px 0 #ffffff80,0 3px 8px #00000014;
+  background:#ffffff16;
+  border:1px solid #ffffff30; box-shadow:none;
   border-radius:8px; padding:5px 15px; color:#fff; letter-spacing:.045em; max-width:100%; white-space:normal;
 }
 #dashboard .hero-art { color:#d1f5df; text-shadow:0 2px 12px #ffffff20; }
@@ -134,6 +131,7 @@ body #examFloat strong { color:var(--green-dark); font-variant-numeric:tabular-n
 .feature-icon { display:inline-grid; place-items:center; flex-shrink:0; border-radius:11px; }
 .feature-icon { width:36px; height:36px; font-size:17px; vertical-align:middle; margin-right:4px; }
 .nav button { padding:12px 14px; }
+.nav button svg { width:18px; height:18px; flex:0 0 18px; stroke-width:1.6; }
 .icon-blue { background:#e0f2fe; color:#0284c7; }
 .icon-green { background:#dcfce7; color:#16a34a; }
 .icon-violet { background:#f3e8ff; color:#9333ea; }
