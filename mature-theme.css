@@ -74,7 +74,7 @@ body { background:#f3f5f4; color:var(--ink); }
 .landing-mentor-intro p { margin:0; color:#c2d4ca; font-size:13px; line-height:1.7; }
 #authOverlay .mentor-card { border-radius:16px; box-shadow:0 12px 32px #00000024; }
 #authOverlay .mentor-banner { padding:28px 24px; min-height:165px; }
-#authOverlay .mentor-role-tag { border:0; background:#ffffff14; border-radius:5px; letter-spacing:.04em; }
+#authOverlay .mentor-role-tag { text-transform:none; border:0; background:#ffffff14; border-radius:5px; letter-spacing:.04em; }
 #authOverlay .mentor-head-info h2 { font-size:24px; line-height:1.25; }
 #authOverlay .mentor-body { padding:24px; gap:22px; }
 #authOverlay.motion-paused *,#authOverlay.motion-paused *::before,#authOverlay.motion-paused *::after { animation-play-state:paused!important; }
