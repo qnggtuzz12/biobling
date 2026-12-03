@@ -6,7 +6,40 @@
 }
 body { background:#f3f5f4; color:var(--ink); }
 body.landing-visible { overflow:hidden!important; }
-#authOverlay { overscroll-behavior:contain; }
+#authOverlay {
+ overscroll-behavior:contain;
+ scrollbar-gutter:stable;
+ scrollbar-width:thin;
+ scrollbar-color:#64cbb0 #102e25;
+}
+/* Keep native scrolling; only style the track and draggable thumb. */
+@supports selector(::-webkit-scrollbar) {
+ #authOverlay { scrollbar-width:auto; scrollbar-color:auto; }
+ #authOverlay::-webkit-scrollbar { width:12px; height:12px; }
+ #authOverlay::-webkit-scrollbar-track { background:#102e25; }
+ #authOverlay::-webkit-scrollbar-thumb {
+  min-height:52px;
+  border:3px solid #102e25;
+  border-radius:999px;
+  background:linear-gradient(180deg,#a5e6af 0%,#64cbb0 52%,#74b8d5 100%);
+  background-clip:padding-box;
+ }
+ #authOverlay::-webkit-scrollbar-thumb:hover {
+  background:linear-gradient(180deg,#c8f49e 0%,#85e8cc 52%,#a7d7f1 100%);
+  background-clip:padding-box;
+ }
+ #authOverlay::-webkit-scrollbar-thumb:active {
+  background:#b0f0d7;
+  background-clip:padding-box;
+ }
+ #authOverlay::-webkit-scrollbar-corner { background:#102e25; }
+}
+@media(forced-colors:active) {
+ #authOverlay { scrollbar-color:auto; }
+ #authOverlay::-webkit-scrollbar-track,#authOverlay::-webkit-scrollbar-corner { background:Canvas; }
+ #authOverlay::-webkit-scrollbar-thumb { background:ButtonText; border-color:Canvas; }
+ #authOverlay::-webkit-scrollbar-thumb:hover,#authOverlay::-webkit-scrollbar-thumb:active { background:Highlight; }
+}
 .page-background *,.page-background *::before,.page-background *::after { animation-play-state:paused!important; }
 /* Below-fold public content keeps its size while skipping off-screen paint. */
 @supports(content-visibility:auto) {
