@@ -12,7 +12,7 @@ body { background:#f3f5f4; color:var(--ink); }
 .biobling-study-grid h3 { margin:14px 0 12px; font-size:18px; }
 .biobling-study-grid p { margin:0; font-size:14px; line-height:1.8; color:#52655a; }
 .biobling-footer { background:#233239; position:relative; z-index:2; color:#d9e4e6; scroll-margin-top:100px; border-top:1px solid #ffffff1c; }
-.biobling-footer-grid { max-width:1240px; margin:auto; padding:44px clamp(16px,4vw,44px); display:grid; grid-template-columns:1.05fr .85fr 1.15fr 1.15fr; gap:30px; }
+.biobling-footer-grid { max-width:1240px; margin:auto; padding:44px clamp(16px,4vw,44px); display:grid; grid-template-columns:1.05fr .85fr 1.15fr; gap:30px; }
 .biobling-footer h2 { color:white; font-size:20px; margin:14px 0 10px; }
 .biobling-footer h3 { color:white; font-size:15px; margin:0 0 22px; }
 .biobling-footer p { font-size:13px; line-height:1.8; color:#becdd1; }
