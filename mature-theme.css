@@ -5,6 +5,8 @@
   --shadow:0 2px 8px rgb(25 47 36 / 4%); --radius:12px;
 }
 body { background:#f3f5f4; color:var(--ink); }
+body.landing-visible { overflow:hidden!important; }
+#authOverlay { overscroll-behavior:contain; }
 .page-background *,.page-background *::before,.page-background *::after { animation-play-state:paused!important; }
 /* Below-fold public content keeps its size while skipping off-screen paint. */
 @supports(content-visibility:auto) {

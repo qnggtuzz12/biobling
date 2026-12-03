@@ -7389,6 +7389,7 @@
     }
 
     function checkAuthSession() {
+      document.body.classList.toggle('landing-visible', !usersReady || !currentUser);
       if (!usersReady) {
         currentUser = null;
         document.getElementById('authOverlay').style.display = 'block';
