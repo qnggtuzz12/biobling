@@ -3,42 +3,50 @@
   --ink:#24342f; --muted:#5e6f67; --green:#245d46; --green-dark:#193f31;
   --green-2:#39765a; --mint:#e8f0eb; --mint-2:#f4f7f5; --line:#dce4df;
   --shadow:0 2px 8px rgb(25 47 36 / 4%); --radius:12px;
+  --scroll-track:#edf3f0; --scroll-solid:#348c7b;
+  --scroll-thumb:linear-gradient(180deg,#5a9f7b 0%,#348c7b 52%,#538ba5 100%);
+  --scroll-hover:linear-gradient(180deg,#448d67 0%,#267763 52%,#39758e 100%);
+  --scroll-active:#245d46;
 }
 body { background:#f3f5f4; color:var(--ink); }
 body.landing-visible { overflow:hidden!important; }
 #authOverlay {
+ --scroll-track:#102e25; --scroll-solid:#64cbb0;
+ --scroll-thumb:linear-gradient(180deg,#a5e6af 0%,#64cbb0 52%,#74b8d5 100%);
+ --scroll-hover:linear-gradient(180deg,#c8f49e 0%,#85e8cc 52%,#a7d7f1 100%);
+ --scroll-active:#b0f0d7;
  overscroll-behavior:contain;
  scrollbar-gutter:stable;
+}
+:is(html,body,body *, .custom-scrollbar) {
  scrollbar-width:thin;
- scrollbar-color:#64cbb0 #102e25;
+ scrollbar-color:var(--scroll-solid) var(--scroll-track);
 }
 /* Keep native scrolling; only style the track and draggable thumb. */
 @supports selector(::-webkit-scrollbar) {
- #authOverlay { scrollbar-width:auto; scrollbar-color:auto; }
- #authOverlay::-webkit-scrollbar { width:12px; height:12px; }
- #authOverlay::-webkit-scrollbar-track { background:#102e25; }
- #authOverlay::-webkit-scrollbar-thumb {
+ :is(html,body,body *, .custom-scrollbar) { scrollbar-width:auto; scrollbar-color:auto; }
+ :is(html,body,body *, .custom-scrollbar)::-webkit-scrollbar { width:12px; height:12px; }
+ :is(html,body,body *, .custom-scrollbar)::-webkit-scrollbar-track { background:var(--scroll-track); border-radius:999px; }
+ :is(html,body,body *, .custom-scrollbar)::-webkit-scrollbar-thumb {
   min-height:52px;
-  border:3px solid #102e25;
+  min-width:52px;
+  border:3px solid var(--scroll-track);
   border-radius:999px;
-  background:linear-gradient(180deg,#a5e6af 0%,#64cbb0 52%,#74b8d5 100%);
+  background:var(--scroll-thumb);
   background-clip:padding-box;
  }
- #authOverlay::-webkit-scrollbar-thumb:hover {
-  background:linear-gradient(180deg,#c8f49e 0%,#85e8cc 52%,#a7d7f1 100%);
+ :is(html,body,body *, .custom-scrollbar)::-webkit-scrollbar-thumb:hover {
+  background:var(--scroll-hover);
   background-clip:padding-box;
  }
- #authOverlay::-webkit-scrollbar-thumb:active {
-  background:#b0f0d7;
+ :is(html,body,body *, .custom-scrollbar)::-webkit-scrollbar-thumb:active {
+  background:var(--scroll-active);
   background-clip:padding-box;
  }
- #authOverlay::-webkit-scrollbar-corner { background:#102e25; }
+ :is(html,body,body *, .custom-scrollbar)::-webkit-scrollbar-corner { background:var(--scroll-track); }
 }
 @media(forced-colors:active) {
- #authOverlay { scrollbar-color:auto; }
- #authOverlay::-webkit-scrollbar-track,#authOverlay::-webkit-scrollbar-corner { background:Canvas; }
- #authOverlay::-webkit-scrollbar-thumb { background:ButtonText; border-color:Canvas; }
- #authOverlay::-webkit-scrollbar-thumb:hover,#authOverlay::-webkit-scrollbar-thumb:active { background:Highlight; }
+ :is(html,body,body *, .custom-scrollbar,#authOverlay) { scrollbar-color:auto; --scroll-track:Canvas; --scroll-thumb:ButtonText; --scroll-hover:Highlight; --scroll-active:Highlight; }
 }
 .page-background *,.page-background *::before,.page-background *::after { animation-play-state:paused!important; }
 /* Below-fold public content keeps its size while skipping off-screen paint. */
