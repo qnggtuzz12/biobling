@@ -5,6 +5,11 @@
   --shadow:0 2px 8px rgb(25 47 36 / 4%); --radius:12px;
 }
 body { background:#f3f5f4; color:var(--ink); }
+.page-background *,.page-background *::before,.page-background *::after { animation-play-state:paused!important; }
+/* Below-fold public content keeps its size while skipping off-screen paint. */
+@supports(content-visibility:auto) {
+ #authOverlay .landing-info-section { content-visibility:auto; contain-intrinsic-size:auto 380px; }
+}
 .biobling-study-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); background:#fff; color:#24342f; border-radius:14px; overflow:hidden; border-top:3px solid #83ddae; }
 .biobling-study-grid article { padding:26px; }
 .biobling-study-grid article+article { border-left:1px solid #e0e9e4; }

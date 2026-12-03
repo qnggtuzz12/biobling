@@ -5,10 +5,18 @@ for(const file of ['index.html','mature-theme.css','secure-client.js','social-cl
 const crypto=require('node:crypto');
 let html=fs.readFileSync(path.join(out,'index.html'),'utf8');
 const assets=path.join(out,'assets');fs.mkdirSync(assets,{recursive:true});
+function emitAsset(content,ext){const bytes=Buffer.from(content),name=crypto.createHash('sha256').update(bytes).digest('hex').slice(0,20)+'.'+ext;fs.writeFileSync(path.join(assets,name),bytes);return '/assets/'+name;}
 html=html.replace(/data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]{1000,})/g,(_,type,base64)=>{
  const bytes=Buffer.from(base64,'base64'),name=crypto.createHash('sha256').update(bytes).digest('hex').slice(0,20)+'.'+(type==='jpeg'?'jpg':type);
  fs.writeFileSync(path.join(assets,name),bytes);return '/assets/'+name;
 });
+// Preserve source order and classic-script semantics while caching unchanged code.
+html=html.replace(/<style>([\s\S]*?)<\/style>/g,(_,css)=>`<link rel="stylesheet" href="${emitAsset(css,'css')}">`);
+html=html.replace(/<script>([\s\S]*?)<\/script>/g,(tag,js)=>js.length>1000?`<script src="${emitAsset(js,'js')}"></script>`:tag);
+for(const file of ['mature-theme.css','secure-client.js','social-client.js','member-profile.js','profile-themes.js']){
+ const url=emitAsset(fs.readFileSync(path.join(__dirname,file)),path.extname(file).slice(1));
+ html=html.replaceAll(`"${file}"`,`"${url}"`);
+}
 fs.writeFileSync(path.join(out,'index.html'),html);
 // The temporary preview URL now uses the exact production application.
 fs.writeFileSync(path.join(out,'security-preview.html'),html);
