@@ -34,6 +34,13 @@ test('message reconciliation preserves old nodes and does not rebuild the entire
  await h.resolve('/social/messages',{messages:[message('m1'),message('m2')]},'a');assert.equal(h.document.querySelector('[data-message="m1"]'),first);
  assert.equal(h.document.querySelectorAll('[data-message]').length,2);
 });
+
+test('unchanged chat polls preserve the message DOM and send the last content revision',async()=>{
+ const h=harness();await h.open();h.select('a');await h.resolve('/social/messages',{messages:[message('m1')],avatars:{},revision:'v1'},'a');
+ const first=h.document.querySelector('[data-message="m1"]');
+ h.el('communityReload').onclick();const poll=h.next('/social/messages','a');assert.equal(poll.body.revision,'v1');assert.equal(poll.body.conditional,true);
+ poll.resolve({unchanged:true,revision:'v1'});await tick();assert.equal(h.document.querySelector('[data-message="m1"]'),first);assert.equal(h.document.querySelectorAll('[data-message]').length,1);
+});
 test('send displays immediately, uses acknowledgement without refetch, and preserves the next draft',async()=>{
  const h=harness();await h.open();h.select('a');await h.resolve('/social/messages',{messages:[]},'a');
  h.el('communityReload').onclick();const stale=h.next('/social/messages','a');

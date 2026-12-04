@@ -137,15 +137,20 @@ window.addEventListener('DOMContentLoaded',()=>{
     }
   };
   function roomCache(id){
-    if(!roomCaches.has(id))roomCaches.set(id,{messages:[],pending:new Map(),loaded:false,version:0,scrollTop:0,atBottom:true});
+    if(!roomCaches.has(id))roomCaches.set(id,{messages:[],pending:new Map(),loaded:false,version:0,revision:'',fingerprint:'',scrollTop:0,atBottom:true});
     return roomCaches.get(id);
   }
   function rememberScroll(){if(!roomId)return;const box=el('communityMessages'),cache=roomCache(roomId);cache.scrollTop=box.scrollTop;cache.atBottom=box.scrollHeight-box.scrollTop-box.clientHeight<72;}
   function mergeMessages(id,result){
     const cache=roomCache(id),previous=cache.messages.at(-1)?.id;
+    if(result.unchanged)return false;
+    const fingerprint=result.revision||JSON.stringify([result.messages||[],result.avatars||{}]);
+    if(cache.loaded&&cache.fingerprint===fingerprint)return false;
+    cache.fingerprint=fingerprint;cache.revision=result.revision||'';
     cache.messages=(result.messages||[]).map(m=>({...m,avatar:m.avatar??result.avatars?.[m.author]??''}));cache.loaded=true;
     for(const m of cache.messages)cache.pending.delete(m.id);
     if(previous!==cache.messages.at(-1)?.id)lastChatActivity=Date.now();
+    return true;
   }
   function renderMessages(forceBottom=false){
     if(!roomId)return;
@@ -214,9 +219,9 @@ window.addEventListener('DOMContentLoaded',()=>{
     if(messageRequests.has(requested))return messageRequests.get(requested);
     const cache=roomCache(requested),version=cache.version;
     const request=(async()=>{
-      try{const result=await chatCall('/social/messages',{roomId:requested,compact:true});
+      try{const result=await chatCall('/social/messages',{roomId:requested,compact:true,conditional:true,revision:cache.revision});
         if(generation!==sessionGeneration||uid!==currentUser?.id||version!==cache.version)return;
-        mergeMessages(requested,result);if(roomId===requested)renderMessages();
+        const changed=mergeMessages(requested,result);if(roomId===requested){if(changed)renderMessages();else markRead();}
       }catch(e){if(generation===sessionGeneration&&roomId===requested){if(e.status===403||e.status===401){roomCaches.delete(requested);el('communityMessages').replaceChildren();el('communityInput').disabled=true;el('communitySend').disabled=true;}status(e.message);}}
       finally{if(messageRequests.get(requested)===request)messageRequests.delete(requested);}
     })();messageRequests.set(requested,request);return request;
@@ -227,7 +232,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     const uid=currentUser?.id,generation=sessionGeneration;busy=true;message.delivery='sending';delete message.error;
     el('communitySend').disabled=true;if(roomId===requested)renderMessages(true);
     try{
-      const result=await chatCall('/social/send',{roomId:requested,content:message.content,messageId,compact:true});
+      const result=await chatCall('/social/send',{roomId:requested,content:message.content,messageId,compact:true,conditional:true});
       if(generation!==sessionGeneration||uid!==currentUser?.id)return;
       cache.version++;mergeMessages(requested,result);cache.pending.delete(messageId);lastChatActivity=Date.now();
       if(roomId===requested){status('');renderMessages();}

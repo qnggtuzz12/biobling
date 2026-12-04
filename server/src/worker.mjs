@@ -1,5 +1,6 @@
 import {Store,verifyIdentity} from './firebase.mjs';
 import {social} from './social.mjs';
+import {conditionalResult,snapshotDelta} from './conditional.mjs';
 import {HttpError,requireValue,object,list,text,id,httpsUrl,classesOf,assigned,admin,canAccess,requireAdmin,safeUser,validateKeys,publicExam,cleanAnswers,grade,deadlineMs,studentSubmission} from './domain.mjs';
 
 function abandoned(a,now=Date.now()) {return !a.result && (a.cancelledAt || (Number.isFinite(a.absentSince)?now-a.absentSince>=300000:Number.isFinite(a.lastSeenAt)&&now-a.lastSeenAt>=320000));}
@@ -39,11 +40,11 @@ function validateExam(input){
   for(const k of ['rawMcq','rawTf','rawSa'])e[k]=text(input[k]||'',15000);
   e.updatedAt=new Date().toISOString();e.revision=crypto.randomUUID();return e;
 }
-async function snapshot(store,user,active=false){
-  if(active)await store.put(`status/${user.username}`,{state:'online',lastChanged:Date.now()});
+async function snapshot(store,user,active=false,accounts){
+  const presence=active?store.put(`status/${user.username}`,{state:'online',lastChanged:Date.now()}):Promise.resolve();
   const elevated=admin(user);
-  const [catalog,exams,accounts,attempts,legacy,live,status,legacyKeys,hidden]=await Promise.all([
-    store.get('catalog'),store.get('exams'),store.get('accounts'),store.get(elevated?'attempts':`attempts/${user.uid}`),store.get('legacySubmissions'),store.get(elevated?'live':`live/${user.id}`),store.get('status'),store.get('legacyPrivateKeys'),elevated?store.get('examHidden/'+user.uid):null
+  const [catalog,exams,attempts,legacy,live,status,legacyKeys,hidden]=await Promise.all([
+    store.get('catalog'),store.get('exams'),store.get(elevated?'attempts':`attempts/${user.uid}`),store.get('legacySubmissions'),store.get(elevated?'live':`live/${user.id}`),presence.then(()=>store.get('status')),store.get('legacyPrivateKeys'),elevated?store.get('examHidden/'+user.uid):null
   ]);
   const submissions=elevated?Object.values(attempts||{}).flatMap(x=>Object.values(x||{})):Object.values(attempts||{});
   const mine=classesOf(user);
@@ -65,27 +66,35 @@ export async function dispatch(path,body,identity,env,store){
       const p={id:newId,uid:identity.uid,username:'hv_'+String(newId),email:identity.email,fullName:text(identity.name||'Học viên',100,true),role:'student',status:'pending',classId:'',classIds:[],avatar:'',bio:'',createdAt:new Date().toLocaleDateString('vi-VN')};
       accounts=await store.transaction('accounts',old=>{old=old||{};if(!uidUser(old,identity.uid))old[newId]=p;return old;});user=uidUser(accounts,identity.uid);
     }
-    return path==='/bootstrap'&&user.status==='approved'?snapshot(store,user,body.active===true):{profile:safeUser(user,true)};
+    if(path==='/bootstrap'&&user.status==='approved'){
+      const result=await snapshot(store,user,body.active===true,accounts);
+      return body.delta===true?snapshotDelta(result):result;
+    }
+    return {profile:safeUser(user,true)};
   }
   requireValue(user,'Hãy đăng nhập lại.',401);assertApproved(user);
-  if(path==='/snapshot')return snapshot(store,user,body.active===true);
+  if(path==='/snapshot'){
+    const result=await snapshot(store,user,body.active===true,accounts);
+    return body.delta===true?snapshotDelta(result,body.revisions):result;
+  }
   if(path.startsWith('/social/'))return social(path,body,user,accounts,store);
   if(path==='/comments/list'||path==='/comments/add'){
     const mediaId=id(String(body.mediaId));
     const media=list(await store.get('catalog/media')).find(m=>String(m.id)===mediaId);
     requireValue(media&&media.type==='drive_video'&&canAccess(user,media),'Bạn không có quyền xem video này.',403);
     const location=`comments/${mediaId}`;
+    let comments;
     if(path==='/comments/add'){
       const content=text(body.content,2000,true).trim();requireValue(content.length>0);
       const commentId=id(body.commentId);
-      await store.transaction(location,old=>{
+      comments=await store.transaction(location,old=>{
         old=old||{};if(old[commentId]){requireValue(old[commentId].uid===user.uid,'Bình luận không hợp lệ.',403);return old;}
         const recent=Object.values(old).filter(c=>c.uid===user.uid).sort((a,b)=>b.createdAt-a.createdAt)[0];
         requireValue(!recent||Date.now()-recent.createdAt>=5000,'Bạn đợi vài giây rồi gửi tiếp nhé.',429);
         return {...old,[commentId]:{id:commentId,uid:user.uid,name:user.fullName||user.username,content,createdAt:Date.now(),teacher:admin(user)}};
       });
     }
-    return {comments:Object.values(await store.get(location)||{}).sort((a,b)=>b.createdAt-a.createdAt).map(({uid,...c})=>({...c,avatar:uidUser(accounts,uid)?.avatar||''}))};
+    return {comments:Object.values(comments??await store.get(location)??{}).sort((a,b)=>b.createdAt-a.createdAt).map(({uid,...c})=>({...c,avatar:uidUser(accounts,uid)?.avatar||''}))};
   }
   if(path==='/profile'){
     const patch=profileChanges(body);await store.transaction('accounts',old=>{requireValue(old?.[user.id]?.uid===identity.uid,'Tài khoản đã thay đổi.',403);return {...old,[user.id]:{...old[user.id],...patch,studyLevel:Math.max(old[user.id].studyLevel||1,patch.studyLevel||1)}};});return {ok:true};
@@ -205,7 +214,8 @@ export async function dispatch(path,body,identity,env,store){
   }
   if(path==='/live/feed'){
     requireAdmin(user);const rows=await store.get('live');
-    return {live_exams:Object.fromEntries(Object.values(rows||{}).flatMap(x=>Object.values(x||{})).filter(Boolean).map(s=>[s.sessionKey,s])),serverTime:Date.now()};
+    const result={live_exams:Object.fromEntries(Object.values(rows||{}).flatMap(x=>Object.values(x||{})).filter(Boolean).map(s=>[s.sessionKey,s]))};
+    return {...(body.conditional===true?await conditionalResult(result,body.revision):result),serverTime:Date.now()};
   }
   if(path==='/live/view'){
     requireAdmin(user);const target=id(body.userId),code=id(body.examCode);
@@ -245,7 +255,7 @@ export async function dispatch(path,body,identity,env,store){
 export function createHandler({identityVerifier=verifyIdentity,storeFactory=env=>new Store(env)}={}){
   return async function handle(request,env){
     const origin=request.headers.get('Origin'),allowed=(env.ALLOWED_ORIGINS||'').split(',');
-    const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Vary':'Origin',...(allowed.includes(origin)?{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type'}:{})};
+    const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Vary':'Origin',...(allowed.includes(origin)?{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Max-Age':'600'}:{})};
     const reply=(v,status=200)=>new Response(JSON.stringify(v),{status,headers});
     try{
       requireValue(!origin||allowed.includes(origin),'Nguồn yêu cầu không được phép.',403);

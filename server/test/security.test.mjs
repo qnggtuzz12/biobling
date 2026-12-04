@@ -19,6 +19,56 @@ class MemoryStore {
 const env={OWNER_UID:'teacher',FIREBASE_PROJECT:'biobling',RELEASE_ENABLED:'true',ALLOWED_ORIGINS:'https://qnggtuzz12.github.io'};
 const as=uid=>({uid,email:uid+'@example.com',name:uid});
 const answers={mcq:{1:'B',2:'C'},tf:{1:{a:'Đ',b:'S',c:'Đ',d:'S'}},sa:{1:'0',2:'1.50'}};
+
+test('snapshot delta omits unchanged data, sends deletions, rechecks access and reads accounts once',async()=>{
+ const s=new MemoryStore(),get=s.get.bind(s);let accountReads=0;
+ s.get=async path=>{if(path==='accounts')accountReads++;return get(path);};
+ const first=await dispatch('/bootstrap',{delta:true,active:true},as('alice'),env,s);
+ assert.equal(first.delta,true);assert.equal(first.exams.length,1);assert.equal(accountReads,1);
+ const next=await dispatch('/snapshot',{delta:true,revisions:first.revisions},as('alice'),env,s);
+ assert.equal(next.exams,undefined);assert.equal(next.users,undefined);assert.equal(accountReads,2);
+ assert.deepEqual(next.revisions,first.revisions);
+ s.data.exams={};s.data.accounts[2].classIds=['b'];s.data.accounts[2].classId='b';
+ const changed=await dispatch('/snapshot',{delta:true,revisions:next.revisions},as('alice'),env,s);
+ assert.deepEqual(changed.exams,[]);assert.equal(changed.classes[0].id,'b');assert.equal(changed.media[0].id,'mb');
+ s.data.accounts[2].status='suspended';
+ await assert.rejects(dispatch('/snapshot',{delta:true,revisions:changed.revisions},as('alice'),env,s),e=>e.status===403);
+});
+
+test('unchanged chat response is small, includes avatar changes and never bypasses membership checks',async()=>{
+ const s=new MemoryStore();s.data.accounts[2].avatar='data:image/png;base64,'+'A'.repeat(5000);
+ s.data.rooms={chat:{id:'chat',classId:'a',members:['1','2'],group:true}};
+ s.data.messages={chat:Object.fromEntries(Array.from({length:100},(_,i)=>['m'+i,{id:'m'+i,author:'2',name:'Alice',content:'x'.repeat(1000),time:i}]))};
+ const body={roomId:'chat',compact:true,conditional:true};
+ const first=await dispatch('/social/messages',body,as('alice'),env,s);
+ const next=await dispatch('/social/messages',{...body,revision:first.revision},as('alice'),env,s);
+ assert.equal(next.unchanged,true);assert.equal(next.messages,undefined);
+ assert.ok(JSON.stringify(next).length<150);assert.ok(JSON.stringify(first).length>100000);
+ s.data.accounts[2].avatar='data:image/png;base64,BBBB';
+ const avatar=await dispatch('/social/messages',{...body,revision:first.revision},as('alice'),env,s);
+ assert.equal(avatar.unchanged,undefined);assert.equal(avatar.avatars['2'],s.data.accounts[2].avatar);
+ s.data.messages.chat.new={id:'new',author:'1',content:'new',time:200};
+ const incoming=await dispatch('/social/messages',{...body,revision:avatar.revision},as('alice'),env,s);assert.equal(incoming.messages.at(-1).id,'new');
+ s.data.rooms.chat.members=['1'];
+ await assert.rejects(dispatch('/social/messages',{...body,revision:incoming.revision},as('alice'),env,s),e=>e.status===403);
+});
+
+test('conditional live feed reports submission and signal acknowledgement changes',async()=>{
+ const s=new MemoryStore();s.data.live={2:{BIO_1:{sessionKey:'2_BIO_1',status:'active',answers:{},signals:{one:{time:1}}}}};
+ const first=await dispatch('/live/feed',{conditional:true},as('teacher'),env,s);
+ const same=await dispatch('/live/feed',{conditional:true,revision:first.revision},as('teacher'),env,s);assert.equal(same.unchanged,true);
+ s.data.live[2].BIO_1.status='submitted';s.data.live[2].BIO_1.signals.one.receivedAt=2;
+ const changed=await dispatch('/live/feed',{conditional:true,revision:first.revision},as('teacher'),env,s);assert.equal(changed.live_exams['2_BIO_1'].status,'submitted');assert.equal(changed.live_exams['2_BIO_1'].signals.one.receivedAt,2);
+ await assert.rejects(dispatch('/live/feed',{conditional:true,revision:changed.revision},as('alice'),env,s),e=>e.status===403);
+});
+
+test('preflight can be reused for ten minutes but unauthorized origins remain blocked',async()=>{
+ const handler=createHandler();
+ const allowed=await handler(new Request('https://api.example/social/messages',{method:'OPTIONS',headers:{Origin:env.ALLOWED_ORIGINS}}),env);
+ assert.equal(allowed.status,204);assert.equal(allowed.headers.get('Access-Control-Max-Age'),'600');
+ const blocked=await handler(new Request('https://api.example/social/messages',{method:'OPTIONS',headers:{Origin:'https://untrusted.example'}}),env);
+ assert.equal(blocked.status,403);assert.equal(blocked.headers.get('Access-Control-Allow-Origin'),null);
+});
 test('compact chat deduplicates avatars, preserves legacy clients, and retains access checks',async()=>{
  const s=new MemoryStore();s.data.accounts[2].avatar='data:image/png;base64,'+'A'.repeat(2000);
  s.data.rooms={chat:{id:'chat',classId:'a',members:['1','2'],group:true}};

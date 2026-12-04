@@ -1,4 +1,5 @@
 import {requireValue,classesOf,admin,text,id} from './domain.mjs';
+import {conditionalResult} from './conditional.mjs';
 export async function social(path,b,user,accounts,store){
   const users=Object.values(accounts).filter(u=>u.status==='approved'&&u.uid);
   const peers=users.filter(u=>String(u.id)!==String(user.id)&&(admin(user)||admin(u)||classesOf(u).some(c=>classesOf(user).includes(c))));
@@ -55,6 +56,9 @@ export async function social(path,b,user,accounts,store){
   }else requireValue(path==='/social/messages','Không tìm thấy thao tác.',404);
   const messages=Object.values(history??await store.get('messages/'+roomId)??{}).sort((a,b)=>a.time-b.time||String(a.id).localeCompare(String(b.id))).slice(-100);
   // Each avatar travels once per author, instead of once per message. Old clients remain compatible.
-  if(b.compact===true)return {messages,avatars:Object.fromEntries([...new Set(messages.map(m=>m.author))].map(author=>[author,accounts[author]?.avatar||'']))};
+  if(b.compact===true){
+    const result={messages,avatars:Object.fromEntries([...new Set(messages.map(m=>m.author))].map(author=>[author,accounts[author]?.avatar||'']))};
+    return b.conditional===true?conditionalResult(result,b.revision):result;
+  }
   return {messages:messages.map(m=>({...m,avatar:accounts[m.author]?.avatar||''}))};
 }

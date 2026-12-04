@@ -11,7 +11,7 @@ function harness(age=0){
   const user={uid:'student',getIdTokenResult:async()=>({token:'signed-token',claims:{auth_time:(1805500000000-age)/1000}})};
   const auth={currentUser:user,setPersistence:async mode=>{persist.push(mode);},onAuthStateChanged:cb=>{observer=cb;},signOut:async()=>{signouts++;auth.currentUser=null;await observer(null);},signInWithPopup:()=>{popupCalls++;return Promise.resolve({user});}};
   const firebase={auth:()=>auth};firebase.auth.Auth={Persistence:{LOCAL:'local',SESSION:'session'}};firebase.auth.GoogleAuthProvider=class {};
-  const context=vm.createContext({firebase,Date:class extends Date{static now(){return now;}},document:{hidden:false,addEventListener:(type,cb)=>{events[type]=cb;}},setTimeout:(cb,delay)=>{timers.set(++timerId,{cb,delay});return timerId;},clearTimeout:id=>timers.delete(id),fetch:async(url,options)=>{requests.push(url);requestBodies.push(JSON.parse(options.body));return {ok:true,json:async()=>({profile:{uid:'student',status:'approved'},users:[],serverTime:now-3600000})};}});
+  const context=vm.createContext({AbortController,firebase,Date:class extends Date{static now(){return now;}},document:{hidden:false,addEventListener:(type,cb)=>{events[type]=cb;}},setTimeout:(cb,delay)=>{timers.set(++timerId,{cb,delay});return timerId;},clearTimeout:id=>timers.delete(id),fetch:async(url,options)=>{requests.push(url);requestBodies.push(JSON.parse(options.body));return {ok:true,json:async()=>({profile:{uid:'student',status:'approved'},users:[],serverTime:now-3600000})};}});
   context.window=context;context.BIOBLING_API_URL='https://biobling-api.example.workers.dev';vm.runInContext(source,context);
   const api=context.BioBling;api.onError=e=>errors.push(e);api.onProfile=p=>profiles.push(p);api.init();
   return {context,api,auth,user,persist,requests,requestBodies,errors,profiles,timers,events,document:context.document,observe:()=>observer(auth.currentUser),advance:ms=>{now+=ms;},get popupCalls(){return popupCalls;},get signouts(){return signouts;}};
@@ -78,4 +78,42 @@ test('a snapshot started before a hide cannot undo the confirmed change',async()
  const refresh=h.api.refresh();await tick();await h.api.setExamHidden('BIO_1',true);
  resolve({ok:true,json:async()=>({profile:{uid:'student',status:'approved'},users:[],hiddenExamCodes:[]})});await refresh;
  assert.deepEqual(seen.at(-1),['BIO_1']);
+});
+
+test('partial snapshots preserve unchanged sections and notify only changed listeners',async()=>{
+ const h=harness();await h.observe();let result={delta:true,profile:{uid:'student',status:'approved'},users:[{id:1}],media:[{id:'a'}],revisions:{users:'u1',media:'m1'},serverTime:Date.now()};
+ h.context.fetch=async()=>({ok:true,json:async()=>result});
+ await h.api.refresh();let users=0,media=0;h.api.ref('users').on('value',()=>users++);h.api.ref('media').on('value',()=>media++);
+ result={delta:true,media:[],revisions:{users:'u1',media:'m2'},serverTime:Date.now()};await h.api.refresh();
+ assert.equal(users,1);assert.equal(media,2);assert.equal(h.api.profile.uid,'student');
+ let data;h.api.ref('users').on('value',s=>data=s.val());assert.equal(data[0].id,1);
+});
+
+test('a mutation waits for a snapshot begun after its write instead of reusing stale in-flight data',async()=>{
+ const h=harness();await h.observe();let finishOld,finishNew,reads=0;
+ h.context.fetch=async url=>url.endsWith('/snapshot')?new Promise(resolve=>{reads++;if(reads===1)finishOld=resolve;else finishNew=resolve;}):{ok:true,json:async()=>({ok:true})};
+ const old=h.api.refresh();await tick();let done=false;const write=h.api.mutate('/profile',{bio:'new'}).then(()=>done=true);await tick();assert.equal(reads,1);assert.equal(done,false);
+ finishOld({ok:true,json:async()=>({profile:{uid:'student',status:'approved',bio:'old'}})});await old;await tick();assert.equal(reads,2);assert.equal(done,false);
+ finishNew({ok:true,json:async()=>({profile:{uid:'student',status:'approved',bio:'new'}})});await write;assert.equal(h.api.profile.bio,'new');
+});
+
+test('a stalled read times out and a subsequent refresh can recover',async()=>{
+ const h=harness();await h.observe();const original=h.context.fetch;
+ h.context.fetch=async(_,options)=>new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>reject(Error('Aborted'))));
+ const waiting=h.api.refresh();await tick();const timeout=[...h.timers.values()].find(t=>t.delay===20000);assert.ok(timeout);timeout.cb();await waiting;
+ assert.match(h.errors.at(-1).message,/Kết nối chậm/);h.context.fetch=original;await h.api.refresh();assert.equal(h.api.profile.uid,'student');
+});
+
+test('changing authentication abandons old refreshes without blocking the new account',async()=>{
+ const h=harness();await h.observe();const original=h.context.fetch;let stale;
+ h.context.fetch=async url=>url.endsWith('/snapshot')?new Promise(resolve=>{stale=resolve;}):{ok:true,json:async()=>({profile:{uid:'other',status:'approved'}})};
+ const old=h.api.refresh();await tick();h.auth.currentUser={uid:'other',getIdTokenResult:h.user.getIdTokenResult};await h.observe();assert.equal(h.api.profile.uid,'other');
+ h.context.fetch=async()=>({ok:true,json:async()=>({profile:{uid:'other',status:'approved',bio:'fresh'}})});await h.api.refresh();assert.equal(h.api.profile.bio,'fresh');
+ stale({ok:true,json:async()=>({profile:{uid:'student',status:'approved'}})});await old;assert.equal(h.api.profile.uid,'other');assert.equal(h.api.profile.bio,'fresh');
+});
+
+test('waking the tab during bootstrap shares the same request instead of downloading twice',async()=>{
+ const h=harness();let finish,calls=0;h.context.fetch=async()=>{calls++;return new Promise(resolve=>{finish=resolve;});};
+ const boot=h.observe();await tick();const refresh=h.api.refresh();h.events.visibilitychange();await tick();assert.equal(calls,1);
+ finish({ok:true,json:async()=>({profile:{uid:'student',status:'approved'}})});await Promise.all([boot,refresh]);assert.equal(calls,1);
 });
