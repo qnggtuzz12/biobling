@@ -32,13 +32,17 @@ export async function social(path,b,user,accounts,store){
     await store.transaction('rooms/'+roomId,old=>{requireValue(!old,'Phòng đã tồn tại.');return room;});return {room};
   }
   const roomId=id(b.roomId),room=await store.get('rooms/'+roomId);requireValue(room&&allowed(room),'Bạn không có quyền xem cuộc trò chuyện.',403);
+  let history;
   if(path==='/social/send'){
     const content=text(b.content,2000,true).trim();requireValue(content.length);
     const messageId=id(b.messageId);
-    await store.transaction('messages/'+roomId,old=>{old=old||{};if(old[messageId]){requireValue(old[messageId].author===me,'Tin nhắn không hợp lệ.',403);return old;}
+    history=await store.transaction('messages/'+roomId,old=>{old=old||{};if(old[messageId]){requireValue(old[messageId].author===me,'Tin nhắn không hợp lệ.',403);return old;}
       const latest=Object.values(old).filter(m=>m.author===me).sort((a,b)=>b.time-a.time)[0];requireValue(!latest||Date.now()-latest.time>=1500,'Bạn gửi quá nhanh.',429);
       return {...old,[messageId]:{id:messageId,author:me,name:user.fullName||user.username,content,time:Date.now()}};
     });
   }else requireValue(path==='/social/messages','Không tìm thấy thao tác.',404);
-  return {messages:Object.values(await store.get('messages/'+roomId)||{}).sort((a,b)=>a.time-b.time).slice(-100).map(m=>({...m,avatar:accounts[m.author]?.avatar||''}))};
+  const messages=Object.values(history??await store.get('messages/'+roomId)??{}).sort((a,b)=>a.time-b.time||String(a.id).localeCompare(String(b.id))).slice(-100);
+  // Each avatar travels once per author, instead of once per message. Old clients remain compatible.
+  if(b.compact===true)return {messages,avatars:Object.fromEntries([...new Set(messages.map(m=>m.author))].map(author=>[author,accounts[author]?.avatar||'']))};
+  return {messages:messages.map(m=>({...m,avatar:accounts[m.author]?.avatar||''}))};
 }

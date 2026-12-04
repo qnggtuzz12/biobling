@@ -19,6 +19,26 @@ class MemoryStore {
 const env={OWNER_UID:'teacher',FIREBASE_PROJECT:'biobling',RELEASE_ENABLED:'true',ALLOWED_ORIGINS:'https://qnggtuzz12.github.io'};
 const as=uid=>({uid,email:uid+'@example.com',name:uid});
 const answers={mcq:{1:'B',2:'C'},tf:{1:{a:'Đ',b:'S',c:'Đ',d:'S'}},sa:{1:'0',2:'1.50'}};
+test('compact chat deduplicates avatars, preserves legacy clients, and retains access checks',async()=>{
+ const s=new MemoryStore();s.data.accounts[2].avatar='data:image/png;base64,'+'A'.repeat(2000);
+ s.data.rooms={chat:{id:'chat',classId:'a',members:['1','2'],group:true}};
+ s.data.messages={chat:Object.fromEntries(Array.from({length:100},(_,i)=>['m'+i,{id:'m'+i,author:'2',name:'Alice',content:'hello',time:i}]))};
+ const compact=await dispatch('/social/messages',{roomId:'chat',compact:true},as('alice'),env,s);
+ const legacy=await dispatch('/social/messages',{roomId:'chat'},as('alice'),env,s);
+ assert.equal(compact.messages.length,100);assert.equal(Object.keys(compact.avatars).length,1);assert.equal(compact.messages[0].avatar,undefined);
+ assert.equal(legacy.messages[0].avatar,s.data.accounts[2].avatar);
+ assert.ok(JSON.stringify(compact).length<JSON.stringify(legacy).length/5);
+ await assert.rejects(dispatch('/social/messages',{roomId:'chat',compact:true},as('bob'),env,s));
+});
+test('chat send returns committed messages without rereading history; retries remain idempotent',async()=>{
+ const s=new MemoryStore();s.data.rooms={chat:{id:'chat',classId:'a',members:['1','2'],group:true}};
+ const original=s.get.bind(s);let historyReads=0;s.get=async path=>{if(path==='messages/chat')historyReads++;return original(path);};
+ const body={roomId:'chat',messageId:'same',content:'hello',compact:true};
+ const first=await dispatch('/social/send',body,as('alice'),env,s);assert.equal(first.messages.length,1);assert.equal(historyReads,1);
+ const again=await dispatch('/social/send',body,as('alice'),env,s);assert.equal(again.messages.length,1);assert.equal(historyReads,2);
+ assert.equal(first.messages[0].id,again.messages[0].id);
+ await assert.rejects(dispatch('/social/send',{...body,messageId:'different'},as('alice'),env,s),e=>e.status===429);
+});
 test('member profile colors persist, reject arbitrary CSS, and remain class scoped',async()=>{
  const s=new MemoryStore();
  await dispatch('/profile',{bio:'Mục tiêu Y khoa',vipTheme:'royal'},as('alice'),env,s);

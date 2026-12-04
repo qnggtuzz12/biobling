@@ -1,1 +1,1 @@
-{"name":"biobling-secure-api","private":true,"type":"module","scripts":{"test":"node --test test/*.test.mjs"}}
+{"name":"biobling-secure-api","private":true,"type":"module","scripts":{"test":"node --test test/*.test.mjs"},"devDependencies":{"linkedom":"^0.18.15"}}

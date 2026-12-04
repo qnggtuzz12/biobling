@@ -39,10 +39,10 @@ window.BioBling = (() => {
   const listeners=new Map();
   const clone=x=>JSON.parse(JSON.stringify(x??null));
   function apiBase(){const value=window.BIOBLING_API_URL;if(!/^https:\/\/[a-z0-9.-]+\.workers\.dev$/.test(value||''))throw Error('Hệ thống đang bảo trì.');return value;}
-  async function call(path,body={}) {
+  async function call(path,body={},options={}) {
     if(!auth?.currentUser)throw Error('Hãy đăng nhập để tiếp tục.');
     const user=auth.currentUser,token=await sessionToken(user);
-    const response=await fetch(apiBase()+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body),cache:'no-store'});
+    const response=await fetch(apiBase()+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body),cache:'no-store',...(options.signal?{signal:options.signal}:{})});
     const result=await response.json();if(!response.ok){const e=Error(result.error||'Không thể kết nối máy chủ.');e.status=response.status;if(e.status===401){await expireSession(user,'Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập Google lại.');e.reported=true;}throw e;}return result;
   }
   const normalized=p=>p.replace(/^\//,'');
