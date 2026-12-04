@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {harness,fixtureExam} from './exam-room-harness.mjs';
+
+test('question navigator is above the answers and removed controls do not exist',()=>{
+ const h=harness();h.c.renderLiveExamAnswerSheet();
+ assert.equal(h.el('examQuestionNavigator').parentElement,h.el('examAnswerScroll'));
+ assert.ok(h.el('examAnswerScroll').innerHTML.indexOf('examQuestionNavigator')<h.el('examAnswerScroll').innerHTML.indexOf('liveAnswerSheetList'));
+ assert.equal(h.el('btnExamDirectDocs'),null);assert.equal(h.el('examQuestionDialog'),null);assert.equal(h.el('btnExamQuestionMap'),null);
+ const buttons=[...h.document.querySelectorAll('.question-map-item')];assert.equal(buttons.length,5);assert.deepEqual(buttons.map(b=>b.textContent),['1','2','3','1','1']);
+});
+test('MCQ selection preserves answer rows, navigator nodes, other input values and scrolling',()=>{
+ const h=harness();h.c.renderLiveExamAnswerSheet();
+ const row=h.el('exam-question-mcq-1'),other=h.el('exam-question-mcq-2'),circle=h.el('map-exam-question-mcq-1'),input=h.el('exam-question-sa-1').querySelector('input');
+ h.el('examAnswerScroll').scrollTop=280;input.value='12';h.c.pickLiveOption('1','A');
+ assert.equal(row,h.el('exam-question-mcq-1'));assert.equal(other,h.el('exam-question-mcq-2'));assert.equal(circle,h.el('map-exam-question-mcq-1'));assert.equal(input,h.el('exam-question-sa-1').querySelector('input'));assert.equal(input.value,'12');assert.equal(h.el('examAnswerScroll').scrollTop,280);
+ assert.equal(row.querySelector('[data-answer-value="A"]').getAttribute('aria-pressed'),'true');assert.ok(circle.classList.contains('done'));
+ h.c.pickLiveOption('1','A');assert.equal(circle.classList.contains('done'),false);assert.equal(h.c.studentLiveAnswers.mcq['1'],null);
+});
+test('true/false completes after four answers and numeric zero is a completed short answer',()=>{
+ const h=harness();h.c.renderLiveExamAnswerSheet();const circle=h.el('map-exam-question-tf-1');
+ for(const sub of ['a','b','c'])h.c.pickLiveTfOption('1',sub,'Đ');assert.equal(circle.classList.contains('done'),false);assert.match(circle.getAttribute('aria-label'),/3\/4/);
+ h.c.pickLiveTfOption('1','d','S');assert.equal(circle.classList.contains('done'),true);h.c.pickLiveTfOption('1','d','S');assert.equal(circle.classList.contains('done'),false);
+ h.c.pickLiveSaAnswer('1','0');assert.equal(h.el('map-exam-question-sa-1').classList.contains('done'),true);h.c.pickLiveSaAnswer('1','  ');assert.equal(h.el('map-exam-question-sa-1').classList.contains('done'),false);
+});
+test('marks persist with the same attempt, never change answers and can be removed',async()=>{
+ const h=harness();h.c.renderLiveExamAnswerSheet();h.c.pickLiveOption('1','A');const answers=JSON.stringify(h.c.studentLiveAnswers);h.c.toggleExamQuestionMark('mcq','1');
+ const circle=h.el('map-exam-question-mcq-1');assert.ok(circle.classList.contains('done'));assert.ok(circle.classList.contains('marked'));assert.equal(JSON.stringify(h.c.studentLiveAnswers),answers);
+ const saved=JSON.parse([...h.storage.values()][0]);assert.equal(saved.markedQuestions.mcq['1'],true);assert.equal(h.drafts.at(-1)[1].markedQuestions,undefined);
+ await h.c.prepareExamRoom(fixtureExam,false,saved);assert.ok(h.el('map-exam-question-mcq-1').classList.contains('marked'));
+ h.c.toggleExamQuestionMark('mcq','1');assert.equal(h.el('map-exam-question-mcq-1').classList.contains('marked'),false);
+ await h.c.prepareExamRoom(fixtureExam,false,null);assert.deepEqual(JSON.parse(h.run('JSON.stringify(examMarkedQuestions)')),{mcq:{},tf:{},sa:{}});
+});
+test('legacy drafts without marks restore and review cannot change marks or answers',async()=>{
+ const h=harness();await h.c.prepareExamRoom(fixtureExam,false,{attemptId:'attempt-1',answers:{mcq:{1:'B'}}});assert.equal(h.c.studentLiveAnswers.mcq['1'],'B');
+ const valid=h.c.normalizeExamMarks({mcq:{1:true,99:true},tf:{1:'true'},sa:{1:true}});assert.deepEqual(JSON.parse(JSON.stringify(valid)),{mcq:{1:true},tf:{},sa:{1:true}});
+ h.c.isLiveReviewMode=true;const before=JSON.stringify(h.c.studentLiveAnswers);h.c.toggleExamQuestionMark('mcq','1');h.c.pickLiveOption('1','A');assert.equal(JSON.stringify(h.c.studentLiveAnswers),before);
+});
+test('normal save notices are hidden while save failures remain visible',()=>{
+ const h=harness();h.c.showExamDraftStatus('Đã lưu trên thiết bị và máy chủ');assert.equal(h.el('examDraftSaveStatus').hidden,true);assert.equal(h.el('examDraftSaveStatus').textContent,'');
+ h.c.showExamDraftStatus('Không lưu được',true);assert.equal(h.el('examDraftSaveStatus').hidden,false);assert.match(h.el('examDraftSaveStatus').textContent,/Không lưu được/);
+});
+test('repeated open clicks share a request and restore controls after completion',async()=>{
+ const h=harness();let resolve,count=0;h.c.BioBling.call=()=>{count++;return new Promise(r=>resolve=r);};
+ const first=h.c.startExamRoom(fixtureExam),second=h.c.startExamRoom(fixtureExam);assert.equal(first,second);assert.equal(count,1);assert.equal(h.el('examOpenProgress').hidden,false);
+ resolve({exam:fixtureExam,attemptId:'attempt-1',answers:{},startedAt:1,expiresAt:null});await first;assert.equal(h.el('examOpenProgress').hidden,true);assert.ok(h.el('liveExamModal').classList.contains('open'));
+});
+test('document starts loading without a blank navigation and retries only when requested',()=>{
+ const h=harness(),frame=h.el('liveExamIframe');let srcWrites=0;const original=frame.setAttribute.bind(frame);frame.setAttribute=(key,value)=>{if(key==='src')srcWrites++;return original(key,value);};
+ h.c.loadExamDocument('https://example.com/exam');assert.equal(frame.getAttribute('src'),'https://example.com/exam');assert.equal(srcWrites,1);assert.equal(h.el('examDocumentLoading').hidden,false);
+ h.c.loadExamDocument('https://example.com/exam');assert.equal(srcWrites,1);frame.onload();assert.equal(h.el('examDocumentLoading').hidden,true);
+ h.c.reloadLiveExamDocument();assert.equal(srcWrites,2);const timeout=[...h.timers.values()].find(t=>t.ms===12000);timeout.cb();assert.match(h.el('examDocumentLoading').textContent,/tải chậm/);
+ h.c.resetExamDocument();assert.equal(h.el('examDocumentLoading').hidden,true);assert.equal(frame.getAttribute('src'),'about:blank');
+});
+
+test('an invalid document clears the previous exam instead of displaying stale questions',()=>{
+ const h=harness();h.c.loadExamDocument('https://example.com/previous');h.c.loadExamDocument('');
+ assert.equal(h.el('liveExamIframe').getAttribute('src'),'about:blank');assert.equal(h.el('liveExamIframe').getAttribute('data-loaded-url'),null);
+ assert.match(h.el('examDocumentLoading').textContent,/chưa có đường dẫn/);assert.equal(h.el('examDocumentLoading').hidden,false);
+});

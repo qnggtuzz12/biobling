@@ -2508,17 +2508,8 @@
     .exam-v8-actions button {flex:1;justify-content:center;font-size:11px;}
     @media(max-width:650px) {.exam-v8-controls{align-items:stretch;flex-direction:column}.exam-v8-controls select{width:100%}}
 
-    #examQuestionDialog { width:min(620px,calc(100% - 24px)); max-height:85dvh; padding:20px; border:1px solid #dbe8de; border-radius:18px; color:#19342c; box-shadow:0 20px 70px #0004; }
-    #examQuestionDialog::backdrop { background:#0f172a88; }
-    .question-map-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(82px,1fr)); gap:8px; }
-    .question-map-item { min-height:52px; border:1px solid #cbd5e1; border-radius:10px; background:#f8fafc; color:#475569; padding:7px; }
-    .question-map-item small { display:block; font-size:10px; margin-top:3px; }
-    .question-map-item.done { background:#dcfce7; border-color:#86efac; color:#166534; }
-    .question-map-item.partial { background:#fff7ed; border-color:#fdba74; color:#9a3412; }
-    .question-map-target { outline:3px solid #2563eb; outline-offset:2px; scroll-margin:12px; }
     #liveExamModal > div:first-of-type { flex-wrap:wrap; gap:8px; }
     #liveAnswerSheetList { min-height:0; }
-    @media(max-width:600px) { #liveExamRightPanel { width:min(340px,100vw); min-width:min(290px,100vw); } #examQuestionDialog { padding:14px; } }
 .startup-screen{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:radial-gradient(ellipse at top,#e3f3e8,#f6faf6 65%);padding:24px}.startup-screen[hidden]{display:none}.startup-card{max-width:390px;text-align:center;color:#19342c;font-family:Inter,system-ui,sans-serif}.startup-card img{width:76px;height:76px;border-radius:22px;box-shadow:0 12px 32px #266f5126;margin-bottom:18px}.startup-card h1{font-size:21px}.startup-card p{font-size:13px;line-height:1.7;color:#71877d}.startup-spinner{width:30px;height:30px;border:3px solid #d9eade;border-top-color:#287c54;border-radius:50%;margin:24px auto;animation:startup-spin .9s linear infinite}@keyframes startup-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.startup-spinner{animation:none}}#videoComments{margin-top:0!important;scroll-margin-top:90px}#videoCommentList{max-height:340px;overflow:auto}.video-side-column{min-width:0;display:flex;flex-direction:column;gap:16px}.video-discussion-shortcut{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding:12px;border:1px solid #c7e4cc;border-radius:14px;background:var(--mint-2);font-size:12px;color:var(--green-dark)}
 /* Keep long names, URLs and modal controls inside narrow screens. */
 .modal-box { max-width:calc(100vw - 24px); box-sizing:border-box; }
@@ -3640,14 +3631,8 @@
   </div>
 
   <!-- ================= GIAO DIỆN PHÒNG THI TOÀN MÀN HÌNH ================= -->
+  <div id="examOpenProgress" role="status" hidden><span class="exam-open-spinner" aria-hidden="true"></span>Đang mở phòng thi…</div>
   <div id="liveExamModal">
-    <dialog id="examQuestionDialog" aria-labelledby="examQuestionTitle">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><h2 id="examQuestionTitle" style="font-size:18px;margin:0">Danh sách câu hỏi</h2><button type="button" class="secondary" onclick="document.getElementById('examQuestionDialog').close()" autofocus>Đóng ✕</button></div>
-      <p style="font-size:12px;color:#64748b">Bấm số câu để tới ô trả lời. Câu Đúng/Sai chỉ hoàn tất khi đã chọn đủ 4 ý.</p>
-      <p id="examQuestionSummary" role="status" style="font-size:13px;font-weight:700"></p>
-      <label style="display:block;margin:12px 0;font-size:13px"><input id="examQuestionIncomplete" type="checkbox" onchange="renderExamQuestionMap()"> Chỉ hiện câu chưa hoàn tất</label>
-      <div id="examQuestionGroups"></div>
-    </dialog>
     <!-- Header Phòng Thi -->
     <div id="examRoomHeader" style="background:#fff; border-bottom:1px solid #e2e8f0; padding:10px 20px; display:flex; justify-content:space-between; align-items:center; z-index:20;">
       <div style="display:flex; align-items:center; gap:12px;">
@@ -3667,13 +3652,9 @@
         <button type="button" id="btnSaveInlineKeyChanges" onclick="saveInlineEditedKeysToMasterExam()" class="primary" style="display:none; font-size:11.5px; padding:6px 12px; background:#d97706; border-color:#d97706;">
           <i class="fa-solid fa-floppy-disk"></i> Lưu đáp án & tính lại điểm
         </button>
-        <button type="button" id="btnExamQuestionMap" onclick="openExamQuestionMap()" class="secondary" aria-haspopup="dialog" aria-controls="examQuestionDialog">☷ Danh sách câu hỏi <span id="examQuestionRemaining"></span></button>
         <button type="button" id="btnExamFullscreenNow" onclick="toggleBrowserFullscreenForExam()" class="secondary" style="font-size:11.5px; padding:6px 11px;" title="Bật / Tắt toàn màn hình máy tính">
           <i class="fa-solid fa-expand"></i> Toàn màn hình
         </button>
-        <a id="btnExamDirectDocs" href="#" target="_blank" rel="noopener noreferrer" class="secondary" style="font-size:11.5px; padding:6px 12px; display:inline-flex; align-items:center; gap:6px;">
-          Mở tab mới ↗
-        </a>
         <div id="liveExamTimerBox" style="background:#fff1f2; color:#e11d48; border:1px solid #fecdd3; padding:6px 14px; border-radius:8px; font-weight:700; font-family:monospace; font-size:14px; display:flex; align-items:center; gap:6px;">
           <i class="fa-solid fa-stopwatch"></i> <span id="liveExamTimer">45:00</span>
         </div>
@@ -3721,7 +3702,7 @@
     <div id="examWorkspace" style="flex:1; display:flex; overflow:hidden; position:relative;">
       <!-- Trái: Đọc Docs + Tô vẽ -->
       <div id="examDocumentPanel" style="flex:1; display:flex; flex-direction:column; background:#e2e8f0; border-right:1px solid #cbd5e1; position:relative; min-width:0;">
-        <div style="background:#fff; border-bottom:1px solid #e2e8f0; padding:6px 16px; display:flex; justify-content:space-between; align-items:center; font-size:12px; z-index:15;">
+        <div id="examDocumentToolbar" style="background:#fff; border-bottom:1px solid #e2e8f0; padding:6px 16px; display:flex; justify-content:space-between; align-items:center; font-size:12px; z-index:15;">
           <div style="display:flex; align-items:center; gap:8px;">
             <span style="color:#64748b; font-weight:600;">Công cụ:</span>
             <button onclick="setExamTool('highlighter-yellow')" id="btnExToolYellow" class="speed-btn" style="padding:4px 8px; color:#d97706;">
@@ -3731,7 +3712,7 @@
               <i class="fa-solid fa-pen"></i> Gạch chân
             </button>
             <button onclick="setExamTool('eraser')" class="speed-btn" style="padding:4px 8px;">Tẩy</button>
-            <button onclick="clearExamCanvas()" class="speed-btn" style="padding:4px 8px; color:#dc2626;"><i class="fa-solid fa-trash-can"></i></button>
+            <button onclick="clearExamCanvas()" aria-label="Xóa nét vẽ trên đề" class="speed-btn" style="padding:4px 8px; color:#dc2626;"><i class="fa-solid fa-trash-can"></i></button>
           </div>
           <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
             <button type="button" onclick="reloadLiveExamDocument()" class="speed-btn" style="padding:4px 9px;" title="Tải lại tài liệu nếu khung đề bị trắng"><i class="fa-solid fa-rotate-right"></i> Tải lại đề</button>
@@ -3741,23 +3722,26 @@
             <button type="button" onclick="toggleExamWideDocMode()" id="btnToggleWideDoc" class="speed-btn" style="padding:4px 9px;" title="Thu gọn hoặc ẩn phiếu trả lời để nhìn đề rộng toàn màn hình">
               <i class="fa-solid fa-arrows-left-right-to-line"></i> Mở rộng đề
             </button>
+            <span class="exam-zoom-controls">
             <button type="button" onclick="adjustExamZoom(-0.1)" class="speed-btn" style="padding:4px 8px;">-</button>
             <span id="examZoomLevelTxt" style="font-family:monospace; min-width:38px; text-align:center;">100%</span>
             <button type="button" onclick="adjustExamZoom(0.1)" class="speed-btn" style="padding:4px 8px;">+</button>
+            </span>
           </div>
         </div>
 
         <div id="liveExamDocsScroll" style="flex:1; overflow:auto; padding:16px; display:flex; justify-content:center; position:relative;" class="custom-scrollbar">
           <div id="examZoomWrapper" style="position:relative; width:100%; max-width:960px; height:100%; min-height:850px; background:#fff; border-radius:8px; box-shadow:0 8px 30px rgba(0,0,0,0.1); transform-origin: top center;">
-            <iframe id="liveExamIframe" src="" style="width:100%; height:100%; border:none; display:block;"></iframe>
+            <iframe id="liveExamIframe" title="Nội dung đề thi" src="" style="width:100%; height:100%; border:none; display:block;"></iframe>
             <canvas id="liveExamCanvas" class="highlight-canvas"></canvas>
           </div>
         </div>
+        <div id="examDocumentLoading" class="exam-document-loading" role="status" hidden>Đang tải nội dung đề… Bạn có thể xem phiếu trả lời bên cạnh.</div>
       </div>
 
       <!-- Phải: Phiếu Trả Lời -->
       <div id="liveExamRightPanel">
-        <div style="padding:14px; border-bottom:1px solid #e2e8f0;">
+        <div class="exam-answer-header" style="padding:14px; border-bottom:1px solid #e2e8f0;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; font-size:12.5px; font-weight:700;">
             <span style="color:#1e293b;">Phiếu Trả Lời</span>
             <span style="background:#eff6ff; color:#2563eb; padding:2px 8px; border-radius:99px; font-size:11px;">
@@ -3769,14 +3753,23 @@
           </div>
         </div>
 
-        <div style="padding:7px 14px;font-size:11px;color:#92400e;background:#fffbeb;" role="note">Rời phòng thi, chuyển tab hoặc mất kết nối quá 5 phút: lượt làm sẽ bị hủy.</div>
-        <div id="examDraftSaveStatus" class="draft-status" role="status" aria-live="polite">🔒 Bài làm được tự động lưu & đồng bộ Live</div>
+        <div id="examAnswerScroll" class="custom-scrollbar">
+        <details id="examQuestionNavigator" open>
+          <summary><span>Danh sách câu hỏi</span><span id="examQuestionRemaining"></span></summary>
+          <div class="exam-question-legend" aria-label="Chú thích trạng thái câu hỏi">
+            <span><i class="legend-blank" aria-hidden="true"></i>Chưa xong</span>
+            <span><i class="legend-done" aria-hidden="true"></i>Đã làm</span>
+            <span><i class="legend-marked" aria-hidden="true"></i>Đánh dấu</span>
+          </div>
+          <p class="exam-question-hint">Bấm số để tới câu. Bấm cờ cạnh câu để đánh dấu.</p>
+          <div id="examQuestionGroups"></div>
+        </details>
+        <div id="examAbsenceNotice" class="exam-absence-notice" role="note">Rời phòng thi, chuyển tab hoặc mất kết nối quá 5 phút: lượt làm sẽ bị hủy.</div>
+        <div id="examDraftSaveStatus" class="draft-status" role="status" aria-live="polite" hidden></div>
         <div id="liveReviewStatsBanner" style="display:none; margin:6px 14px 0; padding:8px 10px; border-radius:9px; background:#f8fafc; border:1px solid #e2e8f0; font-size:11px; color:#334155;"></div>
         <div id="liveAnswerSheetList" style="flex:1; overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:14px;" class="custom-scrollbar"></div>
-
-
-
-        <div style="padding:14px; border-top:1px solid #e2e8f0; background:#f8fafc;">
+        </div>
+        <div class="exam-submit-footer" style="padding:14px; border-top:1px solid #e2e8f0; background:#f8fafc;">
           <button id="btnLiveSubmitExam" onclick="confirmLiveSubmit()" class="primary" style="width:100%; justify-content:center; padding:12px; font-size:13px; background:#2563eb; border-color:#2563eb;">
             <i class="fa-solid fa-circle-check"></i> Nộp Bài Thi
           </button>
@@ -5113,10 +5106,28 @@
       openDocViewer(rawUrl, `Xem đề: ${exam.title} (${exam.code})`);
     }
 
+    let examDocumentTimer;
+    function loadExamDocument(value,force=false) {
+      const frame=document.getElementById('liveExamIframe'),notice=document.getElementById('examDocumentLoading');
+      if(!frame)return;const url=safeWebUrl(value);
+      if(!url){resetExamDocument();if(notice){notice.hidden=false;notice.textContent='Đề chưa có đường dẫn tài liệu hợp lệ.';}return;}
+      if(!force&&frame.getAttribute('data-loaded-url')===url&&frame.getAttribute('src')===url)return;
+      clearTimeout(examDocumentTimer);
+      if(notice){notice.hidden=false;notice.textContent='Đang tải nội dung đề… Bạn có thể xem phiếu trả lời bên cạnh.';}
+      frame.onload=()=>{clearTimeout(examDocumentTimer);if(notice)notice.hidden=true;};
+      frame.onerror=()=>{clearTimeout(examDocumentTimer);if(notice){notice.hidden=false;notice.textContent='Chưa tải được tài liệu. Bấm “Tải lại đề” để thử lại.';}};
+      frame.setAttribute('data-loaded-url',url);frame.src=url;
+      examDocumentTimer=setTimeout(()=>{if(notice){notice.hidden=false;notice.textContent='Tài liệu đang tải chậm. Bạn có thể bấm “Tải lại đề” nếu khung đề chưa hiện.';}},12000);
+    }
+    function resetExamDocument() {
+      clearTimeout(examDocumentTimer);const frame=document.getElementById('liveExamIframe');
+      if(frame){frame.onload=null;frame.onerror=null;frame.src='about:blank';frame.removeAttribute('data-loaded-url');}
+      const notice=document.getElementById('examDocumentLoading');if(notice)notice.hidden=true;
+    }
     function reloadLiveExamDocument() {
       const frame=document.getElementById('liveExamIframe');
       const url=frame?.getAttribute('data-loaded-url');
-      if(url && activeExam)frame.src=url;
+      if(url && activeExam)loadExamDocument(url,true);
     }
     function openCurrentExamPreviewModal() {
       if (!activeExam) return;
@@ -5350,7 +5361,7 @@
       if (!isLiveSpectatorMode || !activeExam || !sData || isAdminEditingExamKeys) return;
       const changed=JSON.stringify(studentLiveAnswers)!==JSON.stringify(sData.answers||{});
       studentLiveAnswers = JSON.parse(JSON.stringify(sData.answers || { mcq: {}, tf: {}, sa: {} }));
-      const sheet=document.getElementById('liveAnswerSheetList'), scroll=sheet?.scrollTop || 0;
+      const sheet=document.getElementById('examAnswerScroll'), scroll=sheet?.scrollTop || 0;
       if(changed)renderLiveExamAnswerSheet();
       if(sheet)sheet.scrollTop=scroll;
 
@@ -5830,20 +5841,21 @@
     }
     function showExamDraftStatus(message, failed = false) {
       const el = document.getElementById('examDraftSaveStatus');
-      if (el) { el.textContent = message; el.classList.toggle('error', failed); }
+      if (el) { el.hidden=!failed; el.textContent=failed?message:''; el.classList.toggle('error', failed); }
     }
     function persistExamDraft() {
       if (!activeExam || isLiveReviewMode || examDraftCompleted || !currentUser) return false;
       const key = examDraftKey();
       if (!key) return false;
       const snapshot = {
-        version:2,
+        version:3,
         attemptId: activeDraftAttemptId,
         examCode: String(activeExam.code),
         userId: String(currentUser.id),
         startedAt: activeDraftStartedAt || Date.now(),
         expiresAt: activeDraftExpiresAt,
         answers: JSON.parse(JSON.stringify(studentLiveAnswers)),
+        markedQuestions: JSON.parse(JSON.stringify(examMarkedQuestions)),
         savedAt: Date.now()
       };
       try {
@@ -5983,13 +5995,17 @@
       }
     });
 
-    async function startExamRoom(exam, reviewOnly = false, restoredDraft = null) {
-      try { return await prepareExamRoom(exam, reviewOnly, restoredDraft); }
-      catch(error) {
-        console.error('Không mở được phòng xem bài', error);
-        showExamDraftStatus('Không mở được bài. Hãy đóng phòng xem rồi thử lại.', true);
-        safeAlert('Chưa mở được bài học sinh. Vui lòng đóng phòng xem rồi thử lại.');
-      }
+    let examOpeningTask=null;
+    function startExamRoom(exam, reviewOnly = false, restoredDraft = null) {
+      if(!reviewOnly&&examOpeningTask)return examOpeningTask;
+      const progress=document.getElementById('examOpenProgress');if(progress&&!reviewOnly)progress.hidden=false;
+      const task=(async()=>{try { return await prepareExamRoom(exam, reviewOnly, restoredDraft); }
+        catch(error) {
+          console.error('Không mở được phòng thi',error);
+          showExamDraftStatus('Không mở được bài. Hãy thử mở lại.',true);
+          safeAlert('Chưa mở được bài. Vui lòng thử lại.');
+        }finally{if(examOpeningTask===task){examOpeningTask=null;if(progress)progress.hidden=true;}}
+      })();if(!reviewOnly)examOpeningTask=task;return task;
     }
     let examPresenceTimer,examPresenceBusy=false;
     async function checkExamPresence() {
@@ -6012,7 +6028,8 @@
           examServerOffset=Number.isFinite(state.serverTime)?state.serverTime-Date.now():0;
           exam=state.exam;
           const localAnswers=restoredDraft?.answers;
-          restoredDraft={attemptId:state.attemptId,startedAt:state.startedAt,expiresAt:state.expiresAt,answers:localAnswers||state.answers};
+          const markedQuestions=restoredDraft?.attemptId===state.attemptId?restoredDraft.markedQuestions:null;
+          restoredDraft={attemptId:state.attemptId,startedAt:state.startedAt,expiresAt:state.expiresAt,answers:localAnswers||state.answers,markedQuestions};
         }catch(err){if(err.message.includes('Lượt làm đã bị hủy'))clearExamDraft(exam);safeAlert(err.message);return;}
       }
       if (!exam) {
@@ -6020,12 +6037,17 @@
         return;
       }
 
-      document.getElementById('examQuestionDialog').close();
-      document.getElementById('examQuestionIncomplete').checked = false;
       activeExam = JSON.parse(JSON.stringify(exam));
+      if (!activeExam.mcqKeys) activeExam.mcqKeys = activeExam.keys || {};
+      if (!activeExam.tfKeys) activeExam.tfKeys = {};
+      if (!activeExam.saKeys) activeExam.saKeys = {};
       isLiveReviewMode = reviewOnly;
       isAdminEditingExamKeys = false;
       examDraftCompleted = !!reviewOnly;
+      examMarkedQuestions=normalizeExamMarks(reviewOnly?null:restoredDraft?.markedQuestions);
+      const navigator=document.getElementById('examQuestionNavigator');if(navigator){navigator.open=true;const hint=navigator.querySelector('.exam-question-hint');if(hint)hint.textContent=reviewOnly?'Bấm số để tới câu và xem lại bài làm.':'Bấm số để tới câu. Bấm cờ cạnh câu để đánh dấu.';}
+      document.getElementById('liveExamModal').classList.toggle('is-taking',!reviewOnly);
+      const absenceNotice=document.getElementById('examAbsenceNotice');if(absenceNotice)absenceNotice.hidden=!!reviewOnly;
 
       const isAdmin = currentUser && currentUser.role === 'admin';
       const btnKeyEdit = document.getElementById('btnAdminInlineKeyEdit');
@@ -6072,22 +6094,7 @@
       const rawUrl = safeWebUrl(activeExam.rawDocsUrl || activeExam.embedUrl);
       const embedUrl = convertDocsToPreview(rawUrl) || activeExam.embedUrl || "";
       
-      const docIframe = document.getElementById('liveExamIframe');
-      if (docIframe) {
-        // Luôn làm mới lại iframe để tránh lỗi Google Docs/Drive bị treo trắng ở lần mở thứ 2 trở đi
-        if (docIframe.getAttribute('data-loaded-url') !== embedUrl || !docIframe.src || docIframe.src === 'about:blank') {
-          docIframe.src = 'about:blank';
-          docIframe.setAttribute('data-loaded-url', embedUrl);
-          setTimeout(() => {
-            if(activeExam?.code === exam.code && docIframe.getAttribute('data-loaded-url') === embedUrl)docIframe.src = embedUrl;
-          }, 35);
-        }
-      }
-
-      const directBtn = document.getElementById('btnExamDirectDocs');
-      if (directBtn) {
-        directBtn.href = rawUrl || embedUrl;
-      }
+      loadExamDocument(embedUrl);
 
       if (!reviewOnly) {
         currentResultSubmissionId = null;
@@ -6112,6 +6119,7 @@
       }
 
       renderLiveExamAnswerSheet();
+      const answerScroll=document.getElementById('examAnswerScroll');if(answerScroll)answerScroll.scrollTop=0;
 
       const timerBox = document.getElementById('liveExamTimerBox');
       const timerDisplay = document.getElementById('liveExamTimer');
@@ -6153,9 +6161,7 @@
       examModal.classList.add('open');
       document.body.style.overflow = 'hidden';
 
-      setTimeout(() => {
-        initExamCanvas();
-      }, 150);
+      requestAnimationFrame(() => { if(activeExam?.code===exam.code)initExamCanvas(); });
     }
 
     let isAdminEditingExamKeys = false;
@@ -6298,7 +6304,7 @@
       // 1. MCQ
       if (Object.keys(mcqKeys).length > 0) {
         const wrap1 = document.createElement('div');
-        wrap1.innerHTML = `<div style="font-weight:700; font-size:12px; color:#1e40af; background:#eff6ff; border:1px solid #bfdbfe; padding:6px 10px; border-radius:8px; margin-bottom:8px; display:flex; justify-content:space-between;"><span>PHẦN I: TRẮC NGHIỆM</span><span>${Object.keys(mcqKeys).length} câu</span></div>`;
+        wrap1.innerHTML = `<div class="exam-section-title"><span>Phần I · Trắc nghiệm</span><span>${Object.keys(mcqKeys).length} câu</span></div>`;
         const list1 = document.createElement('div');
         list1.style.display = "grid";
         list1.style.gap = "6px";
@@ -6352,12 +6358,13 @@
               : `pickLiveOption('${q}', '${opt}')`;
             const disabledAttr = (isLiveReviewMode && !isAdminEditingExamKeys) ? 'disabled' : '';
 
-            btns += `<button type="button" onclick="${clickHandler}" ${disabledAttr} style="${st}" title="${isAdminEditingExamKeys ? 'Đặt ' + opt + ' làm đáp án đúng của Câu ' + q : ''}">${opt}</button>`;
+            btns += `<button type="button" class="exam-choice${isSelected?' is-selected':''}" data-answer-value="${opt}" aria-pressed="${isSelected}" aria-label="Câu ${q}, đáp án ${opt}" onclick="${clickHandler}" ${disabledAttr} style="${st}" title="${isAdminEditingExamKeys ? 'Đặt ' + opt + ' làm đáp án đúng của Câu ' + q : ''}">${opt}</button>`;
           });
 
           row.innerHTML = `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span style="font-weight:700; color:#334155;">Câu ${q}:</span>${statusBadge}</div><div>${btns}</div>`;
           row.id = examQuestionTargetId('mcq', q);
           row.tabIndex = -1;
+          decorateExamQuestion(row,'mcq',q);
           list1.appendChild(row);
         });
         wrap1.appendChild(list1);
@@ -6367,7 +6374,7 @@
       // 2. ĐÚNG SAI
       if (Object.keys(tfKeys).length > 0) {
         const wrap2 = document.createElement('div');
-        wrap2.innerHTML = `<div style="font-weight:700; font-size:12px; color:#166534; background:#f0fdf4; border:1px solid #bbf7d0; padding:6px 10px; border-radius:8px; margin-bottom:8px; display:flex; justify-content:space-between;"><span>PHẦN II: ĐÚNG / SAI</span><span>${Object.keys(tfKeys).length} câu</span></div>`;
+        wrap2.innerHTML = `<div class="exam-section-title"><span>Phần II · Đúng / Sai</span><span>${Object.keys(tfKeys).length} câu</span></div>`;
         const list2 = document.createElement('div');
         list2.style.display = "grid";
         list2.style.gap = "8px";
@@ -6418,8 +6425,8 @@
                   ${subBadge}
                 </div>
                 <div style="display:flex; gap:4px;">
-                  <button type="button" onclick="${clickD}" ${disabledAttr} style="padding:2px 8px; font-size:11px; border-radius:6px; cursor:pointer; ${getStyle('Đ')}">Đúng</button>
-                  <button type="button" onclick="${clickS}" ${disabledAttr} style="padding:2px 8px; font-size:11px; border-radius:6px; cursor:pointer; ${getStyle('S')}">Sai</button>
+                  <button type="button" class="exam-choice${userPick==='Đ'?' is-selected':''}" data-answer-sub="${sub}" data-answer-value="Đ" aria-pressed="${userPick==='Đ'}" aria-label="Câu ${q}, ý ${sub}, Đúng" onclick="${clickD}" ${disabledAttr} style="padding:2px 8px; font-size:11px; border-radius:6px; cursor:pointer; ${getStyle('Đ')}">Đúng</button>
+                  <button type="button" class="exam-choice${userPick==='S'?' is-selected':''}" data-answer-sub="${sub}" data-answer-value="S" aria-pressed="${userPick==='S'}" aria-label="Câu ${q}, ý ${sub}, Sai" onclick="${clickS}" ${disabledAttr} style="padding:2px 8px; font-size:11px; border-radius:6px; cursor:pointer; ${getStyle('S')}">Sai</button>
                 </div>
               </div>
             `;
@@ -6432,6 +6439,7 @@
           card.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:4px;"><strong style="color:#1e293b;">Câu ${q} (Đ/S):</strong>${qHeaderBadge}</div>${subRows}`;
           card.id = examQuestionTargetId('tf', q);
           card.tabIndex = -1;
+          decorateExamQuestion(card,'tf',q);
           list2.appendChild(card);
         });
         wrap2.appendChild(list2);
@@ -6441,7 +6449,7 @@
       // 3. TRẢ LỜI NGẮN
       if (Object.keys(saKeys).length > 0) {
         const wrap3 = document.createElement('div');
-        wrap3.innerHTML = `<div style="font-weight:700; font-size:12px; color:#92400e; background:#fffbeb; border:1px solid #fde68a; padding:6px 10px; border-radius:8px; margin-bottom:8px; display:flex; justify-content:space-between;"><span>PHẦN III: TRẢ LỜI NGẮN</span><span>${Object.keys(saKeys).length} câu</span></div>`;
+        wrap3.innerHTML = `<div class="exam-section-title"><span>Phần III · Trả lời ngắn</span><span>${Object.keys(saKeys).length} câu</span></div>`;
         const list3 = document.createElement('div');
         list3.style.display = "grid";
         list3.style.gap = "6px";
@@ -6492,7 +6500,7 @@
           } else {
             rightControlHtml = `
               <div style="display:flex; align-items:center; gap:6px;">
-                <input type="text" value="${escapeHTML(displayVal)}" ${isLiveReviewMode ? 'disabled' : ''} oninput="pickLiveSaAnswer('${q}', this.value)" style="${inputSt}" placeholder="Đáp án...">
+                <input type="text" value="${escapeHTML(displayVal)}" ${isLiveReviewMode ? 'disabled' : ''} aria-label="Đáp án câu ${q}, phần trả lời ngắn" oninput="pickLiveSaAnswer('${q}', this.value)" style="${inputSt}" placeholder="Đáp án...">
                 ${revealKeys ? `<span style="font-size:11px; font-weight:800; color:#15803d; font-family:monospace; background:#dcfce7; padding:2px 6px; border-radius:5px;">Đ/A: ${escapeHTML(correctVal)}</span>` : ''}
               </div>
             `;
@@ -6507,6 +6515,7 @@
           `;
           card.id = examQuestionTargetId('sa', q);
           card.tabIndex = -1;
+          decorateExamQuestion(card,'sa',q);
           list3.appendChild(card);
         });
         wrap3.appendChild(list3);
@@ -6536,7 +6545,8 @@
       if (isLiveReviewMode || examSubmitting || examDraftCompleted) return;
       studentLiveAnswers.mcq[q] = (studentLiveAnswers.mcq[q] === opt) ? null : opt;
       persistExamDraft();
-      renderLiveExamAnswerSheet();
+      updateExamAnswerControls('mcq',q);
+      updateLiveProgress();
     }
 
     function pickLiveTfOption(q, sub, val) {
@@ -6544,7 +6554,8 @@
       if (!studentLiveAnswers.tf[q]) studentLiveAnswers.tf[q] = {};
       studentLiveAnswers.tf[q][sub] = (studentLiveAnswers.tf[q][sub] === val) ? null : val;
       persistExamDraft();
-      renderLiveExamAnswerSheet();
+      updateExamAnswerControls('tf',q);
+      updateLiveProgress();
     }
 
     function pickLiveSaAnswer(q, val) {
@@ -6565,53 +6576,80 @@
         return {type, q, count, status:count === (type === 'tf' ? 4 : 1) ? 'done' : count ? 'partial' : 'blank'};
       }));
     }
-    function openExamQuestionMap() {
-      renderExamQuestionMap();
-      document.getElementById('examQuestionDialog').showModal();
+    let examMarkedQuestions={mcq:{},tf:{},sa:{}},questionMapSignature='';
+    function normalizeExamMarks(value) {
+      const clean={mcq:{},tf:{},sa:{}};
+      for(const type of ['mcq','tf','sa'])for(const q of Object.keys(activeExam?.[type+'Keys']||{}))if(value?.[type]?.[q]===true)clean[type][q]=true;
+      return clean;
     }
-    function renderExamQuestionMap() {
-      const items = examQuestionItems();
-      const done = items.filter(x=>x.status==='done').length;
-      const partial = items.filter(x=>x.status==='partial').length;
-      setElText('examQuestionSummary', '✓ Đã làm: '+done+' · ◐ Làm dở: '+partial+' · ○ Chưa làm: '+(items.length-done-partial));
-      const host = document.getElementById('examQuestionGroups');
-      host.replaceChildren();
-      const incomplete = document.getElementById('examQuestionIncomplete').checked;
-      const labels = {mcq:'Phần I · Trắc nghiệm',tf:'Phần II · Đúng / Sai',sa:'Phần III · Trả lời ngắn'};
-      for (const type of ['mcq','tf','sa']) {
-        const visible = items.filter(x=>x.type===type && (!incomplete || x.status!=='done'));
-        if (!visible.length) continue;
-        const heading = document.createElement('h3'); heading.style.fontSize='13px'; heading.textContent=labels[type]; host.appendChild(heading);
-        const grid = document.createElement('div'); grid.className='question-map-grid'; host.appendChild(grid);
-        visible.forEach(item=>{
-          const button=document.createElement('button'); button.type='button'; button.className='question-map-item '+item.status;
-          const state=item.status==='done'?'✓ Đã làm':item.status==='partial'?'◐ '+item.count+'/4 ý':'○ Chưa làm';
-          button.textContent='Câu '+item.q;
-          const small=document.createElement('small'); small.textContent=state; button.appendChild(small);
-          button.setAttribute('aria-label',labels[type]+', câu '+item.q+', '+state);
-          button.onclick=()=>jumpToExamQuestion(item.type,item.q); grid.appendChild(button);
-        });
+    function openExamQuestionMap() {
+      const nav=document.getElementById('examQuestionNavigator');
+      if(nav){nav.open=true;nav.scrollIntoView({block:'nearest',behavior:'auto'});}
+    }
+    function decorateExamQuestion(row,type,q) {
+      row.classList.add('exam-answer-row');
+      if(isLiveReviewMode)return;
+      const flag=document.createElement('button');flag.type='button';flag.className='exam-flag-button';
+      flag.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V3m0 1c4-3 9 3 14 0v10c-5 3-10-3-14 0"/></svg>';
+      flag.onclick=()=>toggleExamQuestionMark(type,q);
+      const label=row.firstElementChild;label.classList.add('exam-question-label');label.prepend(flag);
+      const marked=examMarkedQuestions[type]?.[q]===true;row.classList.toggle('is-marked',marked);
+      flag.setAttribute('aria-pressed',String(marked));flag.setAttribute('aria-label',(marked?'Bỏ đánh dấu':'Đánh dấu')+' câu '+q);flag.title=flag.getAttribute('aria-label');
+    }
+    function toggleExamQuestionMark(type,q) {
+      if(!activeExam||isLiveReviewMode||examSubmitting||examDraftCompleted||!Object.hasOwn(activeExam[type+'Keys']||{},q))return;
+      const marked=examMarkedQuestions[type]?.[q]!==true;
+      if(marked)examMarkedQuestions[type][q]=true;else delete examMarkedQuestions[type][q];
+      const row=document.getElementById(examQuestionTargetId(type,q));
+      row?.classList.toggle('is-marked',marked);const flag=row?.querySelector('.exam-flag-button');
+      if(flag){flag.setAttribute('aria-pressed',String(marked));flag.setAttribute('aria-label',(marked?'Bỏ đánh dấu':'Đánh dấu')+' câu '+q);flag.title=flag.getAttribute('aria-label');}
+      persistExamDraft();renderExamQuestionMap();
+    }
+    function updateExamAnswerControls(type,q) {
+      const row=document.getElementById(examQuestionTargetId(type,q));if(!row)return;
+      for(const button of row.querySelectorAll('[data-answer-value]')){
+        const selected=(type==='tf'?studentLiveAnswers.tf[q]?.[button.dataset.answerSub]:studentLiveAnswers.mcq[q])===button.dataset.answerValue;
+        button.classList.toggle('is-selected',selected);button.setAttribute('aria-pressed',String(selected));
       }
-      if (!host.children.length) host.textContent=items.length?'Bạn đã hoàn tất tất cả câu hỏi.':'Đề chưa có câu hỏi.';
+    }
+    function renderExamQuestionMap(items=examQuestionItems()) {
+      const host=document.getElementById('examQuestionGroups');if(!host)return;
+      const labels={mcq:'I · Trắc nghiệm',tf:'II · Đúng / Sai',sa:'III · Trả lời ngắn'};
+      const signature=JSON.stringify([activeExam?.code,items.map(({type,q})=>[type,q])]);
+      if(questionMapSignature!==signature||!host.childElementCount){
+        questionMapSignature=signature;const fragment=document.createDocumentFragment();
+        for(const type of ['mcq','tf','sa']){
+          const group=items.filter(x=>x.type===type);if(!group.length)continue;
+          const heading=document.createElement('h3');heading.textContent=labels[type];fragment.append(heading);
+          const grid=document.createElement('div');grid.className='question-map-grid';fragment.append(grid);
+          for(const item of group){
+            const button=document.createElement('button');button.type='button';button.id='map-'+examQuestionTargetId(type,item.q);button.className='question-map-item';button.textContent=item.q;
+            button.onclick=()=>jumpToExamQuestion(type,item.q);grid.append(button);
+          }
+        }
+        host.replaceChildren(fragment);if(!items.length)host.textContent='Đề chưa có câu hỏi.';
+      }
+      for(const item of items){
+        const button=document.getElementById('map-'+examQuestionTargetId(item.type,item.q));if(!button)continue;
+        const marked=!isLiveReviewMode&&examMarkedQuestions[item.type]?.[item.q]===true;
+        button.classList.toggle('done',item.status==='done');button.classList.toggle('marked',marked);
+        const state=item.status==='done'?'Đã làm':item.status==='partial'?'Chưa xong, đã chọn '+item.count+'/4 ý':'Chưa làm';
+        const description=labels[item.type]+', câu '+item.q+', '+state+(marked?', đã đánh dấu':'');
+        if(button.getAttribute('aria-label')!==description){button.setAttribute('aria-label',description);button.title=description;}
+      }
     }
     function jumpToExamQuestion(type,q) {
-      document.getElementById('examQuestionDialog').close();
-      if (document.getElementById('liveExamRightPanel').classList.contains('collapsed')) toggleExamWideDocMode();
-      const target=document.getElementById(examQuestionTargetId(type,q));
-      if (!target) return;
+      if(document.getElementById('liveExamRightPanel').classList.contains('collapsed'))toggleExamWideDocMode();
+      const target=document.getElementById(examQuestionTargetId(type,q));if(!target)return;
       document.querySelectorAll('.question-map-target').forEach(el=>el.classList.remove('question-map-target'));
-      target.classList.add('question-map-target');
-      target.scrollIntoView({block:'center',behavior:'instant'});
-      target.focus({preventScroll:true});
-      setTimeout(()=>target.classList.remove('question-map-target'),2500);
+      target.classList.add('question-map-target');target.scrollIntoView({block:'nearest',behavior:'auto'});target.focus({preventScroll:true});
+      setTimeout(()=>target.classList.remove('question-map-target'),1500);
     }
     function updateLiveProgress() {
-      const items=examQuestionItems();
-      const done=items.filter(x=>x.status==='done').length;
-      setElText('liveAnsweredCount',done);
-      setElText('examQuestionRemaining',items.length-done ? '('+(items.length-done)+' chưa xong)' : '(✓)');
+      const items=examQuestionItems(),done=items.filter(x=>x.status==='done').length;
+      setElText('liveAnsweredCount',done);setElText('examQuestionRemaining',done+'/'+items.length);
       document.getElementById('liveProgressBar').style.width=(items.length?done/items.length*100:0)+'%';
-      if (document.getElementById('examQuestionDialog').open) renderExamQuestionMap();
+      renderExamQuestionMap(items);
     }
 
     function startExamTimer(expiresAt) {
@@ -6654,8 +6692,7 @@
         stopExamDraftHeartbeat();
         clearInterval(examCountdownTimer);
         exitExamFullscreenIfActive();
-        const docIframe = document.getElementById('liveExamIframe');
-        if (docIframe) { docIframe.src = 'about:blank'; docIframe.removeAttribute('data-loaded-url'); }
+        resetExamDocument();
         document.getElementById('liveExamModal').classList.remove('open');
         document.body.style.overflow = '';
         activeExam = null;
@@ -6698,8 +6735,7 @@
       spectatingSessionKey = '';
       const specBar = document.getElementById('adminSpectatorControlBar');
       if (specBar) specBar.style.display = 'none';
-      const docIframe = document.getElementById('liveExamIframe');
-      if (docIframe) { docIframe.src = 'about:blank'; docIframe.removeAttribute('data-loaded-url'); }
+      resetExamDocument();
       document.getElementById('examResultScoreModal').classList.remove('open');
       document.getElementById('liveExamModal').classList.remove('open');
       document.body.style.overflow = '';
@@ -9327,7 +9363,7 @@
         const was=currentUser;usersReady=true;currentUser=p?.status==='approved'?p:null;
         if(!currentUser){
           if(was)persistExamDraft();clearInterval(examCountdownTimer);stopExamDraftHeartbeat();detachStudentLiveMentorChatListener();
-          document.getElementById('liveExamModal')?.classList.remove('open');document.getElementById('examQuestionDialog')?.close();document.body.style.overflow='';
+          document.getElementById('liveExamModal')?.classList.remove('open');document.body.style.overflow='';
           userDatabase=[];classDatabase=[];sessionDatabase=[];mediaDatabase=[];examsList=[];studentSubmissions=[];
           for(const key of [AUTH_STORAGE_KEY,SESSION_STORAGE_KEY,CLASSES_STORAGE_KEY,SESSIONS_STORAGE_KEY,MEDIA_STORAGE_KEY])safeStorage.removeItem(key);
           checkAuthSession();if(p)showAuthNotice(p.status==='pending'?'Đã đăng nhập Google. Tài khoản đang chờ giảng viên duyệt hoặc liên kết hồ sơ cũ.':'Tài khoản hiện bị tạm khóa. Hãy liên hệ giảng viên.',false);
