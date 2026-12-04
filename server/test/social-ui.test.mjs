@@ -19,7 +19,7 @@ function harness(){
  const resolve=async(path,result,room)=>{next(path,room).resolve(result);await tick();};
  const select=id=>document.querySelector(`[data-room="${id}"]`).onclick();
  const submit=content=>{el('communityInput').value=content;el('communityForm').onsubmit({preventDefault(){}});};
- return {c,document,calls,events,timers,intervals,el,next,resolve,select,submit,async open(){el('communityLaunch').onclick();await resolve('/social/list',structuredClone(directory));}};
+ return {c,document,calls,events,timers,intervals,el,next,resolve,select,submit,async open(data=directory){el('communityLaunch').onclick();await resolve('/social/list',structuredClone(data));}};
 }
 test('room switches load independently, show cached messages immediately, and reject late responses',async()=>{
  const h=harness();await h.open();h.select('a');h.select('b');
@@ -65,4 +65,46 @@ test('changing account clears all cached conversations and ignores old network r
 test('active polling is separate from directory refresh and stops when chat closes',async()=>{
  const h=harness();await h.open();await tick();assert.ok([...h.timers.values()].some(t=>t.delay===2500));assert.ok(h.intervals.has(30000));
  h.el('communityClose').onclick();assert.equal(h.timers.size,0);
+});
+test('profile friendship action sends once and shows the outgoing pending state',async()=>{
+ const h=harness();await h.open();assert.equal((await h.c.BioBlingSocial.relationship('3')).kind,'none');
+ const first=h.c.BioBlingSocial.act('3'),second=h.c.BioBlingSocial.act('3');assert.equal(first,second);await tick();
+ const send=h.next('/social/friend');assert.equal(send.body.accept,false);send.resolve({ok:true});await tick();
+ await h.resolve('/social/list',{...directory,friends:[{members:['2','3'],from:'2',accepted:false}]});
+ assert.equal((await first).kind,'sent');assert.equal((await h.c.BioBlingSocial.relationship('3')).disabled,true);
+ assert.equal(h.calls.filter(c=>c.path==='/social/friend').length,1);
+});
+test('profile can accept an incoming invitation and open an existing direct conversation',async()=>{
+ const h=harness();const incoming={...directory,friends:[{members:['2','3'],from:'3',accepted:false}]};await h.open(incoming);
+ assert.equal((await h.c.BioBlingSocial.relationship('3')).kind,'incoming');const action=h.c.BioBlingSocial.act('3');await tick();
+ const accept=h.next('/social/friend');assert.equal(accept.body.accept,true);accept.resolve({ok:true});await tick();
+ const accepted={...incoming,friends:[{members:['2','3'],from:'3',accepted:true}],rooms:[...directory.rooms,{id:'dm',title:'Bob · Alice',members:['2','3'],group:false}]};
+ await h.resolve('/social/list',accepted);assert.equal((await action).kind,'friend');
+ assert.equal((await h.c.BioBlingSocial.act('3')).kind,'chat');assert.equal(h.el('communityTitle').textContent,'Bob · Alice');assert.equal(h.calls.filter(c=>c.path==='/social/create').length,0);
+});
+test('self and unavailable profiles cannot issue a friendship request',async()=>{
+ const h=harness();await h.open();assert.equal((await h.c.BioBlingSocial.act('2')).kind,'self');assert.equal((await h.c.BioBlingSocial.act('999')).kind,'unavailable');assert.equal(h.calls.filter(c=>c.path==='/social/friend').length,0);
+});
+test('profile card renders action states and hides friendship for the current user',async()=>{
+ const h=harness();await h.open();h.c.userDatabase=directory.peers;h.c.BIOBLING_THEMES={emerald:{card:'#123',dark:'#123'},royal:{card:'#456',dark:'#456'}};h.c.showToast=()=>{};
+ const create=h.document.createElement.bind(h.document);
+ h.document.createElement=tag=>{const node=create(tag);if(tag==='dialog'){node.showModal=()=>{node.open=true;};node.close=()=>{node.open=false;node.dispatchEvent(new h.document.defaultView.Event('close'));};}return node;};
+ vm.runInContext(readFileSync(new URL('../../member-profile.js',import.meta.url),'utf8'),h.c);
+ const trigger=create('button');trigger.dataset.memberProfile='3';h.document.body.append(trigger);trigger.click();await tick();
+ const actions=h.document.querySelector('.member-profile-actions');assert.equal(actions.hidden,false);assert.equal(actions.querySelector('button').textContent,'Kết bạn');
+ h.document.querySelector('.member-profile-banner button').click();trigger.dataset.memberProfile='2';trigger.click();await tick();assert.equal(actions.hidden,true);
+});
+test('launcher badge works while chat is closed and does not fetch conversation histories',async()=>{
+ const h=harness();h.intervals.get(1000)();await h.resolve('/social/unread',{roomIds:['b']});
+ assert.equal(h.el('communityLaunch').dataset.unread,'true');assert.match(h.el('communityLaunch').getAttribute('aria-label'),/chưa đọc/);
+ assert.equal(h.calls.filter(c=>c.path==='/social/messages').length,0);
+ h.intervals.get(8000)();await h.resolve('/social/unread',{roomIds:[]});assert.equal(h.el('communityLaunch').dataset.unread,'false');
+ h.document.hidden=true;h.intervals.get(8000)();assert.equal(h.calls.filter(c=>c.path==='/social/unread').length,2);
+});
+test('reading the active room keeps the badge for unread messages in another room',async()=>{
+ const h=harness();await h.open();const box=h.el('communityMessages');Object.assign(box,{scrollHeight:300,clientHeight:100,scrollTop:200});
+ h.select('a');await h.resolve('/social/messages',{messages:[message('one')]},'a');
+ const read=h.next('/social/read','a');assert.equal(read.body.seen[0].id,'one');read.resolve({ok:true});await tick();
+ await h.resolve('/social/unread',{roomIds:['b']});assert.equal(h.el('communityLaunch').dataset.unread,'true');
+ assert.equal(h.document.querySelector('[data-room="b"]').dataset.unread,'true');assert.equal(h.document.querySelector('[data-room="a"]').dataset.unread,'false');
 });

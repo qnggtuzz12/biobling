@@ -47,7 +47,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   `;
 
   const view=value=>{panel.dataset.view=value;el('communityDirectoryTab').setAttribute('aria-selected',String(value==='directory'));el('communityChatTab').setAttribute('aria-selected',String(value==='chat'));};
-  el('communityDirectoryTab').onclick=()=>view('directory');el('communityChatTab').onclick=()=>view('chat');
+  el('communityDirectoryTab').onclick=()=>view('directory');el('communityChatTab').onclick=()=>{view('chat');markRead();};
   const privacy=document.createElement('details');privacy.className='panel';privacy.style.marginTop='18px';privacy.innerHTML='<summary style="cursor:pointer;font-size:13px;font-weight:700;color:var(--green)">Quyền riêng tư của trò chuyện</summary><p class="account-description">Quản trị viên có thể xem các cuộc trò chuyện trong hệ thống, kể cả tin nhắn riêng. Học viên chỉ kết nối với người cùng lớp.</p>';document.getElementById('account_settings').appendChild(privacy);
   const status=message=>el('communityStatus').textContent=message;
   async function chatCall(path,body={}){
@@ -58,16 +58,17 @@ window.addEventListener('DOMContentLoaded',()=>{
   }
   async function run(fn){try{await fn();}catch(e){status(e.message);}}
   function peers(){const checked=new Set([...el('communityPeers').querySelectorAll('input:checked')].map(c=>c.value));el('communityPeers').replaceChildren();for(const p of state.peers){const row=document.createElement('div');row.className='community-peer';row.innerHTML=`<label><input type="checkbox" value="${Number(p.id)}"> ${socialAvatar(p)}<span><button type="button" class="member-profile-link" data-member-profile="${Number(p.id)}">${escapeHTML(p.name)}</button>${p.role==='admin'?'<small style="display:block;font-weight:500;color:var(--muted)">Giảng viên</small>':''}</span></label>`;const f=state.friends.find(f=>f.members.includes(String(p.id)));const button=document.createElement('button');button.className='secondary';button.textContent=f?.accepted?'Nhắn tin':f?(f.from===String(currentUser.id)?'Đã gửi lời mời':'Chấp nhận'):'Kết bạn';button.disabled=!!f&&!f.accepted&&f.from===String(currentUser.id);row.querySelector('input').checked=checked.has(String(p.id));button.onclick=()=>run(async()=>{button.disabled=true;try{if(f?.accepted){const existing=state.rooms.find(r=>!r.group&&r.members.includes(String(p.id))&&r.members.includes(String(currentUser.id)));if(existing)return selectRoom(existing);await createRoom([p],false);}else{await chatCall('/social/friend',{userId:p.id,accept:!!f});await reload(true);status(f?'Đã kết bạn. Bạn có thể nhắn tin ngay.':'Đã gửi lời mời. Người nhận cần bấm Chấp nhận trong Góc bạn bè.');}}finally{if(button.isConnected)button.disabled=!!f&&!f.accepted&&f.from===String(currentUser.id);}});row.append(button);el('communityPeers').append(row);}}
+  let directoryUpdatedAt=0;
   function reload(force=false){
     if(directoryPromise)return force?directoryPromise.then(()=>reload()):directoryPromise;
     const uid=currentUser?.id,generation=sessionGeneration;
     const request=(async()=>{try{
       const next=await chatCall('/social/list');if(generation!==sessionGeneration||uid!==currentUser?.id)return;
-      const fingerprint=JSON.stringify(next);state=next;window.memberProfilePeers=next.peers;
+      const fingerprint=JSON.stringify(next);state=next;directoryUpdatedAt=Date.now();window.memberProfilePeers=next.peers;
       if(fingerprint===directoryFingerprint)return;directoryFingerprint=fingerprint;peers();
       const fragment=document.createDocumentFragment();
       for(const r of state.rooms){const b=document.createElement('button');b.className='secondary community-room';b.dataset.room=r.id;b.setAttribute('aria-current',String(r.id===roomId));b.textContent=r.title;b.onclick=()=>run(()=>selectRoom(r));fragment.append(b);}
-      el('communityRooms').replaceChildren(fragment);
+      el('communityRooms').replaceChildren(fragment);paintUnread();
       if(roomId&&!state.rooms.some(r=>r.id===roomId)){roomCaches.delete(roomId);drafts.delete(roomId);roomId=null;activeRoom=null;el('communityMessages').replaceChildren();el('communityInput').value='';el('communityInput').disabled=true;el('communitySend').disabled=true;el('communityMembers').hidden=true;el('communityTitle').textContent='Chọn bạn hoặc nhóm để trò chuyện';}
       renderMembers();
       const count=state.friends.filter(f=>!f.accepted&&f.from!==String(currentUser.id)).length;
@@ -76,6 +77,65 @@ window.addEventListener('DOMContentLoaded',()=>{
     }finally{if(directoryPromise===request)directoryPromise=null;}})();directoryPromise=request;return request;
   }
   async function createRoom(selected,group){if(!selected.length)return status('Chọn ít nhất một người cùng lớp.');const students=selected.filter(p=>p.role!=='admin');const mine=currentUser.role==='admin'?(students[0]?.classIds||['staff']):[...(currentUser.classIds||[]),currentUser.classId];const shared=mine.filter(c=>c&&students.every(p=>p.classIds.includes(c)));if(group&&!shared.length)return status('Các thành viên phải có cùng một lớp.');const title=group?el('communityGroupName').value:selected[0].name+' · '+currentUser.fullName;if(!title?.trim())return;const generation=sessionGeneration,uid=currentUser.id;const result=await chatCall('/social/create',{roomId:crypto.randomUUID(),classId:shared[0],members:selected.map(p=>String(p.id)),title:title.trim(),group});if(generation!==sessionGeneration||uid!==currentUser?.id)return;await reload(true);if(generation!==sessionGeneration||uid!==currentUser?.id)return;await selectRoom(result.room);}
+  let unreadRooms=new Set(),unreadRequest=null,unreadVersion=0;
+  const readRequests=new Map(),readAcknowledged=new Map();
+  function paintUnread(){
+    const unread=unreadRooms.size>0,launch=el('communityLaunch');launch.dataset.unread=String(unread);
+    launch.setAttribute('aria-label',unread?'Bạn bè và trò chuyện, có tin nhắn chưa đọc':'Bạn bè và trò chuyện');
+    launch.title=unread?'Bạn có tin nhắn chưa đọc':'Bạn bè & trò chuyện';
+    host.querySelectorAll('[data-room]').forEach(button=>{button.dataset.unread=String(unreadRooms.has(button.dataset.room));});
+  }
+  function refreshUnread(force=false){
+    if(!currentUser||document.hidden)return Promise.resolve();
+    if(unreadRequest)return force?unreadRequest.then(()=>refreshUnread()):unreadRequest;
+    const uid=currentUser.id,generation=sessionGeneration,version=unreadVersion;
+    const request=(async()=>{try{const result=await chatCall('/social/unread');if(uid===currentUser?.id&&generation===sessionGeneration&&version===unreadVersion){unreadRooms=new Set(result.roomIds||[]);paintUnread();}}catch{}finally{if(unreadRequest===request)unreadRequest=null;}})();
+    unreadRequest=request;return request;
+  }
+  function markRead(){
+    if(!roomId||!chatVisible()||panel.dataset.view!=='chat'||!roomCache(roomId).atBottom)return;
+    const requested=roomId,uid=currentUser.id,generation=sessionGeneration;
+    const latest=new Map();for(const m of roomCache(requested).messages){if(String(m.author)!==String(uid))latest.set(String(m.author),{author:String(m.author),id:m.id,time:m.time});}
+    const seen=[...latest.values()],fingerprint=JSON.stringify(seen);
+    if(!seen.length||readAcknowledged.get(requested)===fingerprint||readRequests.has(requested))return;
+    const request=(async()=>{try{await chatCall('/social/read',{roomId:requested,seen});if(uid!==currentUser?.id||generation!==sessionGeneration)return;readAcknowledged.set(requested,fingerprint);unreadVersion++;refreshUnread(true);}catch{}finally{if(readRequests.get(requested)===request)readRequests.delete(requested);}})();readRequests.set(requested,request);
+  }
+  const profileActions=new Map();
+  function relationship(id){
+    id=String(id);
+    if(id===String(currentUser?.id))return {kind:'self',label:''};
+    const peer=state?.peers.find(p=>String(p.id)===id);
+    if(!peer)return {kind:'unavailable',label:'Không thể kết bạn với tài khoản này',disabled:true};
+    const friend=state.friends.find(f=>f.members.includes(id));
+    if(friend?.accepted)return {kind:'friend',label:'Nhắn tin'};
+    if(friend)return friend.from===String(currentUser.id)?{kind:'sent',label:'Đã gửi lời mời',disabled:true}:{kind:'incoming',label:'Chấp nhận kết bạn'};
+    return {kind:'none',label:'Kết bạn'};
+  }
+  window.BioBlingSocial={
+    async relationship(id){syncSession();if(!currentUser)return {kind:'unavailable',disabled:true,label:'Hãy đăng nhập lại'};if(String(id)===String(currentUser.id))return relationship(id);if(!state||Date.now()-directoryUpdatedAt>15000)await reload();return relationship(id);},
+    act(id){
+      id=String(id);syncSession();const key=String(currentUser?.id)+':'+id;
+      if(profileActions.has(key))return profileActions.get(key);
+      const uid=currentUser?.id,generation=sessionGeneration;
+      const request=(async()=>{
+        const relation=await window.BioBlingSocial.relationship(id);
+        if(uid!==currentUser?.id||generation!==sessionGeneration)throw Error('Phiên đăng nhập đã thay đổi.');
+        if(relation.disabled||relation.kind==='self')return relation;
+        if(relation.kind==='friend'){
+          const peer=state.peers.find(p=>String(p.id)===id);
+          const existing=state.rooms.find(r=>!r.group&&r.members.includes(id)&&r.members.includes(String(uid)));
+          el('communityModal').classList.add('open');view('chat');
+          if(existing)run(()=>selectRoom(existing));else await createRoom([peer],false);
+          if(uid!==currentUser?.id||generation!==sessionGeneration)throw Error('Phiên đăng nhập đã thay đổi.');
+          startMessagePolling();return {kind:'chat',label:'Nhắn tin'};
+        }
+        await chatCall('/social/friend',{userId:id,accept:relation.kind==='incoming'});
+        if(uid!==currentUser?.id||generation!==sessionGeneration)throw Error('Phiên đăng nhập đã thay đổi.');
+        await reload(true);return relationship(id);
+      })().finally(()=>{if(profileActions.get(key)===request)profileActions.delete(key);});
+      profileActions.set(key,request);return request;
+    }
+  };
   function roomCache(id){
     if(!roomCaches.has(id))roomCaches.set(id,{messages:[],pending:new Map(),loaded:false,version:0,scrollTop:0,atBottom:true});
     return roomCaches.get(id);
@@ -114,7 +174,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     if(bottom)box.scrollTop=box.scrollHeight;
     else if(anchor?.isConnected)box.scrollTop=oldTop+(anchor.offsetTop-anchorTop);
     else box.scrollTop=oldTop;
-    rememberScroll();el('communityNewMessages').hidden=cache.atBottom||!rows.length;
+    rememberScroll();el('communityNewMessages').hidden=cache.atBottom||!rows.length;markRead();
   }
   function roomMembers(){
     const room=state?.rooms.find(r=>r.id===roomId)||activeRoom;
@@ -174,8 +234,8 @@ window.addEventListener('DOMContentLoaded',()=>{
     }catch(e){if(generation===sessionGeneration&&uid===currentUser?.id){message.delivery='failed';message.error=e.message;if(roomId===requested)renderMessages();}}
     finally{if(generation===sessionGeneration){busy=false;el('communitySend').disabled=!roomId;}}
   }
-  el('communityMessages').addEventListener('scroll',()=>{rememberScroll();if(roomId&&roomCache(roomId).atBottom)el('communityNewMessages').hidden=true;},{passive:true});
-  el('communityNewMessages').onclick=()=>{el('communityMessages').scrollTop=el('communityMessages').scrollHeight;rememberScroll();el('communityNewMessages').hidden=true;};
+  el('communityMessages').addEventListener('scroll',()=>{rememberScroll();if(roomId&&roomCache(roomId).atBottom){el('communityNewMessages').hidden=true;markRead();}},{passive:true});
+  el('communityNewMessages').onclick=()=>{el('communityMessages').scrollTop=el('communityMessages').scrollHeight;rememberScroll();el('communityNewMessages').hidden=true;markRead();};
   el('communityMembersToggle').onclick=()=>{el('communityMembers').hidden=!el('communityMembers').hidden;el('communityMembersToggle').setAttribute('aria-expanded',String(!el('communityMembers').hidden));renderMembers();};
   el('communityMembersClose').onclick=()=>{el('communityMembers').hidden=true;el('communityMembersToggle').setAttribute('aria-expanded','false');el('communityMembersToggle').focus();};
   el('communityLaunch').onclick=()=>{syncSession();el('communityModal').classList.add('open');view(roomId?'chat':'directory');if(!state)el('communityPeers').innerHTML='<div class="community-empty">Đang tải danh sách bạn bè…</div>';el('communityClose').focus();lastChatActivity=Date.now();run(reload);startMessagePolling();};
@@ -204,7 +264,9 @@ window.addEventListener('DOMContentLoaded',()=>{
   window.addEventListener('online',()=>{if(chatVisible()){startMessagePolling();run(reload);}});
 
   window.updateExamWidget=()=>{const date=currentUser?safeStorage.getItem(TARGET_EXAM_DATE_KEY+'_'+currentUser.id):null,box=el('examFloat');box.hidden=!date||!currentUser;if(box.hidden)return;if(countdownPositionUser!==currentUser.id){countdownPositionUser=currentUser.id;requestAnimationFrame(restoreCountdownPosition);}const target=new Date(date+'T00:00:00'),diff=target-Date.now();box.innerHTML=diff>0?`🎯 Kỳ thi mục tiêu<strong>${Math.floor(diff/86400000)} ngày · ${Math.floor(diff/3600000)%24} giờ</strong>${Math.floor(diff/60000)%60} phút · ${Math.floor(diff/1000)%60} giây`:`🎯 ${target.toDateString()===new Date().toDateString()?'Hôm nay là ngày thi. Chúc bạn thi tốt!':'Đã đến mốc thi mục tiêu.'}`;};
-  function syncSession(){if(lastUid!==currentUser?.id){lastUid=currentUser?.id;sessionGeneration++;pollingGeneration++;state=null;window.memberProfilePeers=[];directoryFingerprint='';directoryPromise=null;roomId=null;activeRoom=null;busy=false;roomCaches.clear();messageRequests.clear();clearTimeout(messageTimer);drafts.clear();el('communityMembers').hidden=true;el('communityMembersToggle').hidden=true;el('communityModal').classList.remove('open');el('communityMessages').replaceChildren();el('communityPeers').replaceChildren();el('communityRooms').replaceChildren();el('communityInput').value='';}}
-  setInterval(()=>{el('communityLaunch').hidden=!currentUser;syncSession();if(!document.hidden)updateExamWidget();},1000);
+  function syncSession(){if(lastUid!==currentUser?.id){lastUid=currentUser?.id;sessionGeneration++;pollingGeneration++;unreadVersion++;unreadRooms=new Set();unreadRequest=null;readRequests.clear();readAcknowledged.clear();paintUnread();state=null;window.memberProfilePeers=[];directoryFingerprint='';directoryPromise=null;roomId=null;activeRoom=null;busy=false;roomCaches.clear();messageRequests.clear();clearTimeout(messageTimer);drafts.clear();el('communityMembers').hidden=true;el('communityMembersToggle').hidden=true;el('communityModal').classList.remove('open');el('communityMessages').replaceChildren();el('communityPeers').replaceChildren();el('communityRooms').replaceChildren();el('communityInput').value='';}}
+  setInterval(()=>{el('communityLaunch').hidden=!currentUser;const changed=lastUid!==currentUser?.id;syncSession();if(changed)refreshUnread();if(!document.hidden)updateExamWidget();},1000);
   setInterval(()=>{if(chatVisible())run(reload);},30000);
+  setInterval(()=>{if(currentUser&&!document.hidden)refreshUnread();},8000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshUnread();markRead();}});
 });

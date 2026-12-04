@@ -39,6 +39,20 @@ test('chat send returns committed messages without rereading history; retries re
  assert.equal(first.messages[0].id,again.messages[0].id);
  await assert.rejects(dispatch('/social/send',{...body,messageId:'different'},as('alice'),env,s),e=>e.status===429);
 });
+test('unread badges only include member rooms and read markers cannot hide newer incoming messages',async()=>{
+ const s=new MemoryStore();s.data.rooms={chat:{id:'chat',classId:'a',members:['1','2'],group:true},other:{id:'other',classId:'b',members:['3'],group:true}};
+ const sent=await dispatch('/social/send',{roomId:'chat',messageId:'m1',content:'hello'},as('teacher'),env,s);
+ assert.deepEqual((await dispatch('/social/unread',{},as('alice'),env,s)).roomIds,['chat']);
+ assert.deepEqual((await dispatch('/social/unread',{},as('teacher'),env,s)).roomIds,[]);
+ assert.deepEqual((await dispatch('/social/unread',{},as('bob'),env,s)).roomIds,[]);
+ const m=sent.messages[0];await dispatch('/social/read',{roomId:'chat',seen:[m]},as('alice'),env,s);
+ assert.deepEqual((await dispatch('/social/unread',{},as('alice'),env,s)).roomIds,[]);
+ s.data.messageHeads.chat['1']={id:'new',time:m.time+2000};
+ await dispatch('/social/read',{roomId:'chat',seen:[m]},as('alice'),env,s);
+ assert.deepEqual((await dispatch('/social/unread',{},as('alice'),env,s)).roomIds,['chat']);
+ await assert.rejects(dispatch('/social/read',{roomId:'chat',seen:[m]},as('bob'),env,s));
+ s.data.accounts[2].classIds=['b'];s.data.accounts[2].classId='b';assert.deepEqual((await dispatch('/social/unread',{},as('alice'),env,s)).roomIds,[]);
+});
 test('member profile colors persist, reject arbitrary CSS, and remain class scoped',async()=>{
  const s=new MemoryStore();
  await dispatch('/profile',{bio:'Mục tiêu Y khoa',vipTheme:'royal'},as('alice'),env,s);

@@ -177,6 +177,14 @@ body.landing-visible { overflow:hidden!important; }
 .member-profile-role { margin:0; color:var(--muted); font-size:12px; }
 .member-profile-body h3 { margin:20px 0 8px; font-size:12px; font-weight:650; }
 .member-profile-bio { font-size:13px; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; margin:0; }
+.member-profile-actions { margin-top:20px; padding-top:16px; border-top:1px solid var(--line); }
+.member-profile-actions[hidden] { display:none; }
+.member-profile-actions button { width:100%; min-height:42px; justify-content:center; border-radius:10px; }
+.member-profile-actions button:disabled { opacity:.65; cursor:default; }
+.member-profile-actions p { margin:9px 0 0; font-size:12px; line-height:1.6; color:var(--muted); }
+.member-profile-actions p:empty { display:none; }
+#communityLaunch[data-unread="true"]::after { content:""; position:absolute; top:-4px; right:-4px; width:12px; height:12px; border:3px solid white; border-radius:50%; background:#e3394a; box-shadow:0 2px 6px #4b182630; pointer-events:none; }
+.community-room[data-unread="true"]::after { content:""; width:8px; height:8px; border-radius:50%; background:#e3394a; flex-shrink:0; margin-left:auto; }
 button,input,select,textarea { font-family:inherit; }
 button { transition:background-color .16s,color .16s,border-color .16s; }
 :focus-visible { outline:3px solid #46775f; outline-offset:3px; }
