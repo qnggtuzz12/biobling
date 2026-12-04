@@ -59,19 +59,21 @@ body.landing-visible { overflow:hidden!important; }
 .study-number { color:#387855; font-size:12px; font-weight:700; letter-spacing:.08em; }
 .biobling-study-grid h3 { margin:14px 0 12px; font-size:18px; }
 .biobling-study-grid p { margin:0; font-size:14px; line-height:1.8; color:#52655a; }
-.biobling-footer { background:#233239; position:relative; z-index:2; color:#d9e4e6; scroll-margin-top:100px; border-top:1px solid #ffffff1c; }
+.biobling-footer { --footer-bg:#153d2e; background:radial-gradient(ellipse at top left,#d2efb510,transparent 65%),var(--footer-bg); position:relative; z-index:2; color:#e3ebe5; scroll-margin-top:100px; border-top:1px solid #d8ead426; }
+#appContact { --footer-bg:var(--green-dark,#193f31); }
 .biobling-footer-grid { max-width:1240px; margin:auto; padding:44px clamp(16px,4vw,44px); display:grid; grid-template-columns:1.05fr .85fr 1.15fr; gap:30px; }
 .biobling-footer h2 { color:white; font-size:20px; margin:14px 0 10px; }
 .biobling-footer h3 { color:white; font-size:15px; margin:0 0 22px; }
-.biobling-footer p { font-size:13px; line-height:1.8; color:#becdd1; }
+.biobling-footer p { font-size:13px; line-height:1.8; color:#d3dfd6; }
 .footer-brand>img { border-radius:12px; }
 .footer-links,.footer-person { min-width:0; }
-.footer-links>a,.footer-links>button,.footer-person>a { display:block; width:fit-content; max-width:100%; color:#c5d8dd; font:400 13px/1.7 Inter,system-ui,sans-serif; margin-bottom:12px; padding:0; border:0; background:none; text-align:left; overflow-wrap:anywhere; }
-.biobling-footer a:hover,.footer-links>button:hover { color:#a4f0c2; text-decoration:underline; text-underline-offset:4px; }
+.footer-links>a,.footer-links>button,.footer-person>a { display:block; width:fit-content; max-width:100%; color:#d3dfd6; font:400 13px/1.7 Inter,system-ui,sans-serif; margin-bottom:12px; padding:0; border:0; background:none; text-align:left; overflow-wrap:anywhere; }
+.biobling-footer a:hover,.footer-links>button:hover { color:#fff; text-decoration:underline; text-underline-offset:4px; }
+.biobling-footer :is(a,button):focus-visible { outline:2px solid #e3f4cf; outline-offset:5px; border-radius:3px; }
 .footer-qr { display:flex; align-items:center; gap:12px; margin-top:22px; font-size:12px; }
 .footer-qr img { width:76px; height:76px; object-fit:contain; padding:4px; background:#fff; border-radius:8px; cursor:zoom-in; }
 .footer-qr small { display:inline-block; margin-top:5px; color:#b8cbd1; font-size:11px; }
-.footer-bottom { display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; padding:18px max(16px,calc((100% - 1152px)/2)); border-top:1px solid #ffffff16; background:#1c292f; font-size:12px; color:#c1d2d8; }
+.footer-bottom { display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; padding:18px max(16px,calc((100% - 1152px)/2)); border-top:1px solid #e2eed51c; background:#00000014; font-size:12px; color:#d3dfd6; }
 .footer-bottom button { background:#34515a; color:#fff; border:1px solid #56727b; border-radius:6px; padding:9px 12px; min-height:40px; }
 #teachingTitle { scroll-margin-top:130px; }
 @media(max-width:1000px) { .biobling-footer-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:32px; } }
