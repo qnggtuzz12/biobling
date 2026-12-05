@@ -3822,6 +3822,17 @@
   </div>
 
   <!-- ================= MODAL HIỂN THỊ ĐIỂM SỐ KẾT QUẢ ================= -->
+  <dialog id="examGradingProgress" class="exam-grading-progress" aria-labelledby="examGradingTitle" oncancel="event.preventDefault()">
+    <h2 id="examGradingTitle">Đang chấm bài…</h2>
+      <div class="bb-loading-track" role="progressbar" aria-label="Tiến trình chấm bài">
+        <span class="bb-loading-runner" aria-hidden="true"><svg viewBox="0 0 48 18" width="48" height="18" fill="none" focusable="false">
+          <rect width="48" height="18" rx="9" fill="#284313"/>
+          <path d="M8 9h16" stroke="#c5ff72" stroke-linecap="round"/>
+          <path d="M21 9c3-5 7-7 15-6-1 5-6 8-15 6Z" fill="#c5ff72"/>
+          <path d="M24 10c4 0 8 1 10 5-5 1-9-1-10-5Z" fill="white"/>
+        </svg></span>
+      </div>
+  </dialog>
   <div id="examResultScoreModal" class="modal-wrap" style="z-index: 100000;">
     <div class="modal-box" style="width:min(100%, 480px); text-align:center; padding:30px;">
       <div style="width:72px; height:72px; background:#dcfce7; color:#15803d; border-radius:50%; display:grid; place-items:center; font-size:32px; margin:0 auto 16px;">
@@ -6763,9 +6774,19 @@
 
     async function submitLiveExam() {
       if(examSubmitting||!activeExam||isLiveReviewMode||!currentUser)return;
-      examSubmitting=true;const button=document.getElementById('btnLiveSubmitExam');button.disabled=true;persistExamDraft();
-      try{
-        const result=await BioBling.submit(activeDraftAttemptId,studentLiveAnswers);
+      examSubmitting = true;
+      const button = document.getElementById('btnLiveSubmitExam');
+      const progress = document.getElementById('examGradingProgress');
+      button.disabled = true;
+      try {
+        let result;
+        try {
+          progress.showModal();
+          persistExamDraft();
+          result = await BioBling.submit(activeDraftAttemptId, studentLiveAnswers);
+        } finally {
+          if (progress.open) progress.close();
+        }
         if(!result)throw Error('Máy chủ chưa xác nhận bài nộp.');
         studentSubmissions = studentSubmissions.filter(s => String(s.id)!==String(result.id));
         studentSubmissions.push(result);

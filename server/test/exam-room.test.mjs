@@ -1,6 +1,7 @@
+import {parseHTML} from 'linkedom';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {harness,fixtureExam} from './exam-room-harness.mjs';
+import {html,harness,fixtureExam} from './exam-room-harness.mjs';
 
 test('question navigator is above the answers and removed controls do not exist',()=>{
  const h=harness();h.c.renderLiveExamAnswerSheet();
@@ -68,4 +69,34 @@ test('the opening screen shows the selected exam immediately and dismisses on co
  const opening=h.c.startExamRoom(fixtureExam);
  assert.equal(progress.open,true);assert.equal(h.el('examOpeningName').textContent,fixtureExam.title);
  reject(new Error('Mất kết nối'));await opening;assert.equal(progress.hidden,true);assert.equal(progress.open,false);
+});
+
+test('grading feedback stays open during submission, closes on failure and permits a successful retry', async () => {
+  const h = harness();
+  const source = parseHTML(html).document;
+  for (const id of ['examGradingProgress', 'examResultScoreModal']) {
+    h.document.body.insertAdjacentHTML('beforeend', source.getElementById(id).outerHTML);
+  }
+  const progress = h.el('examGradingProgress');
+  progress.showModal = () => { progress.open = true; };
+  progress.close = () => { progress.open = false; };
+  let finish, submissions = 0;
+  h.c.BioBling.submit = () => { submissions++; return new Promise(resolve => { finish = resolve; }); };
+  h.c.markStudentLiveExamStatus = () => {};
+  h.run(html.slice(html.indexOf('    async function submitLiveExam()'), html.indexOf('    function exitExamToHome()')));
+  const first = h.c.submitLiveExam();
+  assert.equal(progress.open, true);
+  await h.c.submitLiveExam();
+  assert.equal(submissions, 1);
+  finish(null);
+  await first;
+  assert.equal(progress.open, false);
+  assert.equal(h.el('btnLiveSubmitExam').disabled, false);
+  const retry = h.c.submitLiveExam();
+  assert.equal(progress.open, true);
+  finish({id:'sample',answers:{},score:8,maxScore:10});
+  await retry;
+  assert.equal(progress.open, false);
+  assert.equal(h.el('resultScoreNumber').textContent, '8');
+  assert.ok(h.el('examResultScoreModal').classList.contains('open'));
 });
