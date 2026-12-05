@@ -13,7 +13,7 @@ function profileChanges(value){
   if(value.fullName!==undefined)out.fullName=text(value.fullName,100,true);
   if(value.bio!==undefined)out.bio=text(value.bio,1000);
   if(value.avatar!==undefined){text(value.avatar,180000);requireValue(!value.avatar || /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value.avatar) || httpsUrl(value.avatar));out.avatar=value.avatar;}
-  if(value.vipTheme!==undefined){requireValue(['emerald','ocean','royal','amber','rose','teal','midnight','sunset'].includes(value.vipTheme));out.vipTheme=value.vipTheme;}
+  if(value.vipTheme!==undefined){requireValue(['emerald','ocean','royal','amber','rose','teal','midnight','sunset','lagoon','plum','coffee','olive','garnet','indigo','orchid','slate','copper','pine'].includes(value.vipTheme));out.vipTheme=value.vipTheme;}
   if(value.studyLevel!==undefined){requireValue(Number.isInteger(value.studyLevel)&&value.studyLevel>=1&&value.studyLevel<=4);out.studyLevel=value.studyLevel;}
   return out;
 }

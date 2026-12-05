@@ -3408,7 +3408,9 @@
             <div class="panel">
               <h3><span class="feature-icon icon-blue"><i class="fa-solid fa-camera" aria-hidden="true"></i></span> Hồ sơ & Ảnh đại diện</h3>
               <div style="display:flex;align-items:center;gap:18px;margin-bottom:16px;">
-                <div class="user-avatar-small" id="settingAvatarPreview" style="width:78px;height:78px;font-size:26px;box-shadow:0 8px 20px rgba(36,115,77,.18);border:2.5px solid #bbf7d0;">2B</div>
+                <button type="button" id="avatarPickerButton" class="avatar-picker-trigger" aria-label="Chọn avatar" aria-expanded="false" aria-controls="avatarPickerPanel" onclick="setAvatarPickerOpen(this.getAttribute('aria-expanded') !== 'true')" title="Chọn avatar">
+                  <span class="user-avatar-small" id="settingAvatarPreview">2B</span><span class="avatar-edit-dot" aria-hidden="true">✎</span>
+                </button>
                 <div style="min-width:0;flex:1;">
                   <b style="display:block;font-size:15.5px;color:#183d2e;" id="settingUsernameLabel">admin1</b>
                   <span style="font-size:12px;color:#71897c;display:block;" id="settingRoleLabel">Quản trị viên BioBling - 2B</span>
@@ -3427,17 +3429,53 @@
                 </button>
               </div>
 
-              <div style="font-size:11.5px;font-weight:750;color:#3b604b;margin-top:6px;">Hoặc chọn nhanh Avatar biểu tượng vui nhộn:</div>
-              <div class="preset-avatar-bar">
-<button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🦊','#c2410c')" title="Cáo">🦊</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🐼','#475569')" title="Gấu trúc">🐼</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🐧','#0369a1')" title="Chim cánh cụt">🐧</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🐬','#0891b2')" title="Cá heo">🐬</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🦋','#7c3aed')" title="Bươm bướm">🦋</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🌻','#b45309')" title="Hướng dương">🌻</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🌵','#15803d')" title="Xương rồng">🌵</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🍄','#be123c')" title="Nấm">🍄</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🪐','#6d28d9')" title="Hành tinh">🪐</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🚀','#1d4ed8')" title="Tên lửa">🚀</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🧪','#0f766e')" title="Ống nghiệm">🧪</button><button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🐢','#15803d')" title="Rùa">🐢</button>
-                <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🧬','#166534')" title="ADN Di truyền">🧬</button>
-                <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🩺','#0369a1')" title="Bác sĩ tương lai">🩺</button>
-                <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🔬','#6d28d9')" title="Kính hiển vi">🔬</button>
-                <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🌿','#15803d')" title="Sinh thái học">🌿</button>
-                <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🦉','#b45309')" title="Cú đêm chăm học">🦉</button>
-                <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🧠','#be123c')" title="Bộ não 10 điểm">🧠</button>
-                <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🐱','#0f766e')" title="Mèo con BioBling">🐱</button>
-                <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🏆','#ca8a04')" title="Thủ khoa">🏆</button>
+              <div id="avatarPickerPanel" hidden>
+                <div class="preset-avatar-bar" role="group" aria-label="Chọn biểu tượng đại diện">
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🦊','#c2410c')" title="Cáo" aria-label="Cáo">🦊</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🐼','#475569')" title="Gấu trúc" aria-label="Gấu trúc">🐼</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🐧','#0369a1')" title="Chim cánh cụt" aria-label="Chim cánh cụt">🐧</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🐬','#0891b2')" title="Cá heo" aria-label="Cá heo">🐬</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🦋','#7c3aed')" title="Bươm bướm" aria-label="Bươm bướm">🦋</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🌻','#b45309')" title="Hướng dương" aria-label="Hướng dương">🌻</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🌵','#15803d')" title="Xương rồng" aria-label="Xương rồng">🌵</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🍄','#be123c')" title="Nấm" aria-label="Nấm">🍄</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🪐','#6d28d9')" title="Hành tinh" aria-label="Hành tinh">🪐</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🚀','#1d4ed8')" title="Tên lửa" aria-label="Tên lửa">🚀</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🧪','#0f766e')" title="Ống nghiệm" aria-label="Ống nghiệm">🧪</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🐢','#15803d')" title="Rùa" aria-label="Rùa">🐢</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🧬','#166534')" title="ADN Di truyền" aria-label="ADN Di truyền">🧬</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🩺','#0369a1')" title="Bác sĩ tương lai" aria-label="Bác sĩ tương lai">🩺</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🔬','#6d28d9')" title="Kính hiển vi" aria-label="Kính hiển vi">🔬</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🌿','#15803d')" title="Sinh thái học" aria-label="Sinh thái học">🌿</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🦉','#b45309')" title="Cú đêm chăm học" aria-label="Cú đêm chăm học">🦉</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🧠','#be123c')" title="Bộ não 10 điểm" aria-label="Bộ não 10 điểm">🧠</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🐱','#0f766e')" title="Mèo con BioBling" aria-label="Mèo con BioBling">🐱</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🏆','#ca8a04')" title="Thủ khoa" aria-label="Thủ khoa">🏆</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🦦','#0f766e')" title="Rái cá" aria-label="Rái cá">🦦</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🐳','#0369a1')" title="Cá voi" aria-label="Cá voi">🐳</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🦖','#166534')" title="Khủng long" aria-label="Khủng long">🦖</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🐸','#4d7c0f')" title="Ếch xanh" aria-label="Ếch xanh">🐸</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🐝','#a16207')" title="Ong mật" aria-label="Ong mật">🐝</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🦥','#7c3aed')" title="Lười ngủ nướng" aria-label="Lười ngủ nướng">🦥</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🐙','#0f766e')" title="Bạch tuộc" aria-label="Bạch tuộc">🐙</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🦔','#0369a1')" title="Nhím con" aria-label="Nhím con">🦔</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🐨','#166534')" title="Koala" aria-label="Koala">🐨</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🦩','#4d7c0f')" title="Hồng hạc" aria-label="Hồng hạc">🦩</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🐯','#a16207')" title="Hổ con" aria-label="Hổ con">🐯</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🦭','#7c3aed')" title="Hải cẩu" aria-label="Hải cẩu">🦭</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🥑','#0f766e')" title="Bơ sáp" aria-label="Bơ sáp">🥑</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🍉','#0369a1')" title="Dưa hấu" aria-label="Dưa hấu">🍉</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🍓','#166534')" title="Dâu tây" aria-label="Dâu tây">🍓</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🍒','#4d7c0f')" title="Anh đào" aria-label="Anh đào">🍒</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🍑','#a16207')" title="Đào hồng" aria-label="Đào hồng">🍑</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🧋','#7c3aed')" title="Trà sữa" aria-label="Trà sữa">🧋</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🍥','#0f766e')" title="Chả cá xoắn" aria-label="Chả cá xoắn">🍥</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🍙','#0369a1')" title="Cơm nắm" aria-label="Cơm nắm">🍙</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🎧','#166534')" title="Tai nghe" aria-label="Tai nghe">🎧</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🛸','#4d7c0f')" title="Đĩa bay" aria-label="Đĩa bay">🛸</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🎮','#a16207')" title="Tay cầm game" aria-label="Tay cầm game">🎮</button>
+                  <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🪁','#7c3aed')" title="Diều giấy" aria-label="Diều giấy">🪁</button>
+                </div>
               </div>
 
               <form onsubmit="handleUpdateProfile(event)">
@@ -3488,7 +3526,10 @@
                 <!-- Chọn tông màu yêu thích -->
                 <div style="margin-top:14px;padding-top:12px;border-top:1px solid #edf3ee;">
                   <label style="font-size:12px;font-weight:750;color:#3b604b;display:block;">🎨 Tông màu giao diện yêu thích:</label><p class="account-description">Bấm Lưu hồ sơ để đồng bộ màu thẻ thành viên với bạn cùng lớp.</p>
-                  <div class="theme-swatch-row" id="profileThemeOptions"></div>
+                  <details id="themePicker">
+                    <summary class="theme-picker-bar" aria-label="Chọn tông màu"><span id="themePickerName">Xanh rừng</span></summary>
+                    <div class="theme-swatch-row" id="profileThemeOptions"></div>
+                  </details>
                 </div>
               </div>
 
@@ -7368,6 +7409,11 @@
       showToast("Đã cắt và lưu ảnh đại diện mới thành công!");
     }
 
+    function setAvatarPickerOpen(open) {
+      document.getElementById('avatarPickerPanel').hidden = !open;
+      document.getElementById('avatarPickerButton').setAttribute('aria-expanded', String(open));
+    }
+
     function selectPresetAvatar(emoji, bgColor) {
       const c = document.createElement('canvas');
       c.width = 240;
@@ -7381,7 +7427,9 @@
       ctx.fillText(emoji, 120, 128);
       const dataUrl = c.toDataURL('image/png');
       saveAvatarDataUrlImmediately(dataUrl);
-      showToast(`Đã đổi ảnh đại diện sang biểu tượng ${emoji}!`);
+      setAvatarPickerOpen(false);
+      document.getElementById('avatarPickerButton').focus();
+      showToast('Đã chọn avatar. Bấm Lưu hồ sơ để đồng bộ.');
     }
 
     function resetAvatarToDefault() {
@@ -9353,8 +9401,17 @@
       const card = document.getElementById('liveStudentIdCard');
       if (card) card.style.background = p.card;
 
+      const bar = document.querySelector('#themePicker summary');
+      if (bar) {
+        bar.style.background = p.card;
+        bar.setAttribute('aria-label', 'Chọn tông màu: ' + p.label);
+        setElText('themePickerName', p.label);
+        if (!silent) { document.getElementById('themePicker').open = false; bar.focus(); }
+      }
       Object.keys(palettes).forEach(k => {
-        document.getElementById('themeBtn_' + k)?.classList.toggle('active', k === themeKey);
+        const option = document.getElementById('themeBtn_' + k);
+        option?.classList.toggle('active', k === themeKey);
+        option?.setAttribute('aria-pressed', String(k === themeKey));
       });
       safeStorage.setItem(APP_THEME_STORAGE_KEY, themeKey);
       if (!silent) showToast("🎨 Đã cập nhật tông màu giao diện yêu thích!");
@@ -9414,6 +9471,8 @@
       document.getElementById('settingFullName').value = currentUser.fullName || "";
       document.getElementById('settingBio').value = currentUser.bio || "";
       const prevBox = document.getElementById('settingAvatarPreview');
+      setAvatarPickerOpen(false);
+      document.getElementById('themePicker').open = false;
       prevBox.removeAttribute('data-temp-avatar'); 
       if(currentUser.avatar) prevBox.innerHTML = `<img src="${escapeHTML(safeAvatarUrl(currentUser.avatar))}">`;
       else prevBox.textContent = (currentUser.fullName||currentUser.username).charAt(0).toUpperCase();
