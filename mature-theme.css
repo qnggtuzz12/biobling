@@ -390,7 +390,7 @@ body #examFloat strong { color:var(--green-dark); font-variant-numeric:tabular-n
 #appContact { margin:0; border-radius:0; width:100%; flex-shrink:0; }
 #appContact .biobling-footer-grid { padding:32px 24px; }
 #appContact .footer-bottom { padding:16px 24px; }
-/* Exam workspace: one visual language, one scroll area, stable answer controls. */
+/* The question navigator stays above the scrolling answers. */
 #liveExamModal { height:100dvh; background:#f5f8f6; }
 #liveExamRightPanel { width:370px; min-width:330px; transition:none; }
 #examRoomHeader { gap:12px; border-bottom-color:var(--line)!important; }
@@ -406,7 +406,7 @@ body #examFloat strong { color:var(--green-dark); font-variant-numeric:tabular-n
 #liveProgressBar { background:var(--green)!important; transition:width .15s ease; }
 #btnLiveSubmitExam:not(:disabled) { background:var(--green)!important; border-color:var(--green)!important; }
 #btnLiveSubmitExam:not(:disabled):hover { background:var(--green-dark)!important; }
-#examQuestionNavigator { margin:0; border-bottom:1px solid var(--line); padding:14px; background:#fff; }
+#examQuestionNavigator { flex:none; min-width:0; margin:0; border-bottom:1px solid var(--line); padding:14px; background:#fff; }
 #examQuestionNavigator summary { display:flex; align-items:center; gap:8px; cursor:pointer; list-style:none; min-height:30px; font-size:12.5px; font-weight:650; color:var(--ink); }
 #examQuestionNavigator summary::-webkit-details-marker { display:none; }
 #examQuestionNavigator summary::after { content:''; width:7px; height:7px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(45deg); margin-left:4px; margin-top:-3px; }
@@ -417,6 +417,7 @@ body #examFloat strong { color:var(--green-dark); font-variant-numeric:tabular-n
 .exam-question-legend i { width:10px; height:10px; border-radius:50%; border:1px solid #bac8bf; }
 .legend-blank { background:#fff; }.legend-done { background:#dcfce7; border-color:#86c99e!important; }.legend-marked { background:#fde68a; border-color:#d5ac34!important; }
 .exam-question-hint { margin:8px 0 12px; color:var(--muted); font-size:10.5px; line-height:1.55; }
+#examQuestionGroups { max-height:25vh; max-height:25dvh; overflow-y:auto; overscroll-behavior:contain; padding:3px; }
 #examQuestionGroups h3 { margin:14px 0 8px; font-size:11px; font-weight:600; color:#52645a; }
 .question-map-grid { display:grid; grid-template-columns:repeat(auto-fill,40px); gap:7px; }
 #liveExamModal .question-map-item { width:40px; height:40px; min-height:40px; padding:0; border:1px solid #c9d5cc; border-radius:50%; background:transparent; color:#52645a; font:600 12px/1 Inter,system-ui,sans-serif; display:grid; place-items:center; cursor:pointer; box-shadow:none; transition:background-color .12s,border-color .12s; }
@@ -467,3 +468,16 @@ body #examFloat strong { color:var(--green-dark); font-variant-numeric:tabular-n
 
 .exam-zoom-controls { display:inline-flex; align-items:center; gap:6px; flex-shrink:0; white-space:nowrap; }
 #liveExamModal:not(.is-taking) .exam-question-legend span:last-child { display:none; }
+
+/* On short or narrow screens, use one swipeable row to leave room for answers. */
+@media (max-width:760px), (max-height:580px) {
+  #examQuestionNavigator { padding:4px 12px; }
+  #examQuestionNavigator summary { min-height:26px; }
+  #examQuestionNavigator .exam-question-hint { display:none; }
+  #examQuestionNavigator .exam-question-legend { margin:0; }
+  #examQuestionGroups { display:grid; grid-auto-flow:column; grid-template-rows:auto auto; grid-auto-columns:max-content; column-gap:14px; max-height:none; overflow-x:auto; overflow-y:hidden; }
+  #examQuestionGroups h3 { margin:0 0 3px; }
+  #examQuestionGroups .question-map-grid { display:flex; gap:5px; }
+  #examQuestionGroups .question-map-item { width:36px; height:36px; min-height:36px; }
+  .exam-answer-header { padding:6px 12px!important; }
+}

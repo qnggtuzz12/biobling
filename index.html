@@ -3760,7 +3760,6 @@
           </div>
         </div>
 
-        <div id="examAnswerScroll" class="custom-scrollbar">
         <details id="examQuestionNavigator" open>
           <summary><span>Danh sách câu hỏi</span><span id="examQuestionRemaining"></span></summary>
           <div class="exam-question-legend" aria-label="Chú thích trạng thái câu hỏi">
@@ -3769,8 +3768,9 @@
             <span><i class="legend-marked" aria-hidden="true"></i>Đánh dấu</span>
           </div>
           <p class="exam-question-hint">Bấm số để tới câu. Bấm cờ cạnh câu để đánh dấu.</p>
-          <div id="examQuestionGroups"></div>
+          <div id="examQuestionGroups" class="custom-scrollbar"></div>
         </details>
+        <div id="examAnswerScroll" class="custom-scrollbar">
         <div id="examAbsenceNotice" class="exam-absence-notice" role="note">Rời phòng thi, chuyển tab hoặc mất kết nối quá 5 phút: lượt làm sẽ bị hủy.</div>
         <div id="examDraftSaveStatus" class="draft-status" role="status" aria-live="polite" hidden></div>
         <div id="liveReviewStatsBanner" style="display:none; margin:6px 14px 0; padding:8px 10px; border-radius:9px; background:#f8fafc; border:1px solid #e2e8f0; font-size:11px; color:#334155;"></div>

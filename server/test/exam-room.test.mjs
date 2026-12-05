@@ -4,8 +4,10 @@ import {harness,fixtureExam} from './exam-room-harness.mjs';
 
 test('question navigator is above the answers and removed controls do not exist',()=>{
  const h=harness();h.c.renderLiveExamAnswerSheet();
- assert.equal(h.el('examQuestionNavigator').parentElement,h.el('examAnswerScroll'));
- assert.ok(h.el('examAnswerScroll').innerHTML.indexOf('examQuestionNavigator')<h.el('examAnswerScroll').innerHTML.indexOf('liveAnswerSheetList'));
+ const navigator=h.el('examQuestionNavigator'), answers=h.el('examAnswerScroll');
+ assert.equal(navigator.parentElement,h.el('liveExamRightPanel'));
+ assert.equal(navigator.nextElementSibling,answers);
+ assert.equal(h.el('liveAnswerSheetList').parentElement,answers);
  assert.equal(h.el('btnExamDirectDocs'),null);assert.equal(h.el('examQuestionDialog'),null);assert.equal(h.el('btnExamQuestionMap'),null);
  const buttons=[...h.document.querySelectorAll('.question-map-item')];assert.equal(buttons.length,5);assert.deepEqual(buttons.map(b=>b.textContent),['1','2','3','1','1']);
 });
