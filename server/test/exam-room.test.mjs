@@ -58,3 +58,12 @@ test('an invalid document clears the previous exam instead of displaying stale q
  assert.equal(h.el('liveExamIframe').getAttribute('src'),'about:blank');assert.equal(h.el('liveExamIframe').getAttribute('data-loaded-url'),null);
  assert.match(h.el('examDocumentLoading').textContent,/chưa có đường dẫn/);assert.equal(h.el('examDocumentLoading').hidden,false);
 });
+
+test('the opening screen shows the selected exam immediately and dismisses on connection failure',async()=>{
+ const h=harness(),progress=h.el('examOpenProgress');let reject;
+ progress.showModal=()=>{progress.open=true;};progress.close=()=>{progress.open=false;};
+ h.c.BioBling.call=()=>new Promise((_,fail)=>{reject=fail;});
+ const opening=h.c.startExamRoom(fixtureExam);
+ assert.equal(progress.open,true);assert.equal(h.el('examOpeningName').textContent,fixtureExam.title);
+ reject(new Error('Mất kết nối'));await opening;assert.equal(progress.hidden,true);assert.equal(progress.open,false);
+});

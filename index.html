@@ -3631,7 +3631,14 @@
   </div>
 
   <!-- ================= GIAO DIỆN PHÒNG THI TOÀN MÀN HÌNH ================= -->
-  <div id="examOpenProgress" role="status" hidden><span class="exam-open-spinner" aria-hidden="true"></span>Đang mở phòng thi…</div>
+  <dialog id="examOpenProgress" aria-labelledby="examOpeningTitle" aria-describedby="examOpeningName" hidden>
+    <div class="exam-open-card" role="status">
+      <img src="favicon.png" width="54" height="54" alt="BioBling">
+      <h2 id="examOpeningTitle">Đang vào phòng thi…</h2>
+      <p id="examOpeningName"></p>
+      <span class="exam-open-spinner" aria-hidden="true"></span>
+    </div>
+  </dialog>
   <div id="liveExamModal">
     <!-- Header Phòng Thi -->
     <div id="examRoomHeader" style="background:#fff; border-bottom:1px solid #e2e8f0; padding:10px 20px; display:flex; justify-content:space-between; align-items:center; z-index:20;">
@@ -5997,15 +6004,27 @@
 
     let examOpeningTask=null;
     function startExamRoom(exam, reviewOnly = false, restoredDraft = null) {
-      if(!reviewOnly&&examOpeningTask)return examOpeningTask;
-      const progress=document.getElementById('examOpenProgress');if(progress&&!reviewOnly)progress.hidden=false;
-      const task=(async()=>{try { return await prepareExamRoom(exam, reviewOnly, restoredDraft); }
-        catch(error) {
-          console.error('Không mở được phòng thi',error);
-          showExamDraftStatus('Không mở được bài. Hãy thử mở lại.',true);
-          safeAlert('Chưa mở được bài. Vui lòng thử lại.');
-        }finally{if(examOpeningTask===task){examOpeningTask=null;if(progress)progress.hidden=true;}}
-      })();if(!reviewOnly)examOpeningTask=task;return task;
+      if (!reviewOnly && examOpeningTask) return examOpeningTask;
+      const progress = document.getElementById('examOpenProgress');
+      if (!reviewOnly && progress) {
+        setElText('examOpeningName', exam?.title || '');
+        progress.hidden = false;
+        progress.oncancel = event => event.preventDefault();
+        if (progress.showModal && !progress.open) progress.showModal();
+      }
+      const task = prepareExamRoom(exam, reviewOnly, restoredDraft).catch(error => {
+        console.error('Không mở được phòng thi', error);
+        safeAlert('Chưa mở được bài. Vui lòng thử lại.');
+      }).finally(() => {
+        if (reviewOnly) return;
+        examOpeningTask = null;
+        if (progress) {
+          if (progress.open) progress.close();
+          progress.hidden = true;
+        }
+      });
+      if (!reviewOnly) examOpeningTask = task;
+      return task;
     }
     let examPresenceTimer,examPresenceBusy=false;
     async function checkExamPresence() {
