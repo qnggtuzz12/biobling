@@ -515,9 +515,11 @@ body #examFloat strong { color:var(--green-dark); font-variant-numeric:tabular-n
 .exam-grading-heading h2 { margin:0; color:inherit; font-size:clamp(18px,4vw,21px); line-height:1.4; font-weight:600; }
 .exam-grading-progress .bb-loading-track { margin-top:20px; overflow:hidden; }
 
-.avatar-picker-trigger { position:relative; flex:none; border:0; border-radius:50%; padding:0; background:transparent; cursor:pointer; }
-#settingAvatarPreview { width:76px; height:76px; border:2px solid #b8dcc6; font-size:26px; }
-.avatar-edit-dot { position:absolute; bottom:0; right:0; display:grid; place-items:center; width:24px; height:24px; border:2px solid white; border-radius:50%; background:var(--green); color:white; }
+.avatar-picker-trigger { display:inline-flex; align-items:center; gap:10px; margin:0 0 12px; padding:0; border:0; background:transparent; color:var(--ink); font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+.avatar-picker-icon { box-sizing:border-box; display:grid; place-items:center; width:44px; height:44px; border:1px solid #c9d9cd; border-radius:50%; color:var(--green); background:#f2f7f2; font-size:18px; line-height:1; }
+.avatar-picker-trigger[aria-expanded="true"] .avatar-picker-icon { border-color:var(--green); }
+#settingAvatarPreview { box-sizing:border-box; display:grid; place-items:center; flex:0 0 76px; width:76px; height:76px; padding:0; border:2px solid #b8dcc6; border-radius:50%; overflow:hidden; font-size:26px; line-height:1; }
+#settingAvatarPreview img { display:block; width:100%; height:100%; object-fit:cover; object-position:center; }
 #avatarPickerPanel[hidden] { display:none; }
 #avatarPickerPanel .preset-avatar-bar { display:grid; grid-template-columns:repeat(auto-fill,minmax(44px,1fr)); gap:6px; padding:8px; max-height:230px; overflow:auto; }
 #avatarPickerPanel .preset-avatar-btn { width:44px; height:44px; justify-self:center; }

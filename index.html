@@ -3408,9 +3408,7 @@
             <div class="panel">
               <h3><span class="feature-icon icon-blue"><i class="fa-solid fa-camera" aria-hidden="true"></i></span> Hồ sơ & Ảnh đại diện</h3>
               <div style="display:flex;align-items:center;gap:18px;margin-bottom:16px;">
-                <button type="button" id="avatarPickerButton" class="avatar-picker-trigger" aria-label="Chọn avatar" aria-expanded="false" aria-controls="avatarPickerPanel" onclick="setAvatarPickerOpen(this.getAttribute('aria-expanded') !== 'true')" title="Chọn avatar">
-                  <span class="user-avatar-small" id="settingAvatarPreview">2B</span><span class="avatar-edit-dot" aria-hidden="true">✎</span>
-                </button>
+                <span class="user-avatar-small" id="settingAvatarPreview" role="img" aria-label="Ảnh đại diện hiện tại">2B</span>
                 <div style="min-width:0;flex:1;">
                   <b style="display:block;font-size:15.5px;color:#183d2e;" id="settingUsernameLabel">admin1</b>
                   <span style="font-size:12px;color:#71897c;display:block;" id="settingRoleLabel">Quản trị viên BioBling - 2B</span>
@@ -3429,6 +3427,10 @@
                 </button>
               </div>
 
+              <button type="button" id="avatarPickerButton" class="avatar-picker-trigger" aria-expanded="false" aria-controls="avatarPickerPanel" onclick="setAvatarPickerOpen(this.getAttribute('aria-expanded') !== 'true')">
+                <span class="avatar-picker-icon" aria-hidden="true"><i class="fa-regular fa-face-smile"></i></span>
+                Chọn avatar
+              </button>
               <div id="avatarPickerPanel" hidden>
                 <div class="preset-avatar-bar" role="group" aria-label="Chọn biểu tượng đại diện">
                   <button type="button" class="preset-avatar-btn" onclick="selectPresetAvatar('🦊','#c2410c')" title="Cáo" aria-label="Cáo">🦊</button>
@@ -7424,7 +7426,10 @@
       ctx.font = '116px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(emoji, 120, 128);
+      const bounds = ctx.measureText(emoji);
+      const offsetX = (bounds.actualBoundingBoxLeft - bounds.actualBoundingBoxRight) / 2;
+      const offsetY = (bounds.actualBoundingBoxAscent - bounds.actualBoundingBoxDescent) / 2;
+      ctx.fillText(emoji, 120 + (offsetX || 0), 120 + (offsetY || 0));
       const dataUrl = c.toDataURL('image/png');
       saveAvatarDataUrlImmediately(dataUrl);
       setAvatarPickerOpen(false);
