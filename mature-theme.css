@@ -501,6 +501,7 @@ body #examFloat strong { color:var(--green-dark); font-variant-numeric:tabular-n
 }
 
 .exam-grading-progress {
+  overflow:hidden; scrollbar-gutter:auto;
   position:fixed; inset:0; margin:auto; box-sizing:border-box;
   width:min(280px,calc(100vw - 32px)); height:fit-content; max-height:calc(100dvh - 32px);
   padding:22px 24px 20px; border:1px solid #ccd8c6; border-radius:14px;
@@ -509,4 +510,4 @@ body #examFloat strong { color:var(--green-dark); font-variant-numeric:tabular-n
 }
 .exam-grading-progress::backdrop { background:rgb(19 38 27 / 13%); }
 .exam-grading-progress h2 { margin:0; text-align:center; color:inherit; font-size:19px; line-height:1.45; font-weight:600; }
-.exam-grading-progress .bb-loading-track { margin-top:14px; }
+.exam-grading-progress .bb-loading-track { margin-top:14px; overflow:hidden; }
