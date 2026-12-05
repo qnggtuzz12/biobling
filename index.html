@@ -2510,7 +2510,7 @@
 
     #liveExamModal > div:first-of-type { flex-wrap:wrap; gap:8px; }
     #liveAnswerSheetList { min-height:0; }
-.startup-screen{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:radial-gradient(ellipse at top,#e3f3e8,#f6faf6 65%);padding:24px}.startup-screen[hidden]{display:none}.startup-card{max-width:390px;text-align:center;color:#19342c;font-family:Inter,system-ui,sans-serif}.startup-card img{width:76px;height:76px;border-radius:22px;box-shadow:0 12px 32px #266f5126;margin-bottom:18px}.startup-card h1{font-size:21px}.startup-card p{font-size:13px;line-height:1.7;color:#71877d}.startup-spinner{width:30px;height:30px;border:3px solid #d9eade;border-top-color:#287c54;border-radius:50%;margin:24px auto;animation:startup-spin .9s linear infinite}@keyframes startup-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.startup-spinner{animation:none}}#videoComments{margin-top:0!important;scroll-margin-top:90px}#videoCommentList{max-height:340px;overflow:auto}.video-side-column{min-width:0;display:flex;flex-direction:column;gap:16px}.video-discussion-shortcut{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding:12px;border:1px solid #c7e4cc;border-radius:14px;background:var(--mint-2);font-size:12px;color:var(--green-dark)}
+@keyframes startup-spin{to{transform:rotate(360deg)}}#videoComments{margin-top:0!important;scroll-margin-top:90px}#videoCommentList{max-height:340px;overflow:auto}.video-side-column{min-width:0;display:flex;flex-direction:column;gap:16px}.video-discussion-shortcut{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding:12px;border:1px solid #c7e4cc;border-radius:14px;background:var(--mint-2);font-size:12px;color:var(--green-dark)}
 /* Keep long names, URLs and modal controls inside narrow screens. */
 .modal-box { max-width:calc(100vw - 24px); box-sizing:border-box; }
 .card, .panel, .main, .content { min-width:0; }
@@ -2535,7 +2535,31 @@
 .exam-folded{margin-top:16px;border:1px solid #d9e7df;border-radius:14px;overflow:hidden;background:white}.exam-folded>summary{cursor:pointer;padding:14px 18px;background:#edf6f0;color:#23533c;font:700 13px/1.5 Inter,system-ui,sans-serif}.exam-folded[open]>summary{border-bottom:1px solid #d9e7df}
 </style><link rel="stylesheet" href="mature-theme.css">
 <script src="profile-themes.js"></script></head>
-<body><div id="startupScreen" class="startup-screen" role="status" aria-live="polite"><div class="startup-card"><img src="favicon.png" alt="BioBling"><h1>Đang mở lớp học của bạn…</h1><p>Đang khôi phục phiên đăng nhập và chuẩn bị bài học.</p><div class="startup-spinner" aria-hidden="true"></div><div id="startupRetry" hidden><p>Chưa thể mở lớp học. Kiểm tra kết nối rồi thử tải lại.</p><button class="primary" onclick="location.reload()">Thử tải lại</button></div></div></div><script>window.startupWaitTimer=setTimeout(function(){document.getElementById('startupRetry').hidden=false;},12000);</script>
+<body>
+  <div id="startupScreen" class="bb-loading-screen bb-loading-session">
+    <div class="bb-loading-card">
+      <div>
+        <div class="bb-loading-brand"><img src="favicon.png" width="36" height="36" alt=""><span>BioBling LMS <b>· 2B</b></span></div>
+        <div role="status" aria-atomic="true">
+          <h1 class="bb-loading-title">Đang mở<br>lớp học…</h1>
+          <p class="bb-loading-detail">Đang khôi phục phiên đăng nhập của bạn.</p>
+        </div>
+        <div id="startupRetry" hidden>
+          <p class="bb-loading-detail" role="status">Kết nối đang mất nhiều thời gian hơn bình thường.</p>
+          <button class="bb-loading-retry" onclick="location.reload()">Thử tải lại</button>
+        </div>
+      </div>
+      <svg class="bb-loading-lens" viewBox="0 0 240 200" fill="none" aria-hidden="true" focusable="false">
+        <g stroke="currentColor"><circle cx="120" cy="100" r="87" opacity=".34"/><circle cx="120" cy="100" r="80" stroke-dasharray="1 5" opacity=".62"/><path d="M20 100h18m164 0h18M120 2v18m0 160v18" opacity=".7"/></g>
+        <g stroke="#d9e9a4" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M80 141C56 92 91 53 163 42c9 55-14 106-83 99Z" fill="#416b4c" stroke-width="1.8"/>
+          <path d="M69 154c29-34 57-57 91-109" stroke-width="2.4"/>
+          <path d="M83 138q-10-19-6-40m17 28q-9-22-5-48m18 34q-7-18-3-44m17 29q-4-18 0-37m13 19q0-13 3-26M85 136q26 1 49-9m-36-4q27-1 46-14m-33 0q26-3 42-17m-28 0q19-4 31-16m-18-2 19-12" opacity=".85"/>
+        </g>
+        <g class="bb-lens-marker" stroke="#dbf9a6" stroke-linecap="round"><path d="M120 13a87 87 0 0 1 45 12.5" stroke-width="2.4"/><circle cx="165" cy="25.5" r="3" fill="#dbf9a6"/></g>
+      </svg>
+    </div>
+  </div><script>window.startupWaitTimer=setTimeout(function(){document.getElementById('startupRetry').hidden=false;},12000);</script>
 
   <!-- AUTH OVERLAY & PUBLIC MENTOR SHOWCASE LANDING -->
   <div id="authOverlay" style="display:none;">
@@ -3631,12 +3655,24 @@
   </div>
 
   <!-- ================= GIAO DIỆN PHÒNG THI TOÀN MÀN HÌNH ================= -->
-  <dialog id="examOpenProgress" aria-labelledby="examOpeningTitle" aria-describedby="examOpeningName" hidden>
-    <div class="exam-open-card" role="status">
-      <img src="favicon.png" width="54" height="54" alt="BioBling">
-      <h2 id="examOpeningTitle">Đang vào phòng thi…</h2>
-      <p id="examOpeningName"></p>
-      <span class="exam-open-spinner" aria-hidden="true"></span>
+  <dialog class="bb-loading-screen" id="examOpenProgress" aria-labelledby="examOpeningTitle" aria-describedby="examOpeningName" hidden>
+    <div class="bb-loading-card" role="status" aria-atomic="true">
+      <div class="bb-loading-copy">
+        <div class="bb-loading-brand"><img src="favicon.png" width="36" height="36" alt=""><span>BioBling LMS <b>· 2B</b></span></div>
+        <h2 id="examOpeningTitle" class="bb-loading-title">Đang vào<br>phòng thi…</h2>
+        <p id="examOpeningName" class="bb-loading-detail" dir="auto"></p>
+      </div>
+      <svg class="bb-loading-lens" viewBox="0 0 240 200" fill="none" aria-hidden="true" focusable="false">
+        <g stroke="currentColor"><circle cx="120" cy="100" r="87" opacity=".34"/><circle cx="120" cy="100" r="80" stroke-dasharray="1 5" opacity=".62"/>
+          <path d="M20 100h18m164 0h18M120 2v18m0 160v18" opacity=".7"/></g>
+        <g transform="rotate(-34 120 100)" stroke="#d9e9a4" stroke-linecap="round">
+          <path d="M43 100C66 96 75 68 120 68s54 28 77 32c-23 4-32 32-77 32s-54-28-77-32Z" fill="#516947" stroke-width="1.6"/>
+          <path d="M48 100c27-7 38-28 72-28s45 21 72 28c-27 7-38 28-72 28s-45-21-72-28Z" opacity=".65"/>
+          <path d="M54 97 q2.8 -4 5.5 -2.5 M54 103 q2.8 4 5.5 2.5 M60 97 q2.5 -4 5.0 -5.5 M60 103 q2.5 4 5.0 5.5 M66 97 q2.2 -4 4.5 -8.6 M66 103 q2.2 4 4.5 8.6 M72 97 q2.0 -4 4.0 -11.7 M72 103 q2.0 4 4.0 11.7 M78 97 q1.8 -4 3.5 -14.7 M78 103 q1.8 4 3.5 14.7 M84 97 q1.5 -4 3.0 -17.5 M84 103 q1.5 4 3.0 17.5 M90 97 q1.2 -4 2.5 -19.9 M90 103 q1.2 4 2.5 19.9 M96 97 q1.0 -4 2.0 -22.0 M96 103 q1.0 4 2.0 22.0 M102 97 q0.8 -4 1.5 -23.7 M102 103 q0.8 4 1.5 23.7 M108 97 q0.5 -4 1.0 -25.0 M108 103 q0.5 4 1.0 25.0 M114 97 q0.2 -4 0.5 -25.7 M114 103 q0.2 4 0.5 25.7 M120 97 q0.0 -4 0.0 -26.0 M120 103 q0.0 4 0.0 26.0 M126 97 q-0.2 -4 -0.5 -25.7 M126 103 q-0.2 4 -0.5 25.7 M132 97 q-0.5 -4 -1.0 -25.0 M132 103 q-0.5 4 -1.0 25.0 M138 97 q-0.8 -4 -1.5 -23.7 M138 103 q-0.8 4 -1.5 23.7 M144 97 q-1.0 -4 -2.0 -22.0 M144 103 q-1.0 4 -2.0 22.0 M150 97 q-1.2 -4 -2.5 -19.9 M150 103 q-1.2 4 -2.5 19.9 M156 97 q-1.5 -4 -3.0 -17.5 M156 103 q-1.5 4 -3.0 17.5 M162 97 q-1.8 -4 -3.5 -14.7 M162 103 q-1.8 4 -3.5 14.7 M168 97 q-2.0 -4 -4.0 -11.7 M168 103 q-2.0 4 -4.0 11.7 M174 97 q-2.2 -4 -4.5 -8.6 M174 103 q-2.2 4 -4.5 8.6 M180 97 q-2.5 -4 -5.0 -5.5 M180 103 q-2.5 4 -5.0 5.5 M186 97 q-2.8 -4 -5.5 -2.5 M186 103 q-2.8 4 -5.5 2.5" opacity=".86"/>
+          <path d="M49 100c36 1 51-5 71 0s46 0 71 0"/><ellipse cx="120" cy="100" rx="7" ry="3.4" fill="#d9e9a4"/>
+        </g>
+        <g class="bb-lens-marker" stroke="#dbf9a6" stroke-linecap="round"><path d="M120 13a87 87 0 0 1 45 12.5" stroke-width="2.4"/><circle cx="165" cy="25.5" r="3" fill="#dbf9a6"/></g>
+      </svg>
     </div>
   </dialog>
   <div id="liveExamModal">
