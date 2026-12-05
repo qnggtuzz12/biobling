@@ -2538,12 +2538,22 @@
 <body>
   <div id="startupScreen" class="bb-loading-screen bb-loading-session">
     <div class="bb-loading-card">
-      <div class="bb-loading-brand"><span>BioBling</span><span>LMS · 2B</span></div>
+      <div class="bb-loading-brand">
+        <img src="favicon.png" width="76" height="76" alt="BioBling">
+        <span>LMS · 2B</span>
+      </div>
       <div role="status" aria-atomic="true">
         <h1 class="bb-loading-title">Đang mở lớp học</h1>
         <p class="bb-loading-detail">Đang khôi phục phiên đăng nhập của bạn.</p>
       </div>
-      <div class="bb-loading-track" role="progressbar" aria-label="Tiến trình mở lớp học"></div>
+      <div class="bb-loading-track" role="progressbar" aria-label="Tiến trình mở lớp học">
+        <span class="bb-loading-runner" aria-hidden="true"><svg viewBox="0 0 48 18" width="48" height="18" fill="none" focusable="false">
+          <rect width="48" height="18" rx="9" fill="#284313"/>
+          <path d="M8 9h16" stroke="#c5ff72" stroke-linecap="round"/>
+          <path d="M21 9c3-5 7-7 15-6-1 5-6 8-15 6Z" fill="#c5ff72"/>
+          <path d="M24 10c4 0 8 1 10 5-5 1-9-1-10-5Z" fill="white"/>
+        </svg></span>
+      </div>
       <div id="startupRetry" hidden>
         <p class="bb-loading-detail" role="status">Kết nối đang mất nhiều thời gian hơn bình thường.</p>
         <button class="bb-loading-retry" onclick="location.reload()">Thử tải lại</button>
@@ -3647,12 +3657,22 @@
   <!-- ================= GIAO DIỆN PHÒNG THI TOÀN MÀN HÌNH ================= -->
   <dialog class="bb-loading-screen" id="examOpenProgress" aria-labelledby="examOpeningTitle" aria-describedby="examOpeningName" hidden>
     <div class="bb-loading-card">
-      <div class="bb-loading-brand"><span>BioBling</span><span>LMS · 2B</span></div>
+      <div class="bb-loading-brand">
+        <img src="favicon.png" width="76" height="76" alt="BioBling">
+        <span>LMS · 2B</span>
+      </div>
       <div role="status" aria-atomic="true">
         <h2 id="examOpeningTitle" class="bb-loading-title">Đang vào phòng thi</h2>
         <p id="examOpeningName" class="bb-loading-detail" dir="auto"></p>
       </div>
-      <div class="bb-loading-track" role="progressbar" aria-label="Tiến trình vào phòng thi"></div>
+      <div class="bb-loading-track" role="progressbar" aria-label="Tiến trình vào phòng thi">
+        <span class="bb-loading-runner" aria-hidden="true"><svg viewBox="0 0 48 18" width="48" height="18" fill="none" focusable="false">
+          <rect width="48" height="18" rx="9" fill="#284313"/>
+          <path d="M8 9h16" stroke="#c5ff72" stroke-linecap="round"/>
+          <path d="M21 9c3-5 7-7 15-6-1 5-6 8-15 6Z" fill="#c5ff72"/>
+          <path d="M24 10c4 0 8 1 10 5-5 1-9-1-10-5Z" fill="white"/>
+        </svg></span>
+      </div>
     </div>
   </dialog>
   <div id="liveExamModal">
