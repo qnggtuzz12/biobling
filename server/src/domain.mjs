@@ -110,6 +110,10 @@ export function answerFeedback(answers,exam) {
 }
 export function studentSubmission(s,exam=null) {
   const {gradingKeys,examSnapshot,privateKeys, ...safe}=s;
+  // Realtime Database omits empty maps when a graded attempt is read back.
+  if (s.gradedBy === 'server') {
+    safe.answers = {mcq:s.answers?.mcq || {}, tf:s.answers?.tf || {}, sa:s.answers?.sa || {}};
+  }
   if(!exam)return safe;
   const feedback=answerFeedback(s.answers,exam),corrections={mcq:{},tf:{},sa:{}};
   for(const part of ['mcq','sa'])for(const [q,status] of Object.entries(feedback[part]))if(status==='wrong')corrections[part][q]=exam[part+'Keys'][q];

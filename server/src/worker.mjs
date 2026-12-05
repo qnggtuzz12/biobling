@@ -209,8 +209,19 @@ export async function dispatch(path,body,identity,env,store){
       const e=old.examSnapshot,result={...grade(answers,e),id:attemptId,attemptId,userId:user.id,username:user.username,fullName:user.fullName,classId:user.classId||'',examCode:e.code,examTitle:e.title,rawDocsUrl:e.rawDocsUrl,embedUrl:e.embedUrl,practiceOnly:!!e.practiceOnly,startedAt:new Date(old.startedAt).toISOString(),submittedAt:new Date(now).toISOString(),examUpdatedAt:e.updatedAt,gradedBy:'server',lateSubmission:!!expired,questionStructure:publicExam(e)};
       return {...old,result,draft:answers};
     });
-    if(a.result)await store.transaction(`live/${user.id}/${a.examCode}`,old=>old&&old.attemptId!==a.id?old:{...old,sessionKey:`${user.id}_${a.examCode}`,attemptId:a.id,userId:user.id,username:user.username,fullName:user.fullName,examCode:a.examCode,examTitle:a.examSnapshot.title,status:'submitted',answers:a.result.answers,updatedAt:Date.now(),submittedAt:a.result.submittedAt,score:a.result.score,totalCount:a.result.mcqTotal+a.result.tfTotalSubCount/4+a.result.saTotal,answeredCount:Object.keys(a.result.answers.mcq||{}).length+Object.values(a.result.answers.tf||{}).filter(x=>Object.keys(x).length===4).length+Object.keys(a.result.answers.sa||{}).length});
-    return {result:a.result?studentSubmission(a.result,a.examSnapshot):null,savedAt:a.draftSavedAt};
+    const result = a.result ? studentSubmission(a.result, a.examSnapshot) : null;
+    if (result) {
+      const {mcq = {}, tf = {}, sa = {}} = result.answers || {};
+      const answeredCount = Object.keys(mcq).length + Object.keys(sa).length
+        + Object.values(tf).filter(parts => Object.keys(parts).length === 4).length;
+      await store.transaction(`live/${user.id}/${a.examCode}`, old => old && old.attemptId !== a.id ? old : {
+        ...old, sessionKey:`${user.id}_${a.examCode}`, attemptId:a.id, userId:user.id,
+        username:user.username, fullName:user.fullName, examCode:a.examCode, examTitle:a.examSnapshot.title,
+        status:'submitted', answers:{mcq,tf,sa}, updatedAt:Date.now(), submittedAt:result.submittedAt,
+        score:result.score, totalCount:result.mcqTotal + result.tfTotalSubCount / 4 + result.saTotal, answeredCount
+      });
+    }
+    return {result,savedAt:a.draftSavedAt};
   }
   if(path==='/live/feed'){
     requireAdmin(user);const rows=await store.get('live');

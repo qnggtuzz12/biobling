@@ -351,3 +351,31 @@ test('submitted wrong answers include corrections from grading version without c
  assert.deepEqual(result.corrections,{mcq:{1:'B'},tf:{1:{a:'Đ'}},sa:{1:'0'}});
  assert.equal(publicExam(exam).corrections,undefined);assert.equal(publicExam(exam).mcqKeys[1],'');
 });
+
+test('submitting or retrying an empty exam survives Firebase dropping empty branches', async () => {
+ const store = new MemoryStore();
+ function omitEmpty(value) {
+   if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+   const entries = Object.entries(value).map(([key, child]) => [key, omitEmpty(child)]).filter(([, child]) => child != null);
+   return entries.length ? Object.fromEntries(entries) : null;
+ }
+ const put = store.put.bind(store);
+ store.put = (path, value) => put(path, path.startsWith('attempts/') ? omitEmpty(value) : value);
+ const empty = {mcq:{},tf:{},sa:{}};
+ for (const [attemptId, input] of [['untouched',empty], ['cleared',{mcq:{1:null},tf:{1:{a:null}},sa:{1:''}}]]) {
+   const send = (path, body) => dispatch(path, {attemptId, ...body}, as('alice'), env, store);
+   await send('/attempt/start',{code:exam.code});
+   if(attemptId==='cleared') await send('/attempt/draft',{answers});
+   await send('/attempt/draft',{answers:input});
+   const {result} = await send('/attempt/submit',{answers:input});
+   assert.equal(result.score,0);
+   assert.deepEqual(result.answers,empty);
+   assert.equal(result.feedback.mcq[1],'blank');
+   assert.equal(result.feedback.tf[1].a,'blank');
+   assert.equal(result.feedback.sa[1],'blank');
+   const live = await store.get('live/2/BIO_1');
+   assert.equal(live.status,'submitted');assert.equal(live.answeredCount,0);
+   const retry = await send('/attempt/submit',{answers});
+   assert.deepEqual(retry.result,result);
+ }
+});
