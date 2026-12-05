@@ -500,14 +500,17 @@ body #examFloat strong { color:var(--green-dark); font-variant-numeric:tabular-n
   .exam-answer-header { padding:6px 12px!important; }
 }
 
+/* Compact submission feedback above the still-visible exam. */
 .exam-grading-progress {
   overflow:hidden; scrollbar-gutter:auto;
   position:fixed; inset:0; margin:auto; box-sizing:border-box;
-  width:min(280px,calc(100vw - 32px)); height:fit-content; max-height:calc(100dvh - 32px);
-  padding:22px 24px 20px; border:1px solid #ccd8c6; border-radius:14px;
-  color:#203724; background:#fbfcf8; font-family:inherit;
-  box-shadow:0 12px 40px #20372426;
+  width:min(328px,calc(100% - 32px)); height:fit-content; max-height:calc(100dvh - 24px);
+  padding:clamp(20px,4vw,28px); border:1px solid #bdceba; border-radius:18px;
+  color:#213426; background:linear-gradient(145deg,#f5f9ed 0%,#fff 68%); font-family:inherit;
+  box-shadow:inset 0 1px #fff, 0 4px 10px #233c2512, 0 18px 48px #233c2524;
 }
 .exam-grading-progress::backdrop { background:rgb(19 38 27 / 13%); }
-.exam-grading-progress h2 { margin:0; text-align:center; color:inherit; font-size:19px; line-height:1.45; font-weight:600; }
-.exam-grading-progress .bb-loading-track { margin-top:14px; overflow:hidden; }
+.exam-grading-heading { display:flex; align-items:center; justify-content:center; gap:12px; }
+.exam-grading-heading img { display:block; flex:none; width:44px; height:44px; border-radius:10px; }
+.exam-grading-heading h2 { margin:0; color:inherit; font-size:clamp(18px,4vw,21px); line-height:1.4; font-weight:600; }
+.exam-grading-progress .bb-loading-track { margin-top:20px; overflow:hidden; }

@@ -3823,7 +3823,10 @@
 
   <!-- ================= MODAL HIỂN THỊ ĐIỂM SỐ KẾT QUẢ ================= -->
   <dialog id="examGradingProgress" class="exam-grading-progress" aria-labelledby="examGradingTitle" oncancel="event.preventDefault()">
-    <h2 id="examGradingTitle">Đang chấm bài…</h2>
+    <div class="exam-grading-heading">
+      <img src="favicon.png" width="44" height="44" alt="BioBling">
+      <h2 id="examGradingTitle">Đang chấm bài…</h2>
+    </div>
       <div class="bb-loading-track" role="progressbar" aria-label="Tiến trình chấm bài">
         <span class="bb-loading-runner" aria-hidden="true"><svg viewBox="0 0 48 18" width="48" height="18" fill="none" focusable="false">
           <rect width="48" height="18" rx="9" fill="#284313"/>
