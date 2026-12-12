@@ -19,6 +19,12 @@ test('production build retains exact script order and source while emitting vers
  const html=readFileSync(new URL('dist/index.html',root),'utf8');
  const original=[...source.matchAll(/<script(?:\s+src="([^"]+)")?[^>]*>([\s\S]*?)<\/script>/g)];
  const built=[...html.matchAll(/<script(?:\s+src="([^"]+)")?[^>]*>([\s\S]*?)<\/script>/g)];
+ // Instructor shortcuts are appended by the build after the original page scripts.
+ const shortcuts=built.pop();
+ assert.match(shortcuts[1],/^\/assets\/[0-9a-f]{20}\.js$/);
+ const actions=readFileSync(new URL('dist'+shortcuts[1],root),'utf8');
+ assert.equal(actions,readFileSync(new URL('media-shortcuts.js',root),'utf8'));
+ new vm.Script(actions);
  assert.equal(built.length,original.length);
  for(let i=0;i<built.length;i++){
   const [,src,body]=built[i],old=original[i];

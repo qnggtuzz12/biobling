@@ -17,6 +17,9 @@ for(const file of ['word-import-preview.js','mature-theme.css','secure-client.js
  const url=emitAsset(fs.readFileSync(path.join(__dirname,file)),path.extname(file).slice(1));
  html=html.replaceAll(`"${file}"`,`"${url}"`);
 }
+// Load page-level actions after the shared catalog form and classic handlers.
+const mediaActions=emitAsset(fs.readFileSync(path.join(__dirname,'media-shortcuts.js')),'js');
+html=html.replace('</body>',`<script src="${mediaActions}"></script></body>`);
 fs.writeFileSync(path.join(out,'index.html'),html);
 // The temporary preview URL now uses the exact production application.
 fs.writeFileSync(path.join(out,'security-preview.html'),html);

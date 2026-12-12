@@ -594,3 +594,36 @@ body #examFloat strong { color:var(--green-dark); font-variant-numeric:tabular-n
   #liveExamModal #examQuestionNavigator .question-map-grid{grid-template-columns:repeat(auto-fill,minmax(35px,1fr));gap:6px}
   #liveExamModal.has-word #examQuestionGroups{max-height:none;overflow:visible}
 }
+
+/* Instructor actions in the document and video libraries. */
+.page-header .media-add[hidden]{display:none!important}
+.page-header .media-add{display:inline-flex;align-items:center;gap:8px;min-height:44px;flex:none}
+body:has(:is(#documents,#videos).active .media-add:not([hidden])) #toast{bottom:88px;right:16px;max-width:min(340px,calc(100vw - 32px));pointer-events:none}
+.quick-media.upload-studio-panel{border-radius:var(--radius);padding:clamp(14px,2vw,22px);scroll-margin-top:85px;container-type:inline-size}
+.quick-media-bar,.quick-media-bar>div{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.quick-media-bar h2{font-size:18px;letter-spacing:-.02em;font-weight:650;color:var(--ink);margin:0}
+.quick-media-bar button{min-height:44px}
+.quick-media .upload-step-card{border-radius:10px;background:var(--mint-2);border-color:var(--line);min-width:0}
+.quick-media .upload-step-badge{font-size:13px;font-weight:650;color:var(--green-dark);border-color:var(--line)}
+.quick-media .step-num{background:var(--green)}
+.quick-media .field small{font-size:12px!important;line-height:1.5}
+.quick-media .field small:not(#mediaUrlCheckHint){color:var(--muted)!important}
+.quick-media :is(.field,.session-allocation,.allocation-list,.session-class-row,select,input){min-width:0;max-width:100%}
+.quick-media .session-allocation{grid-template-columns:minmax(0,1fr);align-content:start;padding:8px;background:white}
+.quick-media .session-class-row>div{flex-wrap:wrap}
+.quick-media .session-empty{font-size:13px;color:var(--muted)}
+.quick-media :is(button,select,input){min-height:44px}
+.quick-media .session-class-row button{font-size:12px!important}
+.quick-media .inline-session-quickadd input{flex:1 1 120px}
+@container (max-width:920px){
+ .quick-media .upload-steps-grid{grid-template-columns:minmax(0,1fr)}
+}
+@container (max-width:490px){
+ .quick-media .upload-step-card{padding:12px}
+ .quick-media .field:has(#mediaUrl)>div{flex-wrap:wrap}
+ .quick-media #mediaUrl{flex-basis:100%!important}
+ .quick-media-bar>div{width:100%}
+ .quick-media-bar button{padding-inline:9px}
+ .quick-media .session-allocation{padding:6px}
+ .quick-media .inline-session-quickadd{flex-wrap:wrap}
+}
