@@ -567,13 +567,11 @@ body #examFloat strong { color:var(--green-dark); font-variant-numeric:tabular-n
 .has-word .word-table-wrap{display:block;max-width:100%;overflow:auto;margin:10px 0}
 .has-word .word-table{border-collapse:collapse}
 .has-word .word-table td{padding:6px 11px;border:1px solid #a9bfb2}
-/* Word exam paper: straight edges, fixed option gutters and a shared text axis. */
+/* Word exam paper */
 #liveExamModal.has-word #liveAnswerSheetList{
   --paper-rule:#c7d6cf;
-  --paper-soft:#f5f8f6;
   --paper-pad:clamp(14px,1.35vw,20px);
   --paper-edge:3px;
-  --choice-label:38px;
 }
 #liveExamModal.has-word .exam-section-title{
   background:var(--green-dark);color:white;border:0;border-radius:var(--paper-edge);
@@ -582,22 +580,10 @@ body #examFloat strong { color:var(--green-dark); font-variant-numeric:tabular-n
 #liveExamModal.has-word .exam-section-title>span:last-child{font-size:12px;font-variant-numeric:tabular-nums}
 #liveExamModal.has-word .exam-section-title+div{grid-template-columns:minmax(0,1fr);gap:14px!important}
 #liveExamModal.has-word .word-question{
-  display:block!important;padding:0 var(--paper-pad) 16px!important;margin:0;min-width:0;
+  display:block!important;padding:12px var(--paper-pad) 16px!important;margin:0;min-width:0;
   font:500 16px/1.65 'Noto Sans',Inter,sans-serif!important;border-radius:var(--paper-edge)!important;
 }
 #liveExamModal.has-word.is-taking .word-question:not(.is-marked){border-color:var(--paper-rule)!important}
-#liveExamModal.has-word .word-question>div:first-child{
-  margin-inline:calc(-1 * var(--paper-pad));padding:0 var(--paper-pad)!important;
-  width:auto!important;min-height:45px;flex-wrap:wrap;
-  background:var(--paper-soft);border-bottom:1px solid #dce6e0!important;
-  border-radius:2px 2px 0 0;box-shadow:inset 3px 0 0 var(--green);
-}
-#liveExamModal.has-word .word-question>div:first-child>:first-child{
-  font-size:15px;font-weight:700;color:var(--green-dark)!important;font-variant-numeric:tabular-nums;
-}
-#liveExamModal.has-word .word-question.is-marked>div:first-child{
-  background:#fffaeb;box-shadow:inset 3px 0 0 #d79a16;border-color:#ebd8a5!important;
-}
 #liveExamModal.has-word .word-question .exam-flag-button{
   min-height:44px;border:0;border-radius:0;padding:0 10px;margin-right:-10px;
   color:#4d6258;font-size:12px;font-weight:550;gap:7px;
@@ -605,34 +591,11 @@ body #examFloat strong { color:var(--green-dark); font-variant-numeric:tabular-n
 #liveExamModal.has-word .word-question .exam-flag-button svg{width:16px;height:16px}
 #liveExamModal.has-word .word-question .exam-flag-button:hover{background:var(--mint)}
 #liveExamModal.has-word .word-question .exam-flag-button[aria-pressed=true]{color:#745009;background:transparent}
-#liveExamModal.has-word .word-question>.word-content{margin:14px 0 16px}
+#liveExamModal.has-word .word-question>.word-content{margin:6px 0 16px}
 #liveExamModal.has-word.is-taking .word-question>.word-content{color:var(--ink)}
 #liveExamModal.has-word .exam-mcq-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:stretch}
-#liveExamModal.has-word .word-question .exam-mcq-tiles .exam-choice{
-  display:grid!important;grid-template-columns:var(--choice-label) minmax(0,1fr);
-  width:100%!important;min-width:0!important;height:auto!important;min-height:50px!important;
-  align-items:center!important;justify-content:stretch!important;gap:0;
-  margin:0!important;padding:0!important;white-space:normal;text-align:center;
-  border-radius:2px!important;font-size:15px!important;
-}
-#liveExamModal.has-word .exam-mcq-tiles .exam-choice .word-content{
-  color:inherit!important;align-self:stretch;align-content:center;
-  border-left:1px solid var(--paper-rule);padding:10px 12px;line-height:1.55;
-}
-#liveExamModal.has-word.is-taking .word-question .exam-mcq-tiles .exam-choice{
-  color:var(--green-dark)!important;background:var(--paper-soft)!important;
-  border-color:#b6c9be!important;transition:background-color .14s,border-color .14s!important;
-}
-#liveExamModal.has-word.is-taking .exam-mcq-tiles .exam-choice .word-content{background:white;color:var(--ink)!important}
-@media(hover:hover){
-  #liveExamModal.has-word.is-taking .word-question .exam-mcq-tiles .exam-choice:hover{border-color:var(--green)!important;background:var(--mint)!important}
-}
-#liveExamModal.has-word.is-taking .word-question .exam-mcq-tiles .exam-choice.is-selected{
-  color:white!important;background:var(--green)!important;border-color:var(--green)!important;
-}
-#liveExamModal.has-word.is-taking .exam-mcq-tiles .exam-choice.is-selected .word-content{
-  background:#e7f3eb;color:#173e2e!important;border-color:var(--green);
-}
+#liveExamModal.has-word .word-question .exam-mcq-tiles .exam-choice{width:100%!important;height:auto!important;min-height:50px!important;white-space:normal;display:flex!important;align-items:baseline!important;justify-content:flex-start!important;gap:9px;margin:0!important;padding:11px!important;font-size:15px!important;border-radius:9px!important;min-width:0!important}
+#liveExamModal.has-word .word-question .exam-choice .word-content{color:inherit!important}
 #liveExamModal.has-word .word-question :is(.exam-choice,.exam-flag-button,input):focus-visible{
   outline:3px solid #236747!important;outline-offset:2px;
 }
@@ -651,11 +614,8 @@ body #examFloat strong { color:var(--green-dark); font-variant-numeric:tabular-n
 }
 #liveExamModal.has-word .word-question>div:has(>input){flex-wrap:wrap}
 @media(max-width:700px){
-  #liveExamModal.has-word #liveAnswerSheetList{--paper-pad:12px;--choice-label:34px;padding:10px!important}
-  #liveExamModal.has-word .exam-mcq-tiles{gap:8px}
-  #liveExamModal.has-word .exam-mcq-tiles .exam-choice .word-content{padding:9px 10px}
-  #liveExamModal.has-word .word-question>.word-content{margin:12px 0}
-  #liveExamModal.has-word .word-question{padding-bottom:12px!important}
+  #liveExamModal.has-word #liveAnswerSheetList{--paper-pad:12px;padding:10px!important}
+  #liveExamModal.has-word .word-question{padding-block:8px 12px!important}
   #liveExamModal.has-word .word-statement>div:last-child{margin-left:auto}
 }
 @media(prefers-reduced-motion:reduce){
