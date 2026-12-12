@@ -552,3 +552,45 @@ body #examFloat strong { color:var(--green-dark); font-variant-numeric:tabular-n
 #examRoomHeader{flex-shrink:0}
 #liveExamTimer{font-variant-numeric:tabular-nums}
 #liveExamModal.is-taking .exam-flag-button[aria-pressed="true"] svg{fill:#ffd75a;stroke:#674700}
+
+/* Structured Word exams reuse the existing response controls and proctoring UI. */
+#liveExamModal.has-word #examDocumentPanel{display:none!important}
+#liveExamModal.has-word #liveExamRightPanel{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(260px,315px);grid-template-rows:auto minmax(0,1fr) auto;flex:1 1 100%!important;min-width:0;min-height:0;width:100%!important;max-width:none!important;height:100%!important;background:#f1f5f2}
+.has-word #examAnswerScroll{grid-area:1/1/4/2;overflow:auto;min-width:0;padding:0 clamp(0px,2vw,30px)}
+.has-word #liveExamRightPanel .exam-answer-header{grid-area:1/2;background:#fff}
+.has-word #examQuestionNavigator{grid-area:2/2;overflow:auto;max-height:none}
+.has-word #examQuestionGroups{max-height:none;overflow:visible}
+.has-word .exam-submit-footer{grid-area:3/2}
+.has-word #liveAnswerSheetList{max-width:1100px;margin:auto;overflow:visible!important}
+#liveExamModal.has-word .word-question{display:block!important;padding:18px!important;margin-bottom:8px;min-width:0;font:500 16px/1.65 'Noto Sans',Inter,sans-serif!important;border-radius:14px!important}
+.has-word .word-content{white-space:pre-wrap;overflow-wrap:anywhere;text-align:left;font:400 16px/1.65 'Noto Sans',Inter,sans-serif;min-width:0;max-width:100%;text-transform:none;display:block;letter-spacing:normal}
+.has-word .word-question>.word-content{margin:10px 0 16px}
+.has-word .figure{display:block;max-width:100%;max-height:420px;object-fit:contain}
+.has-word .word-table-wrap{display:block;max-width:100%;overflow:auto;margin:10px 0}
+.has-word .word-table{border-collapse:collapse}
+.has-word .word-table td{padding:6px 11px;border:1px solid #a9bfb2}
+#liveExamModal.has-word .exam-mcq-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:stretch}
+#liveExamModal.has-word .word-question .exam-mcq-tiles .exam-choice{width:100%!important;height:auto!important;min-height:50px!important;white-space:normal;display:flex!important;align-items:baseline!important;justify-content:flex-start!important;gap:9px;margin:0!important;padding:11px!important;font-size:15px!important;border-radius:9px!important;min-width:0!important}
+#liveExamModal.has-word .word-question .exam-choice .word-content{color:inherit!important}
+.has-word .word-statement{gap:10px;flex-wrap:wrap;border-top:1px solid #e2e9e4;padding:10px 0!important}
+.has-word .word-statement>div:first-child{flex:1 1 240px;flex-wrap:wrap;min-width:0}
+.has-word .word-statement .word-content{flex:1 1 170px}
+.has-word .word-statement .exam-choice{min-height:44px;min-width:58px}
+.has-word .word-question input{font-size:16px!important;min-height:44px;min-width:140px}
+@media(max-width:1120px){#liveExamModal.has-word .exam-mcq-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){
+  #liveExamModal.has-word #liveExamRightPanel{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
+  .has-word #liveExamRightPanel .exam-answer-header{display:none}
+  .has-word #examAnswerScroll{grid-area:2/1;padding:0}
+  .has-word #examQuestionNavigator{grid-area:1/1;max-height:27dvh}
+  .has-word .exam-submit-footer{grid-area:3/1}
+  #liveExamModal.has-word .word-question{padding:12px!important}
+}
+@media(max-width:490px){#liveExamModal.has-word .exam-mcq-tiles{grid-template-columns:minmax(0,1fr)}}
+
+@media(max-width:760px){
+  #liveExamModal #examQuestionGroups{display:block;max-height:19dvh;overflow-y:auto}
+  #liveExamModal #examQuestionGroups h3{margin:6px 0}
+  #liveExamModal #examQuestionNavigator .question-map-grid{grid-template-columns:repeat(auto-fill,minmax(35px,1fr));gap:6px}
+  #liveExamModal.has-word #examQuestionGroups{max-height:none;overflow:visible}
+}

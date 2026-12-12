@@ -379,3 +379,54 @@ test('submitting or retrying an empty exam survives Firebase dropping empty bran
    assert.deepEqual(retry.result,result);
  }
 });
+
+// The stored paper contains no scoring fields. Each attempt keeps its original version.
+function wordPayload(){
+  const {rawDocsUrl,embedUrl,revision,...meta}=exam;
+  const question=(type,no)=>({type,no,body:[{text:'AaBb × AaBb',secret:'SHOULD_NOT_LEAK'},{text:'A',vertical:'super'},{table:[[{blocks:[{text:'Aa'}]}]]}],
+    options:Array.from(type==='mc'?'ABCD':type==='tf'?'abcd':'',letter=>({letter,body:[{text:letter+' choice'}],correct:true}))});
+  return {creating:true,exam:{...meta,code:'WORD_01',timeLimit:40},items:[question('mc',1),question('mc',2),question('tf',1),question('short',1),question('short',2)]};
+}
+test('Word publishing enforces admin, class IDs, key coverage, no HTML/images from remote URLs and conflict checks',async()=>{
+  const s=new MemoryStore(),body=wordPayload();
+  const save=(data,who='teacher')=>dispatch('/exam/word/save',data,as(who),env,s);
+  await assert.rejects(save(body,'alice'),e=>e.status===403);
+  for(const mutate of [b=>b.items.pop(),b=>b.items[0].options.pop(),b=>b.items[0].body=[{image:'https://example.com/x'}],b=>b.exam.targetClassIds=['missing'],b=>b.exam.timeLimit=0,b=>b.exam.deadline='2000-01-01T00:00',b=>b.items[1].no=1]){
+    const bad=wordPayload();mutate(bad);await assert.rejects(save(bad),e=>e.status===400);
+  }
+  const saved=await save(body);
+  await assert.rejects(save(body),e=>e.status===409);
+  await assert.rejects(save({...body,creating:false,revision:'wrong'}),e=>e.status===409);
+  const view=await dispatch('/exam/word/read',{code:body.exam.code,revision:saved.exam.revision},as('teacher'),env,s);
+  assert.equal(view.wordItems.length,5);assert.doesNotMatch(JSON.stringify(view),/SHOULD_NOT_LEAK|correct|SECRET/);
+});
+test('Word exam stays private until start, resumes the original version, grades, and reviews only the owner’s paper',async()=>{
+  const s=new MemoryStore(),body=wordPayload(),req={code:body.exam.code,attemptId:'try_1'};
+  const call=(path,p,uid='alice')=>dispatch(path,p,as(uid),env,s);
+  const saved=await call('/exam/word/save',body,'teacher');
+  const before=await call('/snapshot',{});
+  const listing=before.exams.find(e=>e.code===req.code);
+  assert.equal(listing.format,'word');assert.equal(listing.wordItems,undefined);assert.equal(listing.wordId,undefined);
+  await assert.rejects(call('/exam/word/read',{code:req.code}),e=>e.status===403);
+  await assert.rejects(call('/attempt/start',req,'bob'),e=>e.status===403);
+  const start=await call('/attempt/start',req);
+  assert.equal(start.expiresAt-start.startedAt,40*60000);
+  assert.equal(start.exam.wordItems[0].body[1].vertical,'super');
+  assert.equal(start.exam.mcqKeys[1],'');
+  assert.equal(start.exam.tfKeys[1].a,'');
+  assert.doesNotMatch(JSON.stringify(start),/SHOULD_NOT_LEAK|correct|SECRET/);
+  await assert.rejects(call('/exam/word/read',req),e=>e.status===403);
+  await call('/attempt/draft',{...req,answers});
+  await call('/live',{...req,examCode:req.code,data:{status:'active'}});
+  const live=await call('/live/view',{userId:'2',examCode:req.code},'teacher');
+  assert.equal(live.exam.wordItems.length,5);
+  body.items[0].body[0].text='Revised';
+  await call('/exam/word/save',{...body,creating:false,revision:saved.exam.revision},'teacher');
+  const resumed=await call('/attempt/start',req);
+  assert.equal(resumed.expiresAt,start.expiresAt);assert.deepEqual(resumed.exam.wordItems,start.exam.wordItems);
+  const result=await call('/attempt/submit',{...req,answers});
+  assert.equal(result.result.mcqCorrect,2);assert.equal(result.result.tfCorrectSubCount,4);assert.equal(result.result.saCorrect,2);
+  assert.deepEqual((await call('/exam/word/read',req)).wordItems,start.exam.wordItems);
+  await assert.rejects(call('/exam/word/read',{...req,userId:2},'bob'),e=>e.status===403);
+  assert.equal((await call('/attempt/start',{...req,attemptId:'try_2'})).exam.wordItems[0].body[0].text,'Revised');
+});

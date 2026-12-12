@@ -53,6 +53,7 @@ export function publicExam(exam) {
   const out = Object.fromEntries(fields.filter(k=>exam[k] !== undefined).map(k=>[k,exam[k]]));
   // These maps contain identifiers only; never put answer values in student responses.
   for (const k of ['mcqKeys','tfKeys','saKeys']) out[k] = Object.fromEntries(Object.keys(exam[k] || {}).map(q=>[q, k==='tfKeys'?{a:'',b:'',c:'',d:''}:'']));
+  if(exam.wordId)out.format='word';
   out.answersHidden = true;
   return out;
 }

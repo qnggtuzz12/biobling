@@ -1,3 +1,4 @@
+import {saveWord,readWord,withPaper} from './word.mjs';
 import {Store,verifyIdentity} from './firebase.mjs';
 import {social} from './social.mjs';
 import {conditionalResult,snapshotDelta} from './conditional.mjs';
@@ -30,9 +31,15 @@ function validateCatalog(kind, rows){
   }
   return rows;
 }
-function validateExam(input){
+function validateExam(input,word=false){
   requireValue(object(input));const e={};
-  e.code=id(input.code);e.title=text(input.title,300,true);e.rawDocsUrl=httpsUrl(input.rawDocsUrl);e.embedUrl=httpsUrl(input.embedUrl||input.rawDocsUrl);
+  e.code=id(input.code);e.title=text(input.title,300,true);
+  if(word){
+    requireValue(Array.isArray(input.targetClassIds));
+    e.format='word';e.rawDocsUrl='';e.embedUrl='';
+  }else{
+    e.rawDocsUrl=httpsUrl(input.rawDocsUrl);e.embedUrl=httpsUrl(input.embedUrl||input.rawDocsUrl);
+  }
   e.timeLimit=Number(input.timeLimit);requireValue(Number.isInteger(e.timeLimit)&&e.timeLimit>=1&&e.timeLimit<=600);
   e.targetClassIds=[...new Set(input.targetClassIds||[input.targetClassId])];requireValue(e.targetClassIds.length>0&&e.targetClassIds.length<=100);e.targetClassIds.forEach(id);e.targetClassId=e.targetClassIds[0];
   e.isUnlimited=!!input.isUnlimited;e.practiceOnly=!!input.practiceOnly;e.deadline=text(input.deadline||'',50);deadlineMs(e.deadline);
@@ -164,8 +171,11 @@ export async function dispatch(path,body,identity,env,store){
     });
     return {exam:root.exams[code],graded,active,skipped};
   }
+  if(path==='/exam/word/save')return saveWord(body,user,store,validateExam);
+  if(path==='/exam/word/read')return readWord(body,user,store,accounts);
   if(path==='/exam/save') {
     requireAdmin(user);const e=validateExam(body.exam);const current=await store.get(`exams/${e.code}`);
+    requireValue(!current?.wordId,'Hãy mở phần Nhập đề Word để chỉnh sửa.',409);
     requireValue(body.creating?!current:!!current,body.creating?'Mã đề đã tồn tại.':'Không tìm thấy đề.',409);
     if(current)requireValue(body.revision===current.revision,'Đề đã được người khác chỉnh sửa. Hãy tải lại.',409);
     await store.transaction(`exams/${e.code}`,old=>{requireValue((old?.revision||null)===(current?.revision||null),'Đề đã thay đổi.',409);return e;});return {exam:e};
@@ -182,7 +192,7 @@ export async function dispatch(path,body,identity,env,store){
       return {id:attemptId,uid:identity.uid,userId:user.id,examCode:code,examSnapshot:exam,startedAt:now,lastSeenAt:now,expiresAt:deadline&&timer?Math.min(timer,deadline):(deadline||timer),draft:{mcq:{},tf:{},sa:{}},draftSavedAt:now};
     });
     requireValue(!attempt.cancelledAt,cancelledMessage,409);
-    return {attemptId,startedAt:attempt.startedAt,expiresAt:attempt.expiresAt,answers:attempt.draft||{},exam:publicExam(attempt.examSnapshot),result:attempt.result?studentSubmission(attempt.result,attempt.examSnapshot):null,serverTime:Date.now()};
+    return {attemptId,startedAt:attempt.startedAt,expiresAt:attempt.expiresAt,answers:attempt.draft||{},exam:await withPaper(store,attempt.examSnapshot,publicExam(attempt.examSnapshot)),result:attempt.result?studentSubmission(attempt.result,attempt.examSnapshot):null,serverTime:Date.now()};
   }
   if(path==='/attempt/presence'){
     const key='attempts/'+identity.uid+'/'+id(body.attemptId),now=Date.now();
@@ -235,7 +245,7 @@ export async function dispatch(path,body,identity,env,store){
     const attempts=account?.uid?await store.get('attempts/'+account.uid):null;
     const attempt=Object.values(attempts||{}).find(a=>a.examCode===code&&(session.attemptId?a.id===session.attemptId:a.startedAt===session.startedAt));
     requireValue(attempt,'Không tìm thấy lượt làm bài tương ứng. Hãy tải lại danh sách live.',404);
-    return {exam:attempt.examSnapshot,session:{...session,answers:attempt.result?.answers||attempt.draft||{},status:attempt.result?'submitted':session.status}};
+    return {exam:await withPaper(store,attempt.examSnapshot,attempt.examSnapshot),session:{...session,answers:attempt.result?.answers||attempt.draft||{},status:attempt.result?'submitted':session.status}};
   }
   if(path==='/live'){
     id(body.examCode);const data=body.data||{},key=`${user.id}_${body.examCode}`;
@@ -271,14 +281,15 @@ export function createHandler({identityVerifier=verifyIdentity,storeFactory=env=
     try{
       requireValue(!origin||allowed.includes(origin),'Nguồn yêu cầu không được phép.',403);
       if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
-      if(new URL(request.url).pathname==='/health')return reply({service:'BioBling',maintenance:env.RELEASE_ENABLED!=='true'});
+      if(new URL(request.url).pathname==='/health')return reply({service:'BioBling',wordExams:true,maintenance:env.RELEASE_ENABLED!=='true'});
       requireValue(request.method==='POST','Phương thức không hợp lệ.',405);
       const token=request.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1];
       const identity=await identityVerifier(token,env.FIREBASE_PROJECT);
       requireValue(env.RELEASE_ENABLED==='true'||identity.uid===env.OWNER_UID,'Hệ thống đang bảo trì.',503);
       if(env.API_RATE_LIMITER){const limit=await env.API_RATE_LIMITER.limit({key:identity.uid});requireValue(limit.success,'Bạn thao tác quá nhanh. Vui lòng thử lại sau một phút.',429);}
+      const limit=new URL(request.url).pathname==='/exam/word/save'?2400000:400000;
       const reader=request.body?.getReader();let raw='',size=0;const decoder=new TextDecoder();
-      if(reader)for(;;){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>400000){await reader.cancel();throw new HttpError(413,'Dữ liệu quá lớn.');}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();
+      if(reader)for(;;){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit){await reader.cancel();throw new HttpError(413,'Dữ liệu quá lớn.');}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();
       let body;try{body=JSON.parse(raw);}catch{throw new HttpError(400,'Dữ liệu không hợp lệ.');}requireValue(object(body));
       const result=await dispatch(new URL(request.url).pathname,body,identity,env,storeFactory(env));return reply(result);
     }catch(e){return reply({error:e instanceof HttpError?e.message:'Không thể xử lý yêu cầu. Vui lòng thử lại.'},e instanceof HttpError?e.status:500);}
