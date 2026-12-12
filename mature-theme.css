@@ -670,3 +670,66 @@ body:has(:is(#documents,#videos).active .media-add:not([hidden])) #toast{bottom:
  .quick-media .session-allocation{padding:6px}
  .quick-media .inline-session-quickadd{flex-wrap:wrap}
 }
+
+/* Teacher's live 1:1 view. Visibility stays under the room controller. */
+#examRoomHeader:has(~ #adminSpectatorControlBar[style*="flex"]){
+  background:white!important;gap:12px;flex-wrap:wrap;
+}
+#examRoomHeader:has(~ #adminSpectatorControlBar[style*="flex"])>div:first-child{min-width:0;overflow-wrap:anywhere}
+#examRoomHeader:has(~ #adminSpectatorControlBar[style*="flex"])>div:first-child>div:first-child{
+  background:var(--green)!important;flex-shrink:0;border-radius:7px!important
+}
+#examRoomHeader:has(~ #adminSpectatorControlBar[style*="flex"]) button{font-size:13px!important;border-radius:7px}
+#liveExamModal #adminSpectatorControlBar{
+  flex-direction:column;flex-wrap:nowrap;align-items:stretch;justify-content:flex-start;
+  flex:0 0 auto;gap:8px;padding:10px 20px 12px;background:#f2f7f4;color:#193b2f;
+  max-height:35dvh;overflow:auto;border-bottom:1px solid #c7d9cf;line-height:1.45;
+}
+#adminSpectatorControlBar>div{gap:8px!important;min-width:0}
+#adminSpectatorControlBar>div:first-child{column-gap:14px!important}
+#adminSpectatorControlBar>div:first-child>span:first-child{
+  color:#9f1239!important;background:#fff1f2!important;border:1px solid #fecdd3;
+  font-size:11px!important;border-radius:6px!important;padding:5px 9px!important;
+}
+#adminSpectatorControlBar #spectatorStudentNameLabel{font-size:15px!important;color:#15372b;overflow-wrap:anywhere}
+#adminSpectatorControlBar #spectatorLiveScoreLabel{
+  color:#225941!important;font-size:14px!important;font-weight:600!important;font-variant-numeric:tabular-nums;
+}
+#adminSpectatorControlBar :is(button,input){
+  border-radius:7px!important;min-height:38px;font-family:inherit;line-height:1.35;
+  box-shadow:none;transition:background-color .15s,border-color .15s;
+}
+#adminSpectatorControlBar .emote-quick-btn{
+  background:white!important;border:1px solid #bfd0c6;color:#184932!important;padding:0 12px;cursor:pointer;
+}
+#adminSpectatorControlBar>div:first-child button{margin-left:auto;font-size:13px!important}
+#adminSpectatorControlBar>div:last-child>span{color:#425b50!important;font-size:13px!important;margin-right:4px}
+#adminSpectatorControlBar>div:last-child .emote-quick-btn{font-size:17px;width:40px;padding:0}
+#adminSpectatorControlBar .emote-quick-btn:hover{background:#def0e5!important;border-color:#478063;transform:none}
+#adminSpectatorControlBar form{flex:1 1 410px;min-width:0;gap:8px!important;margin-left:12px!important}
+#adminSpectatorControlBar #inpSpectatorSignalText{
+  flex:1;min-width:0;text-overflow:ellipsis;width:auto!important;background:white!important;border-color:#9eb7aa!important;
+  font-size:14px!important;padding:8px 12px!important;color:#142e24!important;
+}
+#inpSpectatorSignalText::placeholder{color:#53675e;opacity:1}
+#adminSpectatorControlBar form button{
+  background:#205c43!important;border:1px solid #205c43!important;color:white!important;
+  font-size:13px!important;padding:8px 16px!important;white-space:nowrap;
+}
+#adminSpectatorControlBar form button:hover{background:#143f2e!important}
+#adminSpectatorControlBar :is(button,input):focus-visible{outline:2px solid #176244;outline-offset:2px}
+@media(max-width:900px){
+  #liveExamModal #adminSpectatorControlBar{padding:10px 12px}
+  #adminSpectatorControlBar form{margin:0!important;flex-basis:100%}
+  #adminSpectatorControlBar>div:first-child button{margin-left:0}
+
+}
+@media(max-width:620px){
+  #examRoomHeader:has(~ #adminSpectatorControlBar[style*="flex"])>div:first-child{width:100%}
+  #examRoomHeader:has(~ #adminSpectatorControlBar[style*="flex"])>div:last-child{margin-right:-48px;flex:1 1 100%;gap:6px!important}
+  #examRoomHeader:has(~ #adminSpectatorControlBar[style*="flex"]) button:not(#closeExamRoom){padding:6px 8px!important;font-size:12px!important}
+  #adminSpectatorControlBar>div:last-child>span{display:none}
+  #adminSpectatorControlBar>div:last-child .emote-quick-btn{flex:1;min-height:44px}
+  #adminSpectatorControlBar #inpSpectatorSignalText{font-size:16px!important}
+  #adminSpectatorControlBar form button{padding:8px!important}
+}
