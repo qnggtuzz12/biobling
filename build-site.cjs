@@ -1,6 +1,6 @@
 const fs=require('node:fs'),path=require('node:path');
 const out=path.join(__dirname,'dist');fs.mkdirSync(out,{recursive:true});
-for(const file of ['index.html','mature-theme.css','secure-client.js','social-client.js','member-profile.js','profile-themes.js','secure-config.js','favicon.png','favicon.ico'])fs.copyFileSync(path.join(__dirname,file),path.join(out,file));
+for(const file of ['index.html','word-import-preview.js','mature-theme.css','secure-client.js','social-client.js','member-profile.js','profile-themes.js','secure-config.js','favicon.png','favicon.ico'])fs.copyFileSync(path.join(__dirname,file),path.join(out,file));
 // Emit embedded photographs once as cacheable assets instead of repeating them in HTML.
 const crypto=require('node:crypto');
 let html=fs.readFileSync(path.join(out,'index.html'),'utf8');
@@ -13,7 +13,7 @@ html=html.replace(/data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]{1000,})/g,
 // Preserve source order and classic-script semantics while caching unchanged code.
 html=html.replace(/<style>([\s\S]*?)<\/style>/g,(_,css)=>`<link rel="stylesheet" href="${emitAsset(css,'css')}">`);
 html=html.replace(/<script>([\s\S]*?)<\/script>/g,(tag,js)=>js.length>1000?`<script src="${emitAsset(js,'js')}"></script>`:tag);
-for(const file of ['mature-theme.css','secure-client.js','social-client.js','member-profile.js','profile-themes.js']){
+for(const file of ['word-import-preview.js','mature-theme.css','secure-client.js','social-client.js','member-profile.js','profile-themes.js']){
  const url=emitAsset(fs.readFileSync(path.join(__dirname,file)),path.extname(file).slice(1));
  html=html.replaceAll(`"${file}"`,`"${url}"`);
 }

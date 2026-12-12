@@ -529,3 +529,26 @@ body #examFloat strong { color:var(--green-dark); font-variant-numeric:tabular-n
 #themePicker[open] summary::after { transform:rotate(225deg); }
 #profileThemeOptions { max-height:240px; overflow:auto; padding:8px 3px; }
 .avatar-picker-trigger:focus-visible,.theme-picker-bar:focus-visible { outline:2px solid var(--green); outline-offset:3px; }
+
+/* Exam answer cards and question map: current Docs/PDF mode remains intact. */
+#liveExamModal.is-taking .exam-answer-row{background:#fff!important;border-radius:14px!important;padding:10px 12px!important;scroll-margin-block:10px;min-width:0}
+#liveExamModal.is-taking .exam-question-label{width:100%;min-width:0;display:flex!important;align-items:center;flex-wrap:wrap;gap:5px}
+#liveExamModal.is-taking .exam-flag-button{margin-left:auto;width:auto;min-height:32px;padding:3px 6px;display:inline-flex;gap:5px;align-items:center;font-size:11px;white-space:nowrap}
+#liveExamModal.is-taking .exam-flag-button svg{width:14px;height:14px}
+#liveExamModal.is-taking .exam-mcq-tiles{width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#liveExamModal.is-taking .exam-mcq-tiles .exam-choice{width:100%!important;min-width:0;height:38px!important;border-radius:9px!important;margin:0!important}
+#liveExamModal #examQuestionNavigator .question-map-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
+#liveExamModal #examQuestionNavigator .question-map-item{position:relative;width:100%;height:34px;min-height:34px;border-radius:9px}
+#liveExamModal #examQuestionNavigator .question-map-item.done{background:#226447;border-color:#226447;color:#fff}
+#liveExamModal #examQuestionNavigator .question-map-item.partial{background:#e3f0fa;border-color:#8fb2cf;color:#254d71}
+#liveExamModal #examQuestionNavigator .question-map-item.marked{outline:2px solid #b17a1d;outline-offset:-3px}
+#liveExamModal #examQuestionNavigator .question-map-item.marked:not(.done):not(.partial){background:#fff0c2;color:#5d410b}
+#liveExamModal #examQuestionNavigator .question-map-item.marked::after{content:"⚑";position:absolute;right:2px;top:1px;color:#ffd75a;text-shadow:0 0 1px #4d3500,0 1px #4d3500;font-size:10px}
+#liveExamModal #examQuestionNavigator .legend-partial{background:#e3f0fa;border:1px solid #8fb2cf}
+@media(max-width:500px){#liveExamModal #examQuestionNavigator .question-map-grid{grid-template-columns:repeat(auto-fill,minmax(32px,1fr))}}
+
+/* Keep the viewport-filling room even when the browser denies native fullscreen. */
+#liveExamModal.open{width:100%;height:100dvh;max-height:none}
+#examRoomHeader{flex-shrink:0}
+#liveExamTimer{font-variant-numeric:tabular-nums}
+#liveExamModal.is-taking .exam-flag-button[aria-pressed="true"] svg{fill:#ffd75a;stroke:#674700}

@@ -100,3 +100,54 @@ test('grading feedback stays open during submission, closes on failure and permi
   assert.equal(h.el('resultScoreNumber').textContent, '8');
   assert.ok(h.el('examResultScoreModal').classList.contains('open'));
 });
+
+test('start requests native fullscreen synchronously and duplicate clicks do not restart it',async()=>{
+ const h=harness();let finish;
+ h.c.BioBling.call=()=>new Promise(r=>{finish=r;});
+ const task=h.c.startExamRoom(fixtureExam);
+ assert.equal(h.fullscreen,1);
+ assert.equal(h.c.startExamRoom(fixtureExam),task);
+ assert.equal(h.fullscreen,1);
+ finish({exam:fixtureExam,attemptId:'attempt-1',startedAt:1,expiresAt:null,answers:{}});
+ await task;
+ assert.ok(h.el('liveExamModal').classList.contains('open'));
+});
+test('a rejected native fullscreen falls back, and a failed start exits only fullscreen it entered',async()=>{
+ const h=harness();let exits=0;
+ h.c.enterExamFullscreenIfNeeded=()=>Promise.resolve(false);
+ h.c.exitExamFullscreenIfActive=()=>{exits++;};
+ await h.c.startExamRoom(fixtureExam);
+ assert.ok(h.el('liveExamModal').classList.contains('open'));
+ assert.equal(exits,0);
+ const fail=harness();
+ fail.c.enterExamFullscreenIfNeeded=()=>Promise.resolve(true);
+ fail.c.exitExamFullscreenIfActive=()=>{exits++;};
+ fail.c.BioBling.call=async()=>{throw new Error('mất kết nối');};
+ await fail.c.startExamRoom(fixtureExam);
+ assert.equal(exits,1);
+ assert.equal(fail.el('liveExamModal').classList.contains('open'),false);
+});
+
+test('a resumed timer uses the original server deadline and submits once', () => {
+  const h=harness();
+  let now=9000, submissions=0, tick;
+  // linkedom has a read-only innerText getter. Supply the timer display used in browsers.
+  Object.defineProperty(h.el('liveExamTimer'),'innerText',{value:'', writable:true});
+  Object.assign(h.c,{
+    Date:{now:()=>now}, examServerOffset:5000,
+    setInterval(callback){tick=callback;return 7;},
+    clearInterval(id){if(id===7)tick=null;},
+    submitLiveExam(){submissions++;}
+  });
+  h.run(html.slice(html.indexOf('    function startExamTimer('),html.indexOf('    function confirmLiveSubmit(')));
+  h.c.startExamTimer(16000);
+  assert.equal(h.el('liveExamTimer').innerText,'00:02');
+  now+=1000;
+  h.c.startExamTimer(16000);
+  assert.equal(h.el('liveExamTimer').innerText,'00:01');
+  now+=1000;
+  tick();
+  assert.equal(h.el('liveExamTimer').innerText,'00:00');
+  assert.equal(tick,null);
+  assert.equal(submissions,1);
+});

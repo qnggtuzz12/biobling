@@ -2534,7 +2534,7 @@
 .review-correction{display:inline-flex;align-items:baseline;gap:4px;flex-wrap:wrap;padding:3px 7px;border-radius:6px;background:#dcfce7;color:#166534;font-size:11px;line-height:1.5;overflow-wrap:anywhere;max-width:100%}
 .exam-folded{margin-top:16px;border:1px solid #d9e7df;border-radius:14px;overflow:hidden;background:white}.exam-folded>summary{cursor:pointer;padding:14px 18px;background:#edf6f0;color:#23533c;font:700 13px/1.5 Inter,system-ui,sans-serif}.exam-folded[open]>summary{border-bottom:1px solid #d9e7df}
 </style><link rel="stylesheet" href="mature-theme.css">
-<script src="profile-themes.js"></script></head>
+<script src="profile-themes.js"></script><script src="word-import-preview.js" defer></script></head>
 <body>
   <div id="startupScreen" class="bb-loading-screen bb-loading-session">
     <div class="bb-loading-card">
@@ -2893,6 +2893,7 @@
                   <button onclick="openAdminScoreboardModal()" class="secondary" style="color:#1e40af; border-color:#bfdbfe; background:#eff6ff;">
                     <i class="fa-solid fa-chart-simple"></i> Bảng Điểm Học Viên
                   </button>
+                  <button id="adminWordImportPreview" type="button" class="secondary"><i class="fa-solid fa-file-word" aria-hidden="true"></i> Nhập đề từ Word</button>
                   <button onclick="openCreateExamModal()" class="primary">
                     <i class="fa-solid fa-circle-plus"></i> Thêm Đề Thi Mới
                   </button>
@@ -3741,7 +3742,7 @@
         <button type="button" id="btnExamFullscreenNow" onclick="toggleBrowserFullscreenForExam()" class="secondary" style="font-size:11.5px; padding:6px 11px;" title="Bật / Tắt toàn màn hình máy tính">
           <i class="fa-solid fa-expand"></i> Toàn màn hình
         </button>
-        <div id="liveExamTimerBox" style="background:#fff1f2; color:#e11d48; border:1px solid #fecdd3; padding:6px 14px; border-radius:8px; font-weight:700; font-family:monospace; font-size:14px; display:flex; align-items:center; gap:6px;">
+        <div id="liveExamTimerBox" role="timer" aria-label="Thời gian làm bài còn lại" style="background:#fff1f2; color:#e11d48; border:1px solid #fecdd3; padding:6px 14px; border-radius:8px; font-weight:700; font-family:monospace; font-size:14px; display:flex; align-items:center; gap:6px;">
           <i class="fa-solid fa-stopwatch"></i> <span id="liveExamTimer">45:00</span>
         </div>
         <button id="closeExamRoom" aria-label="Đóng phòng xem bài hoặc rời phòng thi" onclick="confirmExitExam()" class="secondary" style="padding:6px 12px; font-size:11.5px; border-color:#cbd5e1;">
@@ -3840,11 +3841,12 @@
         </div>
 
         <details id="examQuestionNavigator" open>
-          <summary><span>Danh sách câu hỏi</span><span id="examQuestionRemaining"></span></summary>
+          <summary><span>Bảng câu hỏi</span><span id="examQuestionRemaining" aria-live="polite"></span></summary>
           <div class="exam-question-legend" aria-label="Chú thích trạng thái câu hỏi">
-            <span><i class="legend-blank" aria-hidden="true"></i>Chưa xong</span>
+            <span><i class="legend-blank" aria-hidden="true"></i>Chưa làm</span>
+            <span><i class="legend-partial" aria-hidden="true"></i>Làm một phần</span>
             <span><i class="legend-done" aria-hidden="true"></i>Đã làm</span>
-            <span><i class="legend-marked" aria-hidden="true"></i>Đánh dấu</span>
+            <span><i class="legend-marked" aria-hidden="true"></i>Xem lại</span>
           </div>
           <p class="exam-question-hint">Bấm số để tới câu. Bấm cờ cạnh câu để đánh dấu.</p>
           <div id="examQuestionGroups" class="custom-scrollbar"></div>
@@ -6057,13 +6059,13 @@
         let autoFullscreenExamEnabled = true; // Luôn tự động mở Toàn màn hình cho tất cả các bài làm
 
     function enterExamFullscreenIfNeeded() {
-      if (!autoFullscreenExamEnabled) return;
+      if (!autoFullscreenExamEnabled) return null;
       const el = document.documentElement;
+      if (document.fullscreenElement || !el.requestFullscreen) return null;
       try {
-        if (!document.fullscreenElement && el.requestFullscreen) {
-          el.requestFullscreen().catch(() => {});
-        }
-      } catch (e) {}
+        // Run during the Start/Resume click, before the attempt API consumes the gesture.
+        return Promise.resolve(el.requestFullscreen()).then(() => true, () => false);
+      } catch (e) { return null; }
     }
 
     function exitExamFullscreenIfActive() {
@@ -6098,6 +6100,7 @@
     let examOpeningTask=null;
     function startExamRoom(exam, reviewOnly = false, restoredDraft = null) {
       if (!reviewOnly && examOpeningTask) return examOpeningTask;
+      const fullscreenRequest = reviewOnly ? null : enterExamFullscreenIfNeeded();
       const progress = document.getElementById('examOpenProgress');
       if (!reviewOnly && progress) {
         setElText('examOpeningName', exam?.title || '');
@@ -6115,6 +6118,13 @@
           if (progress.open) progress.close();
           progress.hidden = true;
         }
+        // Leave fullscreen only if this attempt requested it and did not enter the room.
+        fullscreenRequest?.then(entered => {
+          const room = document.getElementById('liveExamModal');
+          if (entered && !(room?.classList.contains('open') && room.classList.contains('is-taking'))) {
+            exitExamFullscreenIfActive();
+          }
+        });
       });
       if (!reviewOnly) examOpeningTask = task;
       return task;
@@ -6171,9 +6181,6 @@
         btnKeyEdit.style.color = '#b45309';
       }
       if (btnKeySave) btnKeySave.style.display = 'none';
-
-      // Tự động kích hoạt Toàn màn hình (Fullscreen) nếu chế độ phòng thi đang BẬT
-      if (!reviewOnly) enterExamFullscreenIfNeeded();
 
       examSubmitting = false;
       clearInterval(examCountdownTimer);
@@ -6473,7 +6480,7 @@
             btns += `<button type="button" class="exam-choice${isSelected?' is-selected':''}" data-answer-value="${opt}" aria-pressed="${isSelected}" aria-label="Câu ${q}, đáp án ${opt}" onclick="${clickHandler}" ${disabledAttr} style="${st}" title="${isAdminEditingExamKeys ? 'Đặt ' + opt + ' làm đáp án đúng của Câu ' + q : ''}">${opt}</button>`;
           });
 
-          row.innerHTML = `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span style="font-weight:700; color:#334155;">Câu ${q}:</span>${statusBadge}</div><div>${btns}</div>`;
+          row.innerHTML = `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span style="font-weight:700; color:#334155;">Câu ${q}:</span>${statusBadge}</div><div class="exam-mcq-tiles" role="group" aria-label="Các lựa chọn câu ${q}">${btns}</div>`;
           row.id = examQuestionTargetId('mcq', q);
           row.tabIndex = -1;
           decorateExamQuestion(row,'mcq',q);
@@ -6704,9 +6711,16 @@
       const flag=document.createElement('button');flag.type='button';flag.className='exam-flag-button';
       flag.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V3m0 1c4-3 9 3 14 0v10c-5 3-10-3-14 0"/></svg>';
       flag.onclick=()=>toggleExamQuestionMark(type,q);
-      const label=row.firstElementChild;label.classList.add('exam-question-label');label.prepend(flag);
+      const label=row.firstElementChild;label.classList.add('exam-question-label');
+      const text=document.createElement('span');text.className='exam-flag-text';flag.append(text);label.append(flag);
       const marked=examMarkedQuestions[type]?.[q]===true;row.classList.toggle('is-marked',marked);
-      flag.setAttribute('aria-pressed',String(marked));flag.setAttribute('aria-label',(marked?'Bỏ đánh dấu':'Đánh dấu')+' câu '+q);flag.title=flag.getAttribute('aria-label');
+      syncExamFlag(flag,marked,q);
+    }
+    function syncExamFlag(flag,marked,q){
+      flag.setAttribute('aria-pressed',String(marked));
+      flag.setAttribute('aria-label',(marked?'Bỏ đánh dấu':'Đánh dấu xem lại')+' câu '+q);
+      flag.title=flag.getAttribute('aria-label');
+      const text=flag.querySelector('.exam-flag-text');if(text)text.textContent=marked?'Đã đánh dấu':'Xem lại sau';
     }
     function toggleExamQuestionMark(type,q) {
       if(!activeExam||isLiveReviewMode||examSubmitting||examDraftCompleted||!Object.hasOwn(activeExam[type+'Keys']||{},q))return;
@@ -6714,7 +6728,7 @@
       if(marked)examMarkedQuestions[type][q]=true;else delete examMarkedQuestions[type][q];
       const row=document.getElementById(examQuestionTargetId(type,q));
       row?.classList.toggle('is-marked',marked);const flag=row?.querySelector('.exam-flag-button');
-      if(flag){flag.setAttribute('aria-pressed',String(marked));flag.setAttribute('aria-label',(marked?'Bỏ đánh dấu':'Đánh dấu')+' câu '+q);flag.title=flag.getAttribute('aria-label');}
+      if(flag)syncExamFlag(flag,marked,q);
       persistExamDraft();renderExamQuestionMap();
     }
     function updateExamAnswerControls(type,q) {
@@ -6744,7 +6758,7 @@
       for(const item of items){
         const button=document.getElementById('map-'+examQuestionTargetId(item.type,item.q));if(!button)continue;
         const marked=!isLiveReviewMode&&examMarkedQuestions[item.type]?.[item.q]===true;
-        button.classList.toggle('done',item.status==='done');button.classList.toggle('marked',marked);
+        button.classList.toggle('done',item.status==='done');button.classList.toggle('partial',item.status==='partial');button.classList.toggle('marked',marked);
         const state=item.status==='done'?'Đã làm':item.status==='partial'?'Chưa xong, đã chọn '+item.count+'/4 ý':'Chưa làm';
         const description=labels[item.type]+', câu '+item.q+', '+state+(marked?', đã đánh dấu':'');
         if(button.getAttribute('aria-label')!==description){button.setAttribute('aria-label',description);button.title=description;}
