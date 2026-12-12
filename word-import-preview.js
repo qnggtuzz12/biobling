@@ -62,10 +62,112 @@ installWordRoom();
 function make(tag, cls, text){
   const n=document.createElement(tag); if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;
 }
+// Keep slash notation in the stored paper. Layout is shared by old and new Word exams.
+function linkedPairs(text){
+  const pairs=[];
+  const re=/\/{1,2}|⁄|∕/g;
+  for(const match of text.matchAll(re)){
+    let left=match.index,right=left+match[0].length;
+    while(left>0 && /[ \t\u00a0]/.test(text[left-1]))left--;
+    while(right<text.length && /[ \t\u00a0]/.test(text[right]))right++;
+    const floor=pairs.at(-1)?.end||0;
+    const before=text.slice(Math.max(floor,left-25),left);
+    const after=text.slice(right,right+25);
+    const a=before.match(/[A-Za-z]+$/)?.[0]||'', b=after.match(/^[A-Za-z]+/)?.[0]||'';
+    if(!a||!b||a.length>24||b.length>24)continue;
+    const prev=before.at(-a.length-1)||'', next=after[b.length]||'';
+    if(/[\p{L}\d_/@]/u.test(prev)||/[\p{L}\d_@]/u.test(next)||/\.[A-Za-z]{2,}/.test(after.slice(b.length,b.length+4)))continue;
+    // Only take matching loci around this bar. AaBD/bd and AB/abDd have an
+    // independent pair outside it. Adjacent groups such as AB/abMn/mN share no letters.
+    const free=s=>/^(?:([a-z])\1)*$/i.test(s);
+    for(let n=Math.min(a.length,b.length,12);n>=2;n--){
+      const top=a.slice(-n),bottom=b.slice(0,n);
+      const prefix=a.slice(0,-n),suffix=b.slice(n);
+      if(!free(prefix))continue;
+      if(!free(suffix)&&!/^X[XY]?$/.test(suffix)&&!/[\/⁄∕]/.test(next))continue;
+      const aligned=top.toUpperCase()===bottom.toUpperCase();
+      // A distractor in a multiple-choice question can itself use two homozygous pairs.
+      const distractor=n===2&&free(top)&&free(bottom)&&/[A-Z]/.test(top+bottom);
+      if(!aligned&&!distractor)continue;
+      if(/^(?:DNA|RNA|ADN|ARN|HTTP|HTTPS|ATP|ADP|URL|PDF|AND|OR)$/i.test(top))continue;
+      if(/^(?:kg|mg|ml|cm|mm|km|min|mol|ms|hz|ng|ug|nm|pm|kb|mb|gb)$/i.test(top)&&top===bottom)continue;
+      if(n>3 && top===bottom && !/[A-Z]/.test(top))continue;
+      pairs.push({start:left-n,end:right+n,top,bottom});
+      break;
+    }
+  }
+  return pairs;
+}
+function geneStack(top,bottom){
+  const pair=make('span','bb-gene');
+  pair.setAttribute('role','math');
+  pair.setAttribute('aria-label',top+' trên '+bottom);
+  pair.append(make('span','',top),make('span','bb-gene-slash','/'),make('span','',bottom));
+  return pair;
+}
+// Word splits an equation into runs, sometimes even one run per character.
+// Split only at the boundaries of a recognized genotype, preserving other styles.
+function* geneRuns(blocks){
+  for(let i=0;i<blocks.length;){
+    const start=i;
+    while(i<blocks.length && typeof blocks[i].text==='string'&&!blocks[i].vertical&&!blocks[i].problem)i++;
+    if(start===i){yield blocks[i++];continue;}
+    const group=blocks.slice(start,i);
+    const text=group.map(b=>b.text).join('');
+    const pairs=text.includes('/')||/[⁄∕]/.test(text)?linkedPairs(text):[];
+    if(!pairs.length){yield* group;continue;}
+    let offset=0,j=0;
+    for(const block of group){
+      const end=offset+block.text.length;
+      let cursor=offset;
+      while(j<pairs.length && pairs[j].start<end){
+        const pair=pairs[j];
+        if(pair.start>cursor)yield {...block,text:block.text.slice(cursor-offset,pair.start-offset)};
+        if(pair.start>=offset)yield {...block,text:null,pair};
+        cursor=pair.end;
+        if(cursor>end)break;
+        j++;
+      }
+      if(cursor<end)yield {...block,text:block.text.slice(cursor-offset)};
+      offset=end;
+    }
+  }
+}
+function geneAnswerPreview(input,host,answerKey=false){
+  if(!input)return;
+  input.autocapitalize='off';input.spellcheck=false;
+  const preview=make('span','bb-gene-preview');
+  const paint=()=>{
+    preview.replaceChildren();
+    const lines=input.value.split(/\r?\n/).filter(line=>linkedPairs(line).length);
+    if(!lines.length){preview.remove();return;}
+    for(const text of lines){
+      const line=make('span');content(line,[{text}]);preview.append(line);
+    }
+    if(answerKey)preview.append(make('small','','Phần trả lời ngắn chấm không phân biệt chữ hoa và chữ thường. Nếu cần phân biệt AB/ab với Ab/aB, hãy dùng trắc nghiệm.'));
+    if(!preview.isConnected)host.append(preview);
+  };
+  input.addEventListener('input',paint);
+  paint();
+  return paint;
+}
+const geneStyle=make('style','',`
+.bb-gene{display:inline-grid;grid-template-columns:auto;vertical-align:middle;align-items:center;justify-items:stretch;
+  text-align:center;white-space:nowrap;letter-spacing:.02em;text-transform:none;
+  font:italic 1.14em/1.06 Cambria,"Times New Roman",serif;color:inherit;margin:.15em .09em .22em}
+.bb-gene>span:first-child{border-bottom:1.4px solid currentColor;padding:0 .14em .07em}
+.bb-gene>span:last-child{padding:.05em .14em 0}
+.bb-gene .bb-gene-slash{font-size:0;line-height:0;height:0}
+.bb-gene-preview{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;color:#164730;overflow-wrap:anywhere;font-size:16px}
+.bb-gene-preview>span{min-width:0}
+`);
+document.head.append(geneStyle);
+
+
 function content(box, blocks){
-  for(const v of blocks){
-    if(v.text){
-      let child=document.createTextNode(v.text);
+  for(const v of geneRuns(blocks)){
+    if(v.text||v.pair){
+      let child=v.pair?geneStack(v.pair.top,v.pair.bottom):document.createTextNode(v.text);
       const tags=[v.bold&&'strong',v.italic&&'em',v.underline&&'u',v.vertical==='super'&&'sup',v.vertical==='sub'&&'sub'].filter(Boolean);
       for(const tag of tags){const n=make(tag);n.append(child);child=n;}
       if(v.problem){
@@ -104,6 +206,10 @@ window.renderWordExam=function(exam){
     row.classList.add('word-question');
     const body=make('div','word-content');content(body,item.body);
     row.firstElementChild.after(body);
+    if(part==='sa'){
+      const input=row.querySelector('input');
+      if(input)geneAnswerPreview(input,input.parentElement);
+    }
     for(const op of item.options){
       const node=make('span','word-content');content(node,op.body);
       if(part==='mcq'){
@@ -124,6 +230,7 @@ trigger.addEventListener('click', () => {
  if(!dialog){
   const host=document.createElement('div');document.body.append(host);
   const surface=host.attachShadow({mode:'open'});
+  surface.append(geneStyle.cloneNode(true));
   const style=document.createElement('style');style.textContent=`
 *{box-sizing:border-box}.word-scroll{margin:0;font:16px/1.55 system-ui,Segoe UI,sans-serif;background:var(--bg);color:var(--ink)}[hidden]{display:none!important}header{background:#123c2d;color:white}header>div,main{max-width:1120px;padding:24px clamp(18px,4vw,44px);margin:auto}.brand{font-weight:850;letter-spacing:.02em}.pill{border-radius:99px;padding:4px 10px;background:var(--gold);color:#342c0f;font-size:.8rem;font-weight:800;margin-left:10px}h1{margin:22px 0 4px;font:700 clamp(2.2rem,6vw,4rem)/1.05 Georgia,serif;letter-spacing:-.04em}h2,h3,p{margin-top:0}header p{color:#d8eade;margin:14px 0 6px}.upload,.panel,.question{background:white;border:1px solid var(--line);border-radius:18px;padding:20px}.upload{margin-bottom:18px}.drop{border:2px dashed #83ad96;border-radius:14px;padding:20px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;background:#f7fbf7}.drop.active{background:#dcf1e1}.controls{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}button,.btn{font:inherit;font-weight:730;padding:9px 14px;border-radius:9px;border:1px solid #aaccb7;background:#f4faf5;color:var(--ink);cursor:pointer;display:inline-block;text-align:center}.primary{background:var(--green);color:white;border-color:var(--green)}button:disabled{opacity:.42;cursor:not-allowed}button:hover:not(:disabled),.btn:hover{filter:brightness(.94)}:focus-visible{outline:3px solid #347e59;outline-offset:3px}.file{position:absolute;opacity:0;width:1px;height:1px}.file:focus-visible+label{outline:3px solid #347e59;outline-offset:3px}.notice{margin:10px 0 0;font-weight:650}.hint,.small{color:var(--muted);font-size:.9rem}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 12px}.stat{border:1px solid var(--line);background:#e3eee5;border-radius:12px;padding:12px}.stat strong{display:block;font-size:1.7rem;line-height:1.15}.grid{display:grid;grid-template-columns:minmax(250px,330px) minmax(0,1fr);gap:18px;align-items:start}.field{display:block;font-weight:670;margin-bottom:10px}.field input,.field textarea{display:block;width:100%;font:inherit;color:inherit;border-radius:8px;border:1px solid #9ab4a4;padding:8px 10px;margin-top:4px;background:#fbfdfb}.field textarea{min-height:66px;resize:vertical}.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}.error{color:#8c3221;font-size:.87rem;display:block}.warn{border:1px solid #e2c464;background:#fff6d9;border-radius:12px;padding:12px 16px;margin-bottom:12px}.warn ul{margin:6px 0 0;padding-left:20px}.part{padding:7px 0;margin:6px 0;color:#24553c}.question{margin:0 0 12px}.qtag{font-size:.8rem;font-weight:850;color:#32694b;letter-spacing:.07em}.prose{white-space:pre-wrap;overflow-wrap:anywhere}.question>.prose{margin:6px 0 12px}.figure{display:block;max-width:min(100%,560px);max-height:360px;object-fit:contain;margin:8px 0}.option{display:grid;grid-template-columns:30px 1fr auto;gap:8px;padding:8px 9px;border:1px solid #e3ebe4;border-radius:9px;margin:5px 0;align-items:start}.option.right{background:#e4f5e8;border-color:#8dcba0}.letter{font-weight:800}.badge{font-weight:750;color:var(--green);font-size:.84rem}.choices{display:flex;gap:8px;flex-wrap:wrap}.pick{display:flex;gap:3px;align-items:center;font-size:.88rem;white-space:nowrap}#student{margin-bottom:14px}#score{font-weight:800;margin:8px 0}.footer{margin:22px 0 4px}.nudge{padding:12px 0}@media(max-width:720px){.grid{grid-template-columns:1fr}.option .choices{grid-column:2}.stats{gap:5px}.stat{padding:7px;font-size:.85rem}.upload,.panel,.question{padding:14px}}
 .word-table-wrap{overflow:auto;margin:8px 0}.word-table{border-collapse:collapse}.word-table td{border:1px solid #aaccb7;padding:6px 10px;text-align:center;vertical-align:top}sup,sub{line-height:0}
@@ -366,6 +473,29 @@ footer{border-top:1px solid var(--line)}
 .extra-preview img{display:block;max-width:100%;max-height:215px;object-fit:contain;margin:auto}
 .needs-fix{background:#ffedb0;color:#6d3900;border-radius:4px;padding:2px}
 .needs-fix:focus,.question:focus,#warnBox:focus{outline:3px solid #168359;outline-offset:3px}
+.question-head{flex-wrap:wrap}
+button.gene-write{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:3px 10px;border:1px solid #c4d9ce;
+  font-family:inherit;font-size:13px;font-weight:600;color:#20563f;background:#f5faf7;border-radius:7px}
+button.gene-write:hover{background:#e6f2eb}
+.gene-writer{margin:auto;padding:22px;max-width:94vw;width:560px;max-height:92dvh;overflow:auto;
+  background:white;color:var(--ink);border:1px solid var(--line);border-radius:12px;
+  font:14px/1.5 'Noto Sans',system-ui,sans-serif}
+.gene-writer::backdrop{background:#102c2377}
+.gene-writer h2{font-size:19px;margin:0 0 14px;color:#153f30}
+.gene-writer label{display:block;font-weight:600;margin-top:12px}
+.gene-writer :is(select,textarea,input){display:block;background:white;color:var(--ink);border:1px solid #9cb7a9;
+  margin-top:5px;width:100%;padding:8px 10px;border-radius:6px;font:400 16px/1.5 'Noto Sans',system-ui,sans-serif}
+.gene-writer textarea{height:112px;resize:vertical}
+.gene-tools,.gene-buttons{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.gene-tools button,.gene-buttons button{min-height:42px}
+.gene-input{width:126px}
+.gene-input input{margin:0;text-align:center;font:italic 20px/1 Cambria,serif;border-radius:6px 6px 0 0;border-bottom:1.5px solid #1a412d}
+.gene-input input+input{border-radius:0 0 6px 6px;border-bottom:1px solid #9cb7a9;border-top:0}
+.gene-sample{margin-top:6px;padding:12px;background:#f3f8f4;max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:6px;font-size:16px}
+.gene-buttons{justify-content:flex-end;margin:18px 0 0}
+.gene-writer .error:not(:empty){margin:8px 0}
+.gene-writer :focus-visible,button.gene-write:focus-visible{outline:2px solid #22694b;outline-offset:2px}
+
 #issueList:not(:empty){margin-top:10px}
 #readSummary [hidden],#warnBox [hidden]{display:none!important}
 
@@ -1253,6 +1383,7 @@ function showPaper(parsed,name,mc='',tf='',sa=''){
     $(field).placeholder=group.slice(0,examples.length).map((q,i)=>q.no+': '+examples[i]).join(type==='short'?'\n':'   ');
   }
   $('keyMc').value=mc;$('keyTf').value=tf;$('keySa').value=sa;
+  refreshGeneKeys();
   $('mcField').hidden=!roster('mc').length;$('tfField').hidden=!roster('tf').length;$('saField').hidden=!roster('short').length;
   $('mcCount').textContent=roster('mc').length;$('tfCount').textContent=roster('tf').length;
   $('otherLabel').textContent=roster('essay').length?(roster('short').length?'Ngắn / Tự luận':'Tự luận'):'Trả lời ngắn';
@@ -1473,6 +1604,116 @@ function buildBoard(){
   }
   refreshBoard();
 }
+function openGeneWriter(q){
+  if(student||saving)return;
+  const modal=make('dialog','gene-writer');
+  const heading=make('h2','','Viết kiểu gen liên kết');
+  modal.setAttribute('aria-label',heading.textContent);
+  const target=make('select'),editor=make('textarea'),preview=make('div','prose gene-sample');
+  const upper=make('input'),lower=make('input');
+  const alert=make('div','error');alert.setAttribute('role','alert');
+  const parts=[];
+  function addParts(blocks,name){
+    let i=0,count=0;
+    do {
+      const start=i;
+      while(i<blocks.length && typeof blocks[i].text==='string'&&!blocks[i].problem)i++;
+      if(i>start||!blocks.length){
+        const original=blocks.slice(start,i).map(b=>b.text).join('');
+        const title=name+(count?' · Đoạn '+(count+1):'');
+        const option=make('option','',title);
+        option.value=String(parts.length);target.append(option);
+        parts.push({blocks,start,end:i,original,value:original,title});
+        count++;
+      }
+      i++;
+    }while(i<blocks.length);
+    if(!count){
+      const option=make('option','',name+' · Sau hình/bảng');
+      option.value=String(parts.length);target.append(option);
+      parts.push({blocks,start:i,end:i,original:'',value:'',title:name});
+    }
+  }
+  addParts(q.body,'Câu '+q.no+' · Đề bài');
+  for(const op of q.options)addParts(op.body,(q.type==='tf'?'Ý ':'Phương án ')+op.letter);
+  function button(label,fn,primary=false){
+    const b=make('button',primary?'btn primary':'btn',label);
+    b.type='button';b.onclick=fn;return b;
+  }
+  const active=()=>parts[target.selectedIndex];
+  function paint(){
+    const part=active(),value=editor.value,previous=part.value;
+    if(!part.draft)part.draft=part.blocks.slice(part.start,part.end);
+    if(value!==previous){
+      // Keep superscripts, subscripts and other original runs outside this edit.
+      let left=0,right=0;
+      while(left<previous.length && previous[left]===value[left])left++;
+      while(right<Math.min(previous.length,value.length)-left && previous.at(-right-1)===value.at(-right-1))right++;
+      const row=rowFromBlocks(part.draft);
+      const middle=value.slice(left,value.length-right);
+      const before=rangeBlocks(row,0,left),after=rangeBlocks(row,previous.length-right);
+      const replaced=new Set(rangeBlocks(row,left,previous.length-right).map(b=>b[mathGroup]).filter(Boolean));
+      if(before.at(-1)?.[mathGroup]===after[0]?.[mathGroup])replaced.add(before.at(-1)?.[mathGroup]);
+      for(const b of [...before,...after])if(replaced.has(b[mathGroup]))delete b[mathGroup];
+      part.draft=[...before,...(middle?[{text:middle}]:[]),...after];
+      part.value=value;
+    }
+    alert.textContent='';
+    preview.replaceChildren();content(preview,part.draft);
+  }
+  function selectPart(){
+    editor.value=active().value;
+    editor.setSelectionRange(editor.value.length,editor.value.length);
+    paint();
+  }
+  target.onchange=selectPart;
+  editor.oninput=paint;
+  for(const field of [upper,lower,editor]){
+    field.spellcheck=false;field.autocapitalize='off';
+  }
+  upper.placeholder='AB';lower.placeholder='ab';
+  upper.maxLength=lower.maxLength=12;
+  upper.setAttribute('aria-label','Nhiễm sắc thể trên');
+  lower.setAttribute('aria-label','Nhiễm sắc thể dưới');
+  const pair=make('div','gene-input');pair.append(upper,lower);
+  const insert=button('Chèn kiểu gen',()=>{
+    const a=upper.value.trim(),b=lower.value.trim();
+    const value=a+'/'+b;
+    const match=linkedPairs(value)[0];
+    if(!match||match.top!==a||match.bottom!==b){
+      alert.textContent='Nhập hai hàng alen tương ứng, ví dụ Ab và aB.';
+      return;
+    }
+    editor.setRangeText(value,editor.selectionStart,editor.selectionEnd,'end');
+    editor.focus();paint();
+  });
+  function save(){
+    for(const part of parts){
+      if(part.value!==part.original && !part.value.trim() && part.original.trim()){
+        alert.textContent='Không thể để trống '+part.title+'.';return;
+      }
+    }
+    // Work backwards so earlier indexes survive edits after an image or a table.
+    for(const {blocks,start,end,original,value,draft} of parts.slice().reverse()){
+      if(original===value)continue;
+      blocks.splice(start,end-start,...draft);
+    }
+    modal.close();
+    dirty=true;renderIssues();show();syncSettings();
+    $('student-card-'+q.id)?.focus({preventScroll:true});
+  }
+  const tools=make('div','gene-tools');tools.append(pair,insert);
+  const actions=make('div','gene-buttons');
+  actions.append(button('Hủy',()=>modal.close()),button('Lưu vào đề',save,true));
+  const label=(text,control)=>{const l=make('label','',text);l.append(control);return l;};
+  modal.append(heading,label('Vị trí',target),
+    label('Gõ AB/ab hoặc chọn đoạn cần thay rồi nhập hai hàng bên dưới',editor),
+    tools,alert,make('strong','','Xem trước'),preview,actions);
+  modal.onclose=()=>modal.remove();
+  dialog.append(modal);selectPart();modal.showModal();editor.focus();
+}
+
+
 function show(){
   const region=$('questions');region.replaceChildren();
   for(const type of Object.keys(labels)){
@@ -1484,6 +1725,13 @@ function show(){
       const head=make('div','question-head');head.append(make('div','qtag','CÂU '+q.no));card.append(head);
       const origin=state.origins?.get(q);
       if(!student&&origin)head.append(make('span','hint','Word · '+origin.name+' · Câu '+origin.no));
+      if(!student){
+        const writer=make('button','gene-write','Viết kiểu gen');
+        writer.type='button';
+        writer.setAttribute('aria-label','Viết kiểu gen liên kết · '+labels[type]+' · Câu '+q.no);
+        writer.onclick=()=>openGeneWriter(q);
+        head.append(writer);
+      }
       if(student&&!scored&&['mc','tf','short'].includes(q.type)){
         const flag=make('button','review-flag');flag.type='button';
         const paint=()=>{const marked=marks.has(q.id);flag.replaceChildren(tagFlag(),document.createTextNode(marked?'Đã đánh dấu':'Xem lại sau'));
@@ -1522,7 +1770,10 @@ function show(){
         const input=make('input');input.type='text';input.maxLength=300;input.placeholder='Nhập câu trả lời';input.setAttribute('aria-label','Trả lời ngắn câu '+q.no);
         input.value=answers[q.id]||'';input.disabled=scored;
         input.oninput=()=>{answers[q.id]=input.value;refreshBoard();};card.append(input);
-        if(scored)card.append(make('p','hint','Đáp án: '+grading().sa.map.get(q.no)));
+        geneAnswerPreview(input,card);
+        if(scored){
+          const key=make('p','hint');content(key,[{text:'Đáp án: '+grading().sa.map.get(q.no)}]);card.append(key);
+        }
       }
       if(student&&type==='essay')card.append(make('div','hint','Phần này chỉ xem, không chấm trong bản thử.'));
       region.append(card);
@@ -1579,6 +1830,7 @@ for(const name of ['dragenter','dragover','dragleave','drop'])$('drop').addEvent
   e.preventDefault();$('drop').classList.toggle('active',name==='dragenter'||name==='dragover');
   if(name==='drop'&&e.dataTransfer.files[0])start(e.dataTransfer.files[0]);
 });
+const refreshGeneKeys=geneAnswerPreview($('keySa'),$('saField'),true);
 $('keySa').oninput=$('keyMc').oninput=$('keyTf').oninput=update;
 $('demoFull').onclick=()=>{if(!document.fullscreenElement)document.documentElement.requestFullscreen?.().then(()=>{window.__bioblingPreviewFullscreen=true;}).catch(()=>{});else leavePreviewFullscreen();};
 $('export').onclick=()=>{
