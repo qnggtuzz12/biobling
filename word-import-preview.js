@@ -264,8 +264,15 @@ input::placeholder,textarea::placeholder{color:#697970;opacity:1}
 .field textarea{min-height:104px;resize:vertical}
 .field input:disabled,.minutes-field:has(:disabled){background:var(--bg);color:var(--muted)}
 #classTotal,#keyProgress{color:var(--green);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
-#classTotal:not(:empty){margin-left:4px;background:var(--mint);border-radius:5px;padding:2px 6px}
-#classes{display:flex;flex-wrap:wrap;gap:8px;max-height:166px;overflow:auto;padding:5px;margin:-1px -5px -5px}
+#classPicker{margin-top:16px;border:1px solid var(--control);border-radius:8px}
+#classPicker>summary{display:flex;align-items:center;gap:10px;list-style:none;min-height:46px;padding:10px 12px;color:var(--ink);border-radius:8px}
+#classPicker>summary:hover,#classPicker[open]>summary{background:var(--mint-2)}
+#classPicker[open]>summary{border-radius:8px 8px 0 0;border-bottom:1px solid var(--line)}
+#classPicker>summary>span:first-child{flex:none}
+#classPicker .ico{margin-left:0;color:var(--green)}
+#classTotal{margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#classPicker .section-title{padding:0 10px 0 14px;color:var(--muted);font-size:13px}
+#classes{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;max-height:210px;overflow:auto;padding:6px 8px 8px}
 .class-chip,.check{font-size:13px;font-weight:500;min-height:44px;cursor:pointer;overflow-wrap:anywhere}
 .class-chip{max-width:100%;padding:7px 12px;border-radius:8px;border:1px solid #cbd8cf}
 .class-chip:hover{background:var(--mint-2)}
@@ -448,10 +455,11 @@ footer{border-top:1px solid var(--line)}
 <label class="field">Tên đề<input id="title" maxlength="300" placeholder="Ví dụ: Kiểm tra di truyền học"></label>
 <label class="field">Mã đề<input id="code" maxlength="100" autocomplete="off" placeholder="Tạo tự động"></label>
 </div>
-<div class="settings-block">
-  <div class="section-title"><h3>Giao cho lớp <span id="classTotal"></span></h3><button class="link" id="selectAll">Chọn tất cả</button></div>
+<details id="classPicker">
+  <summary id="classToggle"><span>Giao cho lớp</span><span id="classTotal"></span>${icon('next')}</summary>
+  <div class="section-title"><span id="classCount"></span><button class="link" id="selectAll">Chọn tất cả</button></div>
   <div id="classes" role="group" aria-label="Lớp nhận đề"></div>
-</div>
+</details>
 <div class="settings-block">
   <div class="section-title"><h3>Thời gian làm bài</h3><label class="check"><input type="checkbox" id="unlimited">Vô hạn</label></div>
   <div class="duration"><div class="minutes-field">${icon('clock')}<input id="minutes" aria-label="Thời lượng theo phút" type="number" min="1" max="600" value="45" step="1"><span>phút</span></div><button data-time="15" aria-label="15 phút">15</button><button data-time="45" aria-label="45 phút">45</button><button data-time="90" aria-label="90 phút">90</button></div>
@@ -909,6 +917,7 @@ function message(s,error=false){
   $('message').classList.toggle('error',error);
 }
 function populateClasses(ids){
+  $('classPicker').open=false;
   $('classes').replaceChildren();
   for(const c of classDatabase){
     const label=make('label','class-chip'),check=make('input');
@@ -925,7 +934,10 @@ function syncSettings(){
     b.disabled=free;b.setAttribute('aria-pressed',String(!free&&b.dataset.time===$('minutes').value));
   });
   const n=selected().length;
-  $('classTotal').textContent=n?'Đã chọn '+n:'';
+  const first=$('classes').querySelector('input:checked');
+  $('classTotal').textContent=n===1?first.parentElement.textContent:n?n+' lớp':'Chọn lớp';
+  $('classTotal').title=$('classTotal').textContent;
+  $('classCount').textContent='Đã chọn '+n+'/'+classDatabase.length+' lớp';
   $('selectAll').textContent=n&&n===classDatabase.length?'Bỏ chọn':'Chọn tất cả';
   $('publish').disabled=saving||!state;
   if(!state)return;
@@ -1169,7 +1181,10 @@ $('publish').onclick=async()=>{
   if(!name)return invalid('title','Nhập tên đề.');
   if(!/^[A-Za-z0-9_-]{1,100}$/.test(code))return invalid('code','Mã đề chỉ gồm chữ không dấu, số, dấu gạch ngang và gạch dưới.');
   if(!editing&&examsList.some(e=>e.code===code))return invalid('code','Mã đề đã tồn tại. Hãy chọn mã khác.');
-  if(!targetClassIds.length)return invalid('selectAll','Chọn ít nhất một lớp nhận đề.');
+  if(!targetClassIds.length){
+    $('classPicker').open=true;
+    return invalid('classToggle','Chọn ít nhất một lớp nhận đề.');
+  }
   if(!isUnlimited&&(!Number.isInteger(time)||time<1||time>600))return invalid('minutes','Thời lượng phải từ 1 đến 600 phút.');
   if(!$('deadline').validity.valid||deadline&&!(Date.parse(deadline+':00+07:00')>Date.now()))return invalid('deadline','Hạn nộp phải ở tương lai theo giờ Việt Nam.');
   const exam={code,title:name,targetClassIds,targetClassId:targetClassIds[0],timeLimit:isUnlimited?45:time,isUnlimited,practiceOnly:$('practice').checked,deadline,
