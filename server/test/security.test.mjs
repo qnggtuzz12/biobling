@@ -430,3 +430,56 @@ test('Word exam stays private until start, resumes the original version, grades,
   await assert.rejects(call('/exam/word/read',{...req,userId:2},'bob'),e=>e.status===403);
   assert.equal((await call('/attempt/start',{...req,attemptId:'try_2'})).exam.wordItems[0].body[0].text,'Revised');
 });
+
+test('Word essay grading is manual, scoped to a submitted attempt, and independent of the timer',async()=>{
+  const store=new MemoryStore(),code='PAPER';
+  const call=(path,body,uid='alice')=>dispatch(path,body,as(uid),env,store);
+  const paper={
+    creating:true,
+    exam:{code,title:'Written section',timeLimit:45,targetClassIds:['a'],mcqKeys:{1:'A'},essayNumbers:[1],essayMax:3},
+    items:[{type:'mc',no:1,body:[{text:'Choose'}],options:Array.from('ABCD',letter=>({letter,body:[{text:letter}]}))},
+           {type:'essay',no:1,body:[{text:'Explain'}],options:[]}]
+  };
+  for(const essayMax of [undefined,-1,0,1.234,'2']){
+    await assert.rejects(call('/exam/word/save',{...paper,exam:{...paper.exam,essayMax}},'teacher'));
+  }
+  await assert.rejects(call('/exam/word/save',{...paper,items:paper.items.slice(0,1)},'teacher'));
+  const {exam}=await call('/exam/word/save',paper,'teacher');
+  for(const timed of [false,true]){
+    const attemptId=timed?'timeout':'early';
+    const start=await call('/attempt/start',{code,attemptId});
+    assert.deepEqual(start.exam.essayNumbers,[1]);
+    assert.equal(start.exam.essayMax,3);
+    assert.equal(start.exam.wordItems[1].type,'essay');
+    const mark=(score,revision,uid='teacher')=>call('/attempt/essay-grade',{userId:2,examCode:code,attemptId,score,revision},uid);
+    await assert.rejects(mark(3),e=>e.status===404);
+    if(timed){
+      await call('/attempt/draft',{attemptId,answers:{mcq:{1:'A'}}});
+      store.data.attempts.alice[attemptId].expiresAt=Date.now()-1;
+    }
+    const submit=()=>call('/attempt/submit',{attemptId,answers:{mcq:{1:timed?'B':'A'}},essayScore:3,score:3.25});
+    const {result}=await submit();
+    assert.equal(result.autoScore,0.25);
+    assert.equal(result.essayPending,true);
+    assert.equal(result.score,null);
+    assert.equal(result.essayScore,null);
+    assert.equal(result.maxScore,3.25);
+    await assert.rejects(mark(3,null,'alice'),e=>e.status===403);
+    for(const value of [null,undefined,'',false,-0.25,3.01,1.555])await assert.rejects(mark(value));
+    const {result:zero}=await mark(0);
+    assert.equal(zero.score,0.25);
+    assert.equal(zero.essayPending,false);
+    assert.equal(zero.essayScore,0);
+    await assert.rejects(mark(3),e=>e.status===409);
+    const {result:edited}=await mark(2.5,zero.essayRevision);
+    assert.equal(edited.score,2.75);
+    assert.equal((await submit()).result.score,2.75);
+    assert.equal((await submit()).result.essayGradedBy,undefined);
+  }
+  await call('/exam/regrade',{code,revision:exam.revision,mcqKeys:{1:'B'},tfKeys:{},saKeys:{}},'teacher');
+  for(const a of Object.values(store.data.attempts.alice)){
+    assert.equal(a.result.autoScore,0);
+    assert.equal(a.result.score,2.5);
+    assert.equal(a.result.essayGradedBy,'teacher');
+  }
+});

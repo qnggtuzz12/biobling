@@ -752,6 +752,20 @@
     .custom-scrollbar::-webkit-scrollbar { width: 6px; }
     .custom-scrollbar::-webkit-scrollbar-thumb { background-color: #cbd5e1; border-radius: 4px; }
 
+    #essayMarkDialog{margin:auto;width:min(94vw,440px);border:1px solid #b8cfc1;border-radius:12px;padding:22px;color:#1f3e31}
+    #essayMarkDialog::backdrop{background:#14332499}
+    #essayMarkDialog h2{font-size:19px;overflow-wrap:anywhere}
+    #essayMarkDialog p{margin:8px 0 18px;font-size:14px;color:#53675c}
+    #essayMarkDialog label{display:block;font-size:14px;font-weight:600}
+    #essayMarkDialog input{width:100%;font:inherit;font-size:17px;padding:10px;margin:6px 0 12px;border:1px solid #94b4a2;border-radius:6px}
+    #essayMarkDialog output{display:block;font-weight:600;font-size:14px;background:#edf7ee;padding:12px;border-radius:8px}
+    #essayMarkDialog [role=alert]{color:#a33122;font-size:14px;margin:8px 0}
+    .essay-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}
+    #essayMarkDialog .essay-actions{justify-content:flex-end;margin-top:16px}
+    #examResultScoreModal .modal-box{max-height:92dvh;overflow:auto}
+    #resultBreakdownText .essay-note{font-size:14px;margin-top:10px}
+    #liveExamModal .essay-question .exam-question-label{display:flex;align-items:center;justify-content:space-between}
+
     #liveExamModal {
       position: fixed !important;
       inset: 0 !important;
@@ -3867,6 +3881,16 @@
   </div>
 
   <!-- ================= MODAL HIỂN THỊ ĐIỂM SỐ KẾT QUẢ ================= -->
+  <dialog id="essayMarkDialog" aria-labelledby="essayMarkTitle">
+    <form>
+      <h2 id="essayMarkTitle"></h2><p></p>
+      <label for="essayPoints">Điểm tự luận</label>
+      <input name="points" id="essayPoints" type="number" min="0" step="0.01" required inputmode="decimal">
+      <output for="essayPoints"></output><div role="alert"></div>
+      <div class="essay-actions"><button type="button" class="secondary">Hủy</button><button type="submit" class="primary">Lưu điểm tự luận</button></div>
+    </form>
+  </dialog>
+
   <dialog id="examGradingProgress" class="exam-grading-progress" aria-labelledby="examGradingTitle" oncancel="event.preventDefault()">
     <div class="exam-grading-heading">
       <img src="favicon.png" width="44" height="44" alt="BioBling">
@@ -4398,6 +4422,10 @@
       if (activePage && activePage.id === 'exams') {
         renderExamsList();
       }
+      if(currentUser && document.getElementById('examResultScoreModal')?.classList.contains('open')){
+        const latest=studentSubmissions.find(s=>s.id===currentResultSubmissionId&&s.userId===currentUser.id);
+        if(latest?.essayMax)displayExamResult(latest);
+      }
       const scoreBoardModal = document.getElementById('adminScoreboardModal');
       if (scoreBoardModal && scoreBoardModal.classList.contains('open')) {
         renderAdminScoreboardContent();
@@ -4439,7 +4467,7 @@
     }
 
     function setElText(id, text) { const el = document.getElementById(id); if (el) el.textContent = text; }
-    function escapeHTML(str) { return String(str||'').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]); }
+    function escapeHTML(str) { return String(str??'').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]); }
     
     // Tương thích dữ liệu cũ classId/targetClassId và dữ liệu mới classIds/targetClassIds.
     function getAssignedClassIds(item, isExam = false) {
@@ -4794,7 +4822,7 @@
         else if(mode==='best') {
           const prev=byUser.get(id);
           const v=Number(s.score), p=Number(prev.score);
-          if(!s.practiceOnly && Number.isFinite(v) && (prev.practiceOnly || !Number.isFinite(p) || v>=p)) byUser.set(id,s);
+          if(!s.practiceOnly && !s.essayPending && Number.isFinite(v) && (prev.essayPending || prev.practiceOnly || !Number.isFinite(p) || v>=p)) byUser.set(id,s);
           else if(s.practiceOnly && prev.practiceOnly) byUser.set(id,s);
         }
       });
@@ -4809,6 +4837,99 @@
       const d = new Date(sub && sub.submittedAt || '');
       return Number.isNaN(d.getTime()) ? 'Không rõ thời gian' : d.toLocaleString('vi-VN');
     }
+    function essayReady(s) {
+      return !!s.essayMax && !s.practiceOnly && s.essayPending===false &&
+        Number.isFinite(s.essayScore) && Number.isFinite(s.score);
+    }
+    function essayActions(s,mentor=false) {
+      if (!s.essayMax || s.practiceOnly) return '';
+      const ready=essayReady(s);
+      const ids=[s.examCode,s.userId,s.id].map(x=>escapeHTML(JSON.stringify(String(x)))).join(',');
+      const action=(fn,label)=>'<button type="button" class="secondary" style="padding:7px 10px;font-size:12px" onclick="'+fn+'('+ids+')">'+label+'</button>';
+      return '<div class="essay-actions">'+(mentor?action('openEssayMark',ready?'Sửa điểm tự luận':'Chấm tự luận'):'')+
+        (ready?action('downloadExamResult','Tải phiếu điểm'):'')+'</div>';
+    }
+    function essayMarkText(sub) {
+      if(!essayReady(sub))return '<strong style="color:#894805">Chờ mentor chấm</strong><div class="scoreboard-mini-note">Tự động '+escapeHTML(sub.autoScore)+' điểm</div>';
+      return '<strong>'+escapeHTML(sub.score)+' / '+escapeHTML(sub.maxScore)+'</strong><div class="scoreboard-mini-note">Tự động '+escapeHTML(sub.autoScore)+' · Tự luận '+escapeHTML(sub.essayScore)+' / '+escapeHTML(sub.essayMax)+'</div>';
+    }
+    function findEssayResult(code,userId,id) {
+      return examSubmissionsFor(code,userId).find(s=>String(s.id)===String(id));
+    }
+    function openEssayMark(code,userId,id) {
+      if(!requireAdmin())return;
+      const s=findEssayResult(code,userId,id);
+      if(!s?.essayMax||s.practiceOnly)return;
+      const modal=document.getElementById('essayMarkDialog'),form=modal.querySelector('form');
+      const field=form.elements.points,save=form.querySelector('[type=submit]'),cancel=form.querySelector('[type=button]');
+      const error=form.querySelector('[role=alert]'),preview=form.querySelector('output');
+      form.querySelector('h2').textContent='Chấm tự luận · '+(s.fullName||s.username);
+      form.querySelector('p').textContent=s.examTitle+' · '+code+' · Lượt '+attemptNumberFor(s)+' · '+formatExamSubmittedAt(s);
+      form.querySelector('label').textContent='Điểm tự luận trên '+s.essayMax;
+      const busy=value=>{save.disabled=cancel.disabled=field.disabled=value;save.textContent=value?'Đang lưu…':'Lưu điểm tự luận';};
+      busy(false);error.textContent='';
+      field.max=s.essayMax;field.value=s.essayScore??'';
+      field.oninput=()=>{
+        const valid=field.validity.valid&&Number.isFinite(field.valueAsNumber);
+        preview.textContent='Tự động '+s.autoScore+' + tự luận '+(valid?field.value:'…')+' = '+(valid?Number((s.autoScore+field.valueAsNumber).toFixed(2)):'…')+' / '+s.maxScore;
+      };
+      field.oninput();
+      modal.oncancel=e=>{if(save.disabled)e.preventDefault();};
+      cancel.onclick=()=>modal.close();
+      form.onsubmit=async e=>{
+        e.preventDefault();
+        if(save.disabled||!form.reportValidity()||!requireAdmin())return;
+        const score=field.valueAsNumber;
+        busy(true);error.textContent='';
+        try{
+          const {result}=await BioBling.call('/attempt/essay-grade',{examCode:code,userId,attemptId:s.attemptId,score,revision:s.essayRevision});
+          if(!essayReady(result))throw Error('Chưa nhận được tổng điểm.');
+          const row=findEssayResult(code,userId,id);
+          if(row)Object.assign(row,result);
+          modal.close();renderAdminScoreboardContent();
+          showToast('Đã lưu điểm. Học viên có thể tải phiếu trong Lịch sử làm bài.');
+          BioBling.refresh({after:true}).catch(()=>{});
+        }catch(err){error.textContent=err.message;if(err.status===409)BioBling.refresh({after:true}).catch(()=>{});}
+        finally{busy(false);}
+      };
+      modal.showModal();field.focus();field.select();
+    }
+    function downloadExamResult(code,userId,id) {
+      if(!currentUser || (currentUser.role!=='admin' && String(currentUser.id)!==String(userId)))return;
+      const s=findEssayResult(code,userId,id);
+      if(!s||!essayReady(s))return showToast('Chờ mentor chấm tự luận để tải phiếu điểm.');
+      const lines=[['BioBling','Phiếu kết quả'],['Học viên',s.fullName||s.username],['Tên đề',s.examTitle],['Mã đề',code],
+        ['Lượt làm',attemptNumberFor(s)],['Thời gian nộp',formatExamSubmittedAt(s)],['Phần','Điểm','Tối đa'],
+        ['Chấm tự động',s.autoScore,Number((s.maxScore-s.essayMax).toFixed(2))],['Tự luận',s.essayScore,s.essayMax],['Tổng điểm',s.score,s.maxScore]];
+      const field=v=>{let t=String(v??'');if(/^[\s]*[=+@-]/.test(t))t="'"+t;return '"'+t.replaceAll('"','""')+'"';};
+      const url=URL.createObjectURL(new Blob(['\uFEFF'+lines.map(row=>row.map(field).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+      const a=document.createElement('a');a.href=url;a.download='BioBling_'+String(code).replace(/[^a-z0-9_-]/gi,'_')+'_luot_'+attemptNumberFor(s)+'.csv';
+      a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }
+
+    function displayExamResult(result) {
+      const pending=result.essayPending, graded=essayReady(result);
+      const number=document.getElementById('resultScoreNumber');
+      const automaticMax=Number((result.maxScore-(result.essayMax||0)).toFixed(2));
+      number.style.fontSize=pending&&!automaticMax?'24px':'44px';
+      number.textContent=result.practiceOnly?'HOÀN THÀNH':pending?(automaticMax?result.autoScore:'Chờ mentor chấm'):result.score;
+      setElText('resultScoreLabel',result.practiceOnly?'ĐÃ CHẤM BÀI LUYỆN TẬP':pending?(automaticMax?'ĐIỂM TỰ ĐỘNG / '+automaticMax:'ĐÃ GHI NHẬN LƯỢT LÀM'):'TỔNG ĐIỂM / '+result.maxScore);
+      const box=document.getElementById('resultBreakdownText');box.replaceChildren();
+      function line(text,cls=''){const p=document.createElement('p');p.className=cls;p.textContent=text;box.append(p);}
+      if(result.mcqTotal)line('Trắc nghiệm · '+result.mcqCorrect+'/'+result.mcqTotal+' câu đúng');
+      if(result.tfTotalSubCount)line('Đúng / Sai · '+result.tfCorrectSubCount+'/'+result.tfTotalSubCount+' ý đúng');
+      if(result.saTotal)line('Trả lời ngắn · '+result.saCorrect+'/'+result.saTotal+' câu đúng');
+      if(result.lateSubmission)line('Đã hết giờ. Máy chủ chấm bản nháp cuối cùng đồng bộ đúng hạn.');
+      if(pending){
+        line('Tự luận · Chờ mentor chấm trên '+result.essayMax+' điểm');
+        line('Em chụp rõ từng trang tự luận và gửi cho anh mentor kèm họ tên, mã đề '+result.examCode+' và lượt '+attemptNumberFor(result)+' nhé. Khi anh chấm xong, tổng điểm sẽ tự cập nhật. Em không cần nộp lại.','essay-note');
+      }
+      if(graded){
+        line('Tự động '+result.autoScore+' + tự luận '+result.essayScore+' / '+result.essayMax+' điểm');
+        box.insertAdjacentHTML('beforeend',essayActions(result));
+      }
+    }
+
     function openExamAttemptHistory(examCode) {
       if(!currentUser) return;
       const exam = examsList.find(e=>String(e.code)===String(examCode));
@@ -4822,9 +4943,9 @@
       else {
         const nums=own.filter(s=>!s.practiceOnly && Number.isFinite(Number(s.score)) && s.score!==null).map(s=>Number(s.score));
         const best=nums.length?Math.max(...nums):null;
-        container.innerHTML=`${best!==null?`<div class="exam-v8-stats-grid"><div class="exam-v8-stat"><strong>${own.length}</strong><span>Tổng số lượt</span></div><div class="exam-v8-stat"><strong>${best.toFixed(2)}</strong><span>Điểm cao nhất</span></div><div class="exam-v8-stat"><strong>${own[own.length-1].practiceOnly?'—':(own[own.length-1].score===null?'—':Number(own[own.length-1].score).toFixed(2))}</strong><span>Điểm lượt gần nhất</span></div></div>`:''}
+        container.innerHTML=`${best!==null?`<div class="exam-v8-stats-grid"><div class="exam-v8-stat"><strong>${own.length}</strong><span>Tổng số lượt</span></div><div class="exam-v8-stat"><strong>${best.toFixed(2)}</strong><span>Điểm cao nhất</span></div><div class="exam-v8-stat"><strong>${own[own.length-1].practiceOnly?'—':(own[own.length-1].score==null?'—':Number(own[own.length-1].score).toFixed(2))}</strong><span>Điểm lượt gần nhất</span></div></div>`:''}
           <div style="overflow-x:auto"><table class="exam-v8-tbl" style="min-width:580px"><thead><tr><th>Lượt</th><th>Thời gian nộp</th><th>Kết quả</th><th>Xem bài</th></tr></thead><tbody>
-          ${own.map((s,i)=>`<tr><td><b>Lần ${i+1}</b></td><td>${escapeHTML(formatExamSubmittedAt(s))}</td><td>${s.practiceOnly?'Đã hoàn thành':(s.score===null||s.score===undefined?'—':escapeHTML(s.score)+' điểm')}</td><td><button type="button" class="secondary" style="padding:6px 9px;font-size:11px" onclick="closeExamAttemptHistory();openReviewExamDirectly(${escapeHTML(JSON.stringify(String(examCode)))},null,${escapeHTML(JSON.stringify(String(s.id)))})">Xem lượt này ↗</button></td></tr>`).join('')}
+          ${own.map((s,i)=>`<tr><td><b>Lần ${i+1}</b></td><td>${escapeHTML(formatExamSubmittedAt(s))}</td><td>${s.essayMax?essayMarkText(s):s.practiceOnly?'Đã hoàn thành':(s.score===null||s.score===undefined?'—':escapeHTML(s.score)+' điểm')}</td><td><button type="button" class="secondary" style="padding:6px 9px;font-size:11px" onclick="closeExamAttemptHistory();openReviewExamDirectly(${escapeHTML(JSON.stringify(String(examCode)))},null,${escapeHTML(JSON.stringify(String(s.id)))})">Xem lượt này ↗</button>${essayActions(s)}</td></tr>`).join('')}
           </tbody></table></div>`;
       }
       document.getElementById('examAttemptHistoryModal').classList.add('open');
@@ -4984,10 +5105,16 @@
       const examCode = document.getElementById('selAdminScoreboardExam')?.value;
       const exam = examsList.find(x => x.code === examCode);
       if (!examCode || !exam) return showToast('Hãy chọn một đề thi để xuất.');
+      const rows=selectedExamSubmissions(examCode,document.getElementById('v8ScoreAttemptFilter')?.value||'latest');
+      const pending=rows.filter(s=>s.essayPending).length;
+      if(pending)return showToast('Còn '+pending+' lượt chờ chấm tự luận. Chấm xong trước khi xuất tổng điểm.');
+      const essays=rows.some(s=>s.essayMax);
       const lines = [[ 'Học viên','Username','Lượt làm','Thời gian nộp','TN đúng','TN sai','TN bỏ trống','Đ/S ý đúng','Đ/S ý sai','Đ/S ý bỏ trống','TLN đúng','TLN sai','TLN bỏ trống','Điểm' ]];
-      selectedExamSubmissions(examCode,document.getElementById('v8ScoreAttemptFilter')?.value||'latest').forEach(sub => {
+      if(essays)lines[0].splice(-1,1,'Điểm tự động','Điểm tự luận','Tự luận tối đa','Tổng điểm','Tổng tối đa');
+      rows.forEach(sub => {
         const m = examSubmissionMetrics(sub,exam);
         lines.push([sub.fullName || sub.username || '',sub.username || '',attemptNumberFor(sub),sub.submittedAt || '',m.mcq.correct,m.mcq.wrong,m.mcq.blank,m.tf.correct,m.tf.wrong,m.tf.blank,m.sa.correct,m.sa.wrong,m.sa.blank,sub.practiceOnly ? 'Hoàn thành' : sub.score]);
+        if(essays)lines.at(-1).splice(-1,1,sub.autoScore??sub.score??'',sub.essayScore??'',sub.essayMax??'',sub.practiceOnly?'Hoàn thành':sub.score,sub.maxScore??'');
       });
       // Chống chuỗi công thức ngoài ý muốn khi mở CSV trong Excel.
       const csvField = value => { let t = value === null || value === undefined ? '' : String(value); if (/^[\s]*[=+@-]/.test(t) && !/^-?\d+(?:\.\d+)?$/.test(t.trim())) t = "'" + t; return '"' + t.replace(/"/g,'""') + '"'; };
@@ -5042,6 +5169,13 @@
       const isOld = subs.some(s => typeof s.mcqTotal !== 'number' || typeof s.tfTotalSubCount !== 'number' || typeof s.saTotal !== 'number');
       summary.innerHTML = `<b>${subs.length} lượt đang xem</b> / ${all.length} lượt đã lưu · <b>${new Set(all.map(s=>String(s.userId))).size} học viên</b>. Các số thể hiện đúng / sai / bỏ trống từng phần; Đ/S đếm theo ý.
         ${isOld ? '<div style="margin-top:4px;color:#92400e">ℹ Bài nộp cũ có thể thiếu mẫu số theo phiên bản đề khi nộp. Điểm gốc không bị thay đổi.</div>' : ''}`;
+      const pending=all.filter(s=>s.essayPending).length;
+      if(pending){
+        const button=document.createElement('button');button.type='button';button.className='secondary';
+        button.textContent=pending+' lượt chờ chấm · Xem tất cả lượt';
+        button.onclick=()=>{document.getElementById('v8ScoreAttemptFilter').value='all';renderAdminScoreboardContent();};
+        summary.append(button);
+      }
       wrapper.innerHTML = `
         <table style="width:100%;border-collapse:collapse;font-size:12px;text-align:left;min-width:840px;">
           <thead><tr style="background:#f1f5f9;color:#475569;border-bottom:2px solid #cbd5e1;">
@@ -5052,7 +5186,7 @@
           ${subs.map(sub=>{
             const m = examSubmissionMetrics(sub,exam);
             const dateStr=escapeHTML(formatExamSubmittedAt(sub));
-            const mark = sub.practiceOnly ? '<span class="tag session-badge">Hoàn thành</span>' : `<strong style="color:#2563eb">${sub.score !== null && sub.score !== undefined ? escapeHTML(sub.score) : '—'}</strong>`;
+            const mark = sub.essayMax ? essayMarkText(sub)+essayActions(sub,true) : sub.practiceOnly ? '<span class="tag session-badge">Hoàn thành</span>' : `<strong style="color:#2563eb">${sub.score !== null && sub.score !== undefined ? escapeHTML(sub.score) : '—'}</strong>`;
             return `<tr style="border-bottom:1px solid #e2e8f0;vertical-align:top">
               <td style="padding:10px 12px"><b>${escapeHTML(sub.fullName || sub.username || 'Học viên')}</b><div class="scoreboard-mini-note">@${escapeHTML(sub.username || '')} · Lần ${attemptNumberFor(sub)}</div></td>
               <td style="padding:10px 12px;color:#64748b;white-space:nowrap">${dateStr}</td>
@@ -5895,7 +6029,7 @@
                       </div>
                     `;
                   } else if (userSubmission) {
-                    const scoreText = userSubmission.practiceOnly ? 'Hoàn thành' : `${userSubmission.score} điểm`;
+                    const scoreText = userSubmission.essayPending ? 'Tự động '+userSubmission.autoScore+' đ · Chờ chấm tự luận' : userSubmission.practiceOnly ? 'Hoàn thành' : `${userSubmission.score} điểm`;
                     statusCol = `
                       <span class="tag status-done" style="font-size:10.5px;">Đã nộp (${myAttempts.length} lượt) · ${escapeHTML(scoreText)}</span>
                       ${isDeadlineValid ? `<div style="font-size:10.5px; color:#64748b; margin-top:3px;">Hạn: ${escapeHTML(formatDeadline(e.deadline))}</div>` : ''}
@@ -5942,6 +6076,9 @@
                         </button>
                       `;
                     }
+                    if(myAttempts.some(s=>s.essayMax)){
+                      actionButtons+='<button type="button" class="secondary" onclick="openExamAttemptHistory('+escapeHTML(JSON.stringify(String(e.code)))+')">Lịch sử & điểm</button>';
+                    }
                     if (!isOverdue) {
                       actionButtons += `
                         <button type="button" class="primary" style="padding:6px 11px; font-size:11.5px; background:#2563eb; border-color:#2563eb;" onclick="promptStartExam(${escapeHTML(JSON.stringify(String(e.code)))})">
@@ -5968,7 +6105,7 @@
                       <td>
                         <div style="font-weight:700; color:#1e293b;">${timeBadge}</div>
                         <div style="font-size:11px; color:#526b5c; margin-top:2px;">
-                          <strong>${countMcq}</strong> TN · <strong>${countTf}</strong> Đ/S · <strong>${countSa}</strong> TLN
+                          <strong>${countMcq}</strong> TN · <strong>${countTf}</strong> Đ/S · <strong>${countSa}</strong> TLN${e.essayNumbers?.length?" · "+e.essayNumbers.length+" tự luận":""}
                         </div>
                       </td>
                       <td>
@@ -6337,7 +6474,7 @@
         submitBtn.style.borderColor = "#94a3b8";
       } else {
         submitBtn.disabled = false;
-        submitBtn.innerText = "Nộp Bài Thi";
+        submitBtn.innerText = activeExam.essayMax&&!activeExam.practiceOnly ? (activeExam.essayNumbers.length===activeExam.wordItems?.length?'Ghi nhận bài tự luận':'Nộp phần chấm tự động') : "Nộp Bài Thi";
         submitBtn.style.background = "#2563eb";
         submitBtn.style.borderColor = "#2563eb";
 
@@ -6780,10 +6917,11 @@
         return {type, q, count, status:count === (type === 'tf' ? 4 : 1) ? 'done' : count ? 'partial' : 'blank'};
       }));
     }
-    let examMarkedQuestions={mcq:{},tf:{},sa:{}},questionMapSignature='';
+    let examMarkedQuestions={mcq:{},tf:{},sa:{},essay:{}},questionMapSignature='';
     function normalizeExamMarks(value) {
       const clean={mcq:{},tf:{},sa:{}};
       for(const type of ['mcq','tf','sa'])for(const q of Object.keys(activeExam?.[type+'Keys']||{}))if(value?.[type]?.[q]===true)clean[type][q]=true;
+      if(activeExam?.essayNumbers?.length)clean.essay=Object.fromEntries(activeExam.essayNumbers.filter(q=>value?.essay?.[q]===true).map(q=>[q,true]));
       return clean;
     }
     function openExamQuestionMap() {
@@ -6808,7 +6946,7 @@
       const text=flag.querySelector('.exam-flag-text');if(text)text.textContent=marked?'Đã đánh dấu':'Xem lại sau';
     }
     function toggleExamQuestionMark(type,q) {
-      if(!activeExam||isLiveReviewMode||examSubmitting||examDraftCompleted||!Object.hasOwn(activeExam[type+'Keys']||{},q))return;
+      if(!activeExam||isLiveReviewMode||examSubmitting||examDraftCompleted||(type==='essay'?!activeExam.essayNumbers?.includes(Number(q)):!Object.hasOwn(activeExam[type+'Keys']||{},q)))return;
       const marked=examMarkedQuestions[type]?.[q]!==true;
       if(marked)examMarkedQuestions[type][q]=true;else delete examMarkedQuestions[type][q];
       const row=document.getElementById(examQuestionTargetId(type,q));
@@ -6825,11 +6963,12 @@
     }
     function renderExamQuestionMap(items=examQuestionItems()) {
       const host=document.getElementById('examQuestionGroups');if(!host)return;
-      const labels={mcq:'I · Trắc nghiệm',tf:'II · Đúng / Sai',sa:'III · Trả lời ngắn'};
+      const labels={mcq:'I · Trắc nghiệm',tf:'II · Đúng / Sai',sa:'III · Trả lời ngắn',essay:'Tự luận · Làm trên giấy'};
+      if(activeExam?.essayNumbers?.length)items=items.concat(activeExam.essayNumbers.map(q=>({type:'essay',q,status:'paper'})));
       const signature=JSON.stringify([activeExam?.code,items.map(({type,q})=>[type,q])]);
       if(questionMapSignature!==signature||!host.childElementCount){
         questionMapSignature=signature;const fragment=document.createDocumentFragment();
-        for(const type of ['mcq','tf','sa']){
+        for(const type of Object.keys(labels)){
           const group=items.filter(x=>x.type===type);if(!group.length)continue;
           const heading=document.createElement('h3');heading.textContent=labels[type];fragment.append(heading);
           const grid=document.createElement('div');grid.className='question-map-grid';fragment.append(grid);
@@ -6844,7 +6983,7 @@
         const button=document.getElementById('map-'+examQuestionTargetId(item.type,item.q));if(!button)continue;
         const marked=!isLiveReviewMode&&examMarkedQuestions[item.type]?.[item.q]===true;
         button.classList.toggle('done',item.status==='done');button.classList.toggle('partial',item.status==='partial');button.classList.toggle('marked',marked);
-        const state=item.status==='done'?'Đã làm':item.status==='partial'?'Chưa xong, đã chọn '+item.count+'/4 ý':'Chưa làm';
+        const state=item.status==='paper'?'Làm trên giấy':item.status==='done'?'Đã làm':item.status==='partial'?'Chưa xong, đã chọn '+item.count+'/4 ý':'Chưa làm';
         const description=labels[item.type]+', câu '+item.q+', '+state+(marked?', đã đánh dấu':'');
         if(button.getAttribute('aria-label')!==description){button.setAttribute('aria-label',description);button.title=description;}
       }
@@ -6858,7 +6997,9 @@
     }
     function updateLiveProgress() {
       const items=examQuestionItems(),done=items.filter(x=>x.status==='done').length;
-      setElText('liveAnsweredCount',done);setElText('examQuestionRemaining',done+'/'+items.length);
+      setElText('liveAnsweredCount',done);setElText('examQuestionRemaining',activeExam?.essayNumbers?.length?(items.length?done+'/'+items.length+' trên web':'Làm trên giấy'):done+'/'+items.length);
+      const counter=document.getElementById('liveTotalCount');
+      if(counter?.parentElement)counter.parentElement.hidden=!!activeExam?.essayMax&&!items.length;
       document.getElementById('liveProgressBar').style.width=(items.length?done/items.length*100:0)+'%';
       renderExamQuestionMap(items);
     }
@@ -6885,7 +7026,8 @@
     }
 
     function confirmLiveSubmit() {
-      if (safeConfirm("Bạn có chắc chắn muốn nộp bài thi ngay bây giờ không?")) {
+      const paperOnly=activeExam?.essayMax&&activeExam.essayNumbers.length===activeExam.wordItems?.length;
+      if (safeConfirm(paperOnly?'Ghi nhận lượt làm và kết thúc phòng thi? Em nhớ gửi ảnh bài làm cho anh mentor nhé.':activeExam?.essayMax&&!activeExam.practiceOnly?'Đáp án trên web sẽ được khóa và chấm ngay. Em có thể xem lại đề và gửi ảnh tự luận cho anh mentor sau đó. Tiếp tục nhé?':"Bạn có chắc chắn muốn nộp bài thi ngay bây giờ không?")) {
         submitLiveExam();
       }
     }
@@ -6938,9 +7080,12 @@
         studentLiveAnswers = JSON.parse(JSON.stringify(result.answers));
         clearInterval(examCountdownTimer);stopExamDraftHeartbeat();clearExamDraft();examDraftCompleted=true;currentResultSubmissionId=result.id;
         document.getElementById('resultModalExamTitle').textContent=activeExam.title;
+        if(result.essayMax)displayExamResult(result);
+        else {
         document.getElementById('resultScoreNumber').textContent=result.practiceOnly?'HOÀN THÀNH':result.score;
         document.getElementById('resultScoreLabel').textContent=result.practiceOnly?'ĐÃ CHẤM BÀI LUYỆN TẬP':'ĐIỂM / '+result.maxScore;
         document.getElementById('resultBreakdownText').innerHTML='<p>Trắc nghiệm: '+result.mcqCorrect+'/'+result.mcqTotal+' câu đúng</p><p>Đúng / Sai: '+result.tfCorrectSubCount+'/'+result.tfTotalSubCount+' ý đúng</p><p>Trả lời ngắn: '+result.saCorrect+'/'+result.saTotal+' câu đúng</p>'+(result.lateSubmission?'<p>Đã hết giờ: máy chủ chấm bản nháp cuối cùng được đồng bộ đúng hạn.</p>':'');
+        }
         markStudentLiveExamStatus('submitted');document.getElementById('examResultScoreModal').classList.add('open');
       }catch(err){showExamDraftStatus('Chưa nộp được. Bản nháp trên thiết bị vẫn được giữ.',true);safeAlert(err.message);button.disabled=false;}
       finally{examSubmitting=false;}

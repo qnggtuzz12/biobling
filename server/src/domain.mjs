@@ -37,6 +37,13 @@ export function safeUser(u, ownOrAdmin = false) {
 }
 export function validateKeys(exam) {
   let count = 0;
+  if(exam.essayNumbers!==undefined){
+    const numbers=exam.essayNumbers;
+    requireValue(exam.format==='word' && Array.isArray(numbers) && numbers.length>0 && numbers.length<=200 &&
+      new Set(numbers).size===numbers.length && numbers.every(n=>Number.isInteger(n)&&n>0&&n<=999),'Số câu tự luận không hợp lệ.');
+    requireValue(validEssayPoints(exam.essayMax,1000) && exam.essayMax>0,'Nhập điểm tối đa tự luận lớn hơn 0, tối đa 2 chữ số thập phân.');
+    count=numbers.length;
+  }
   for (const [part, values] of Object.entries({mcq:exam.mcqKeys||{}, tf:exam.tfKeys||{}, sa:exam.saKeys||{}})) {
     requireValue(object(values));
     for (const [q, v] of Object.entries(values)) {
@@ -49,7 +56,7 @@ export function validateKeys(exam) {
   requireValue(count > 0 && count <= 200, 'Đề thi cần từ 1 đến 200 câu.');
 }
 export function publicExam(exam) {
-  const fields = ['code','title','timeLimit','targetClassId','targetClassIds','isUnlimited','practiceOnly','deadline','rawDocsUrl','embedUrl','updatedAt','revision'];
+  const fields = ['code','title','timeLimit','targetClassId','targetClassIds','isUnlimited','practiceOnly','deadline','rawDocsUrl','embedUrl','updatedAt','revision','essayNumbers','essayMax'];
   const out = Object.fromEntries(fields.filter(k=>exam[k] !== undefined).map(k=>[k,exam[k]]));
   // These maps contain identifiers only; never put answer values in student responses.
   for (const k of ['mcqKeys','tfKeys','saKeys']) out[k] = Object.fromEntries(Object.keys(exam[k] || {}).map(q=>[q, k==='tfKeys'?{a:'',b:'',c:'',d:''}:'']));
@@ -79,7 +86,10 @@ export function normalizeShort(value) {
   const s=String(value ?? '').trim().replace(/\s+/g,' ');
   return /^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(s) ? String(Number(s.replace(',','.'))) : s.toLowerCase();
 }
-export function grade(answers, exam) {
+export function validEssayPoints(value,max) {
+  return Number.isFinite(value)&&value>=0&&value<=max&&Number(value.toFixed(2))===value;
+}
+export function grade(answers, exam, essayScore=null) {
   const a=cleanAnswers(answers,exam), mcq=exam.mcqKeys||{},tf=exam.tfKeys||{},sa=exam.saKeys||{};
   let mcqCorrect=0,tfCorrectSubCount=0,saCorrect=0,tfScore=0;
   for(const q of Object.keys(mcq)) if(a.mcq[q]===mcq[q])mcqCorrect++;
@@ -91,7 +101,11 @@ export function grade(answers, exam) {
   const standard=Object.keys(mcq).length===18 && Object.keys(tf).length===4 && Object.keys(sa).length===6;
   const raw=mcqCorrect*.25+tfScore+saCorrect*(standard?.25:1);
   const max=Object.keys(mcq).length*.25+Object.keys(tf).length+Object.keys(sa).length*(standard?.25:1);
-  return {answers:a,score:exam.practiceOnly?null:Number(raw.toFixed(2)),maxScore:max,
+  const autoScore=Number(raw.toFixed(2)),essayMax=exam.essayMax||0;
+  const pending=essayMax>0 && !exam.practiceOnly && essayScore==null;
+  if(essayScore!=null)requireValue(validEssayPoints(essayScore,essayMax),'Điểm tự luận ngoài giới hạn.');
+  return {answers:a,score:exam.practiceOnly||pending?null:Number((autoScore+(essayScore??0)).toFixed(2)),maxScore:Number((max+essayMax).toFixed(2)),
+    ...(essayMax&&!exam.practiceOnly?{autoScore,essayMax,essayPending:pending,essayScore}:{}),
     mcqCorrect,tfCorrectSubCount,saCorrect,mcqTotal:Object.keys(mcq).length,tfTotalSubCount:Object.keys(tf).length*4,saTotal:Object.keys(sa).length,
     mcqAnswered:Object.keys(a.mcq).length,tfAnsweredSubCount:Object.values(a.tf).reduce((n,v)=>n+Object.keys(v).length,0),saAnswered:Object.keys(a.sa).length};
 }
@@ -110,7 +124,7 @@ export function answerFeedback(answers,exam) {
   return out;
 }
 export function studentSubmission(s,exam=null) {
-  const {gradingKeys,examSnapshot,privateKeys, ...safe}=s;
+  const {gradingKeys,examSnapshot,privateKeys,essayGradedBy, ...safe}=s;
   // Realtime Database omits empty maps when a graded attempt is read back.
   if (s.gradedBy === 'server') {
     safe.answers = {mcq:s.answers?.mcq || {}, tf:s.answers?.tf || {}, sa:s.answers?.sa || {}};

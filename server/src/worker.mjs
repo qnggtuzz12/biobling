@@ -2,7 +2,7 @@ import {saveWord,readWord,withPaper} from './word.mjs';
 import {Store,verifyIdentity} from './firebase.mjs';
 import {social} from './social.mjs';
 import {conditionalResult,snapshotDelta} from './conditional.mjs';
-import {HttpError,requireValue,object,list,text,id,httpsUrl,classesOf,assigned,admin,canAccess,requireAdmin,safeUser,validateKeys,publicExam,cleanAnswers,grade,deadlineMs,studentSubmission} from './domain.mjs';
+import {HttpError,requireValue,object,list,text,id,httpsUrl,classesOf,assigned,admin,canAccess,requireAdmin,safeUser,validateKeys,validEssayPoints,publicExam,cleanAnswers,grade,deadlineMs,studentSubmission} from './domain.mjs';
 
 function abandoned(a,now=Date.now()) {return !a.result && (a.cancelledAt || (Number.isFinite(a.absentSince)?now-a.absentSince>=300000:Number.isFinite(a.lastSeenAt)&&now-a.lastSeenAt>=320000));}
 const cancelledMessage='Lượt làm đã bị hủy vì rời bài quá 5 phút. Hãy bắt đầu lượt mới.';
@@ -36,6 +36,10 @@ function validateExam(input,word=false){
   e.code=id(input.code);e.title=text(input.title,300,true);
   if(word){
     requireValue(Array.isArray(input.targetClassIds));
+    if(input.essayNumbers!==undefined){
+      e.essayNumbers=input.essayNumbers;
+      e.essayMax=input.essayMax;
+    }
     e.format='word';e.rawDocsUrl='';e.embedUrl='';
   }else{
     e.rawDocsUrl=httpsUrl(input.rawDocsUrl);e.embedUrl=httpsUrl(input.embedUrl||input.rawDocsUrl);
@@ -142,6 +146,23 @@ export async function dispatch(path,body,identity,env,store){
     requireAdmin(user);const code=id(body.code);requireValue(typeof body.hidden==='boolean');requireValue(await store.get('exams/'+code),'Không tìm thấy đề.',404);
     await store.put('examHidden/'+identity.uid+'/'+code,body.hidden?true:null);return {ok:true};
   }
+  if(path==='/attempt/essay-grade'){
+    requireAdmin(user);
+    const attemptId=id(body.attemptId),code=id(body.examCode);
+    const target=Object.values(accounts).find(a=>String(a.id)===String(body.userId));
+    requireValue(target?.uid,'Không tìm thấy học viên.',404);
+    const gradedAt=new Date().toISOString(),revision=crypto.randomUUID();
+    const saved=await store.transaction('attempts/'+target.uid+'/'+attemptId,old=>{
+      requireValue(old?.result&&old.uid===target.uid&&old.id===attemptId&&old.examCode===code&&old.result.userId===target.id,'Không tìm thấy lượt nộp.',404);
+      const exam=old.examSnapshot,result=old.result;
+      requireValue(exam.essayNumbers?.length&&!exam.practiceOnly,'Bài này không cần chấm tự luận.');
+      requireValue(validEssayPoints(body.score,exam.essayMax),'Điểm tự luận không hợp lệ.');
+      requireValue((body.revision??null)===(result.essayRevision??null),'Điểm vừa thay đổi. Hãy tải lại bảng điểm.',409);
+      return {...old,result:{...result,...grade(result.answers||{},exam,body.score),
+        essayRevision:revision,essayGradedAt:gradedAt,essayGradedBy:identity.uid}};
+    });
+    return {result:studentSubmission(saved.result,saved.examSnapshot)};
+  }
   if(path==='/exam/regrade') {
     requireAdmin(user);const code=id(body.code),keys={mcqKeys:body.mcqKeys,tfKeys:body.tfKeys,saKeys:body.saKeys};validateKeys(keys);
     const shape=e=>JSON.stringify(['mcqKeys','tfKeys','saKeys'].map(k=>Object.keys(e[k]||{}).sort()));
@@ -153,7 +174,7 @@ export async function dispatch(path,body,identity,env,store){
       requireValue(shape(exam)===shape(keys),'Cấu trúc đề đã thay đổi; không thể chấm lại bằng bộ đáp án này.',409);
       data.regradeHistory??={};data.regradeHistory[revision]={code,at,by:identity.uid,previousRevision:exam.revision||null,previousKeys:{mcqKeys:exam.mcqKeys||{},tfKeys:exam.tfKeys||{},saKeys:exam.saKeys||{}},newKeys:keys};
       data.exams[code]={...exam,...keys,revision,updatedAt:at};
-      const regrade=(result,e)=>({...result,...grade(result.answers||{mcq:{},tf:{},sa:{}},e),previousScore:result.score??null,regradedAt:at,regradedBy:identity.uid,questionStructure:publicExam(e)});
+      const regrade=(result,e)=>({...result,...grade(result.answers||{mcq:{},tf:{},sa:{}},e,result.essayScore??null),previousScore:result.score??null,regradedAt:at,regradedBy:identity.uid,questionStructure:publicExam(e)});
       for(const attempts of Object.values(data.attempts||{}))for(const a of Object.values(attempts||{})){
         if(a.examCode!==code)continue;
         if(shape(a.examSnapshot)!==shape(keys)){skipped++;continue;}
@@ -164,7 +185,7 @@ export async function dispatch(path,body,identity,env,store){
         if(s.examCode!==code)continue;
         const old=data.legacyPrivateKeys?.[sid];
         if(!old||!s.answers||shape({mcqKeys:old.mcq,tfKeys:old.tf,saKeys:old.sa})!==shape(keys)){skipped++;continue;}
-        const e={...exam,...keys,practiceOnly:!!s.practiceOnly};data.legacySubmissions[sid]=regrade(s,e);
+        const e={...exam,...keys,essayMax:undefined,essayNumbers:undefined,practiceOnly:!!s.practiceOnly};data.legacySubmissions[sid]=regrade(s,e);
         data.legacyPrivateKeys[sid]={mcq:keys.mcqKeys,tf:keys.tfKeys,sa:keys.saKeys};graded++;
       }
       data.regradeHistory[revision].counts={graded,active,skipped};return data;
@@ -281,7 +302,7 @@ export function createHandler({identityVerifier=verifyIdentity,storeFactory=env=
     try{
       requireValue(!origin||allowed.includes(origin),'Nguồn yêu cầu không được phép.',403);
       if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
-      if(new URL(request.url).pathname==='/health')return reply({service:'BioBling',wordExams:true,maintenance:env.RELEASE_ENABLED!=='true'});
+      if(new URL(request.url).pathname==='/health')return reply({service:'BioBling',wordExams:true,essayGrading:true,maintenance:env.RELEASE_ENABLED!=='true'});
       requireValue(request.method==='POST','Phương thức không hợp lệ.',405);
       const token=request.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1];
       const identity=await identityVerifier(token,env.FIREBASE_PROJECT);

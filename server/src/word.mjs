@@ -6,6 +6,7 @@ export function cleanPaper(items,exam){
   for(const [type,key] of [['mc','mcqKeys'],['tf','tfKeys'],['short','saKeys']]){
     for(const n of Object.keys(exam[key]||{}))expected.add(type+':'+n);
   }
+  for(const no of exam.essayNumbers||[])expected.add('essay:'+no);
   requireValue(Array.isArray(items)&&items.length===expected.size,'Số câu không khớp với đáp án.');
   let budget=20000;
   function blocks(input,depth=0){
@@ -40,7 +41,7 @@ export function cleanPaper(items,exam){
     return out;
   }
   return items.map((q,i)=>{
-    requireValue(object(q)&&['mc','tf','short'].includes(q.type)&&Number.isInteger(q.no)&&expected.delete(q.type+':'+q.no),'Số câu trùng hoặc thiếu đáp án.');
+    requireValue(object(q)&&['mc','tf','short','essay'].includes(q.type)&&Number.isInteger(q.no)&&expected.delete(q.type+':'+q.no),'Số câu trùng hoặc thiếu đáp án.');
     const labels=q.type==='mc'?'ABCD':q.type==='tf'?'abcd':'';
     requireValue(Array.isArray(q.options)&&q.options.length===labels.length,'Câu hỏi chưa đủ lựa chọn.');
     const options=q.options.map((o,j)=>{
@@ -53,6 +54,9 @@ export function cleanPaper(items,exam){
 export async function saveWord(body,user,store,validateExam){
   requireAdmin(user);
   const exam=validateExam(body.exam,true);
+  requireValue(Array.isArray(body.items)&&body.items.length<=200,'Đề cần từ 1 đến 200 câu.');
+  const essays=body.items.filter(item=>item?.type==='essay');
+  requireValue(essays.length===(exam.essayNumbers?.length||0),'Số câu tự luận không khớp.');
   const current=await store.get('exams/'+exam.code);
   if(body.creating===true)requireValue(!current,'Mã đề đã tồn tại. Hãy dùng mã khác.',409);
   else requireValue(body.creating===false&&current?.wordId&&!current.archived&&current.revision===body.revision,'Đề đã thay đổi. Hãy mở lại để sửa.',409);
