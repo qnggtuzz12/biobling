@@ -2,6 +2,14 @@
 'use strict';
 const trigger=document.getElementById('adminWordImportPreview');
 if(!trigger)return;
+// Keep the legacy dialog for editing existing link-based exams only.
+const createButton=trigger.closest('#adminExamBtnContainer')?.querySelector('button[onclick="openCreateExamModal()"]');
+if(createButton){
+  trigger.className=createButton.className;
+  trigger.innerHTML='<i class="fa-solid fa-circle-plus" aria-hidden="true"></i> Thêm đề thi mới';
+  trigger.setAttribute('aria-haspopup','dialog');
+  createButton.remove();
+}
 // This deferred module installs Word support after the classic exam scripts.
 // Existing documents continue to use the original room, timer and grading hooks.
 function installWordRoom(){
@@ -112,7 +120,7 @@ window.renderWordExam=function(exam){
 let dialog,closeButton,prepareEditor,editTarget;
 window.editWordExam=exam=>{editTarget=exam;trigger.click();editTarget=null;};
 trigger.addEventListener('click', () => {
- if (trigger.closest('#adminExamBtnContainer') && currentUser?.role !== 'admin') return;
+ if (trigger.closest('#adminExamBtnContainer') && (currentUser?.role !== 'admin'||currentUser.status!=='approved')) return;
  if(!dialog){
   const host=document.createElement('div');document.body.append(host);
   const surface=host.attachShadow({mode:'open'});
@@ -275,7 +283,17 @@ input[type=checkbox]{width:17px;height:17px;flex:none;margin:0;accent-color:var(
 .minutes-field{display:flex;flex:1.6;margin:0;padding:6px 10px;color:var(--muted);font-size:13px}
 .minutes-field input{width:100%;min-width:42px;font:inherit;font-size:14px;font-weight:500;outline:0;color:var(--ink);border:0;background:transparent;padding:0}
 .deadline .hint{font-size:12px;margin-left:5px}.deadline input{width:100%}
-.practice{margin-top:8px}#linked{margin-top:8px}#linked small{display:block;margin:8px 0}
+.practice{margin-top:8px}
+#linked{border:1px solid var(--line);margin:18px 0 0;padding:0 14px;border-radius:9px}
+#linked:not([open]):hover{background:var(--mint-2);border-color:var(--control)}
+#linked[open]{border:0;margin:0;padding:0}
+#linked[open] summary{width:fit-content;margin-top:-8px;margin-bottom:12px}
+#linked[open] summary .ico:last-child,#linked[open] .choose-docs,#linked:not([open]) .choose-word{display:none}
+#linked small{display:block;margin:8px 0}
+#editor:has(#linked[open]) :is(.upload,#answerPanel),#editor:has(#linked[open])+#result{display:none}
+#docAudit{margin:14px 0 0;overflow-wrap:anywhere}
+#linked .keys-head{flex-wrap:wrap}
+#linked .key-grid textarea{min-height:134px}
 .stats{margin:16px 0;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border:1px solid var(--line);border-radius:10px;padding:14px 0}
 .stat{font-size:13px;color:var(--muted);background:white;padding:0 14px;border:0;border-radius:0}
 .stat+.stat{border-left:1px solid var(--line)}.stat strong{font-size:22px;font-weight:650;color:var(--green);margin-bottom:4px}
@@ -369,7 +387,7 @@ footer{border-top:1px solid var(--line)}
   "play": "M6 3l14 9-14 9z"
 };
   const icon=name=>'<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[name]+'"/></svg>';
-  const title=make('h1','','Nhập đề từ Word');title.id='word-dialog-title';title.tabIndex=-1;title.autofocus=true;
+  const title=make('h1','','Thêm đề thi mới');title.id='word-dialog-title';title.tabIndex=-1;title.autofocus=true;
   const note=make('small');note.innerHTML='BioBling '+icon('next')+' Phòng Khảo Thí';
   heading.append(note,title);
   closeButton=make('button','close-editor');closeButton.type='button';
@@ -384,7 +402,7 @@ footer{border-top:1px solid var(--line)}
 <section class="paper" aria-label="Nội dung đề">
 <div class="upload">
 <div class="section-title">
-  <h2 id="uploadTitle">${icon('file')}Tệp đề thi</h2>
+  <h2 id="uploadTitle">${icon('file')}Nhập đề từ Word</h2>
   <button class="link" id="downloadSample">${icon('download')}Tải mẫu Word</button>
 </div>
 <div class="drop" id="drop">
@@ -412,6 +430,22 @@ footer{border-top:1px solid var(--line)}
     <p>Đặt từng lựa chọn A, B, C, D hoặc từng ý a), b), c), d) trên dòng riêng. Nhập đáp án sau khi tải tệp để học sinh không thấy lời giải.</p>
   </details>
 </div>
+<details id="linked">
+  <summary>${icon('link')}<span class="choose-docs">Tạo bằng Google Docs hoặc PDF</span><span class="choose-word">Quay lại nhập đề từ Word</span>${icon('next')}</summary>
+  <h2>${icon('file')}Đề từ Google Docs hoặc PDF</h2>
+  <label class="field">Liên kết đề thi<input type="url" id="docUrl" placeholder="https://docs.google.com/…" aria-describedby="docHelp"></label>
+  <small id="docHelp">Dùng bản không có đáp án và bật quyền xem cho học viên. Không cần tải tệp Word.</small>
+  <div class="section-title keys-head"><h2>${icon('key')}Đáp án</h2>
+    <button type="button" class="link" id="copyWordKeys" hidden>Lấy đáp án đã nhập từ Word</button>
+    <button type="button" class="link" id="docPreset">Điền mẫu THPT (18 + 4 + 6)</button>
+  </div>
+  <div class="key-grid">
+    <label class="field">Trắc nghiệm<textarea id="docMc" spellcheck="false" placeholder="1. A  2. B  3. C"></textarea></label>
+    <label class="field">Đúng/sai<textarea id="docTf" spellcheck="false" placeholder="1: ĐSSĐ  2: SĐĐS"></textarea></label>
+    <label class="field">Trả lời ngắn<textarea id="docSa" spellcheck="false" placeholder="1: 0,25&#10;2: 12"></textarea></label>
+  </div>
+  <p id="docAudit" role="status" tabindex="-1"></p>
+</details>
 <section id="answerPanel" hidden>
 <div class="stats">
   <div class="stat"><strong id="mcCount">0</strong> Trắc nghiệm</div>
@@ -450,9 +484,6 @@ footer{border-top:1px solid var(--line)}
 </div>
 <label class="check practice"><input type="checkbox" id="practice">Luyện tập, không tính điểm</label>
 <p class="notice" id="modeNotice" hidden></p>
-<details id="linked"><summary>${icon('link')}Đăng kèm Google Docs hoặc PDF ${icon('next')}</summary>
-<label class="field">Liên kết đề cho học viên<input type="url" id="docUrl" placeholder="https://docs.google.com/…"></label>
-<small>Học viên sẽ đọc tài liệu ở liên kết này và làm trên phiếu trả lời. Hãy dùng bản không có đáp án.</small></details>
 </aside>
 
 </div>
@@ -910,6 +941,49 @@ function populateClasses(ids){
   if(!classDatabase.length)$('classes').textContent='Chưa có lớp học. Hãy tạo lớp trước khi đăng.';
   $('selectAll').disabled=!classDatabase.length;
 }
+const usingDocs=()=>!editing&&$('linked').open;
+const docFields=['docMc','docTf','docSa'];
+function docAnswers(){
+  const [rawMcq,rawTf,rawSa]=docFields.map(id=>$(id).value.trim());
+  const {mcqKeys,tfKeys,saKeys,errors}=parseExamAnswerKeys(rawMcq,rawTf,rawSa);
+  const counts=[mcqKeys,tfKeys,saKeys].map(part=>Object.keys(part).length);
+  const total=counts.reduce((a,b)=>a+b,0);
+  if(total>200||[mcqKeys,tfKeys,saKeys].some(part=>Object.keys(part).some(n=>+n>999)))
+    errors.push('Tối đa 200 câu, đánh số từ 1 đến 999.');
+  if(Object.values(saKeys).some(v=>v.length>300))errors.push('Mỗi đáp án ngắn tối đa 300 ký tự.');
+  const summary=counts[0]+' trắc nghiệm · '+counts[1]+' đúng/sai · '+counts[2]+' trả lời ngắn';
+  $('docAudit').className=errors.length?'error':'hint';
+  $('docAudit').textContent=errors.join(' ')||(total?summary:'Nhập đáp án cho các phần có trong đề.');
+  return {answers:{rawMcq,rawTf,rawSa,mcqKeys,tfKeys,saKeys},total,errors};
+}
+const canReplaceKeys=()=>!docFields.some(id=>$(id).value.trim())||confirm('Thay các đáp án đã nhập ở phần liên kết?');
+$('copyWordKeys').onclick=()=>{
+  if(!state||!grading().valid||!canReplaceKeys())return;
+  const g=grading();
+  for(const [i,key] of ['mc','tf','sa'].entries()){
+    $(docFields[i]).value=Array.from(g[key].map,([n,v])=>n+': '+(key==='tf'?v.replaceAll('D','Đ'):v)).join('\n');
+  }
+  dirty=true;syncSettings();
+};
+$('docPreset').onclick=()=>{
+  if(!canReplaceKeys())return;
+  fillAdminPreset18_4_6();
+  ['inpAdminMcqKeys','inpAdminTfKeys','inpAdminSaKeys'].forEach((id,i)=>$(docFields[i]).value=document.getElementById(id).value);
+  if(!timeSet)$('minutes').value=document.getElementById('inpAdminExamTime').value;
+  dirty=true;syncSettings();
+};
+$('linked').ontoggle=()=>{
+  if(!dialog.open||editing)return;
+  if(usingDocs()){
+    backToKeys.hidden=true;
+    $('copyWordKeys').hidden=!state||!grading().valid;
+    if(!$('code').value.trim())$('code').value=lastCode='BIO_'+Date.now().toString(36).toUpperCase();
+    $('docUrl').focus({preventScroll:true});
+  }
+  syncSettings();
+  if(!usingDocs()&&!state)message('Chọn tệp Word để bắt đầu.');
+  scroll.scrollTop=0;
+};
 function syncSettings(){
   const free=$('unlimited').checked;
   $('minutes').disabled=free;
@@ -922,7 +996,15 @@ function syncSettings(){
   $('classTotal').title=$('classTotal').textContent;
   $('classCount').textContent='Đã chọn '+n+'/'+classDatabase.length+' lớp';
   $('selectAll').textContent=n&&n===classDatabase.length?'Bỏ chọn':'Chọn tất cả';
-  $('publish').disabled=saving||!state;
+  $('tryBtn').hidden=usingDocs();
+  $('publish').disabled=saving||(!state&&!usingDocs());
+  if(usingDocs()){
+    const {total,errors}=docAnswers();
+    if(errors.length)return message('Kiểm tra lại đáp án trong đề liên kết.',true);
+    if(!safeWebUrl($('docUrl').value))return message('Dán liên kết Google Docs hoặc PDF.');
+    if(!total)return message('Nhập đáp án để đăng đề.');
+    return message(n? n+' lớp · '+total+' câu · '+(free?'Vô hạn':$('minutes').value+' phút'):'Chọn lớp để đăng đề.');
+  }
   if(!state)return;
   const g=grading();
   if(state.pendingCount)return message('Còn '+state.pendingCount+' mục cần xử lý trong phần nhập Word.',true);
@@ -1108,7 +1190,8 @@ prepareEditor=async exam=>{
   $('tryBtn').disabled=true;
   $('questions').replaceChildren();
   $('linked').hidden=!!exam;$('linked').open=false;$('docUrl').value='';
-  title.textContent=exam?'Chỉnh sửa đề Word':'Nhập đề từ Word';
+  for(const id of docFields)$(id).value='';
+  title.textContent=exam?'Chỉnh sửa đề Word':'Thêm đề thi mới';
   $('publishLabel').textContent=exam?'Lưu thay đổi':'Đăng đề';
   $('code').disabled=!!exam;$('code').value=exam?.code||'';
   $('title').value=exam?.title||'';$('minutes').value=exam?.timeLimit||45;
@@ -1122,8 +1205,8 @@ prepareEditor=async exam=>{
     try{
       const status=await BioBling.call('/health');
       if(request===stamp&&dialog.open&&!status.wordExams){
-        $('modeNotice').hidden=false;$('linked').open=true;
-        $('modeNotice').textContent='Máy chủ hiện cần liên kết Docs/PDF để đăng. Đáp án và thiết lập lớp được lấy từ biểu mẫu này.';
+        $('modeNotice').hidden=false;
+        $('modeNotice').textContent='Máy chủ hiện chỉ hỗ trợ đăng bằng liên kết Google Docs hoặc PDF.';
       }
     }catch{/* A transient failure does not prevent editing or retrying a save. */}
     return;
@@ -1142,7 +1225,11 @@ function closeEditor(){
 }
 closeButton.onclick=closeEditor;
 dialog.oncancel=e=>{if(!student){e.preventDefault();closeEditor();}else{e.preventDefault();endStudent();}};
-dialog.addEventListener('close',()=>{stamp++;state=null;$('readList').replaceChildren();$('issueList').replaceChildren();$('questions').replaceChildren();for(const k of ['keyMc','keyTf','keySa'])$(k).value='';});
+dialog.addEventListener('close',()=>{
+  stamp++;state=null;
+  for(const id of ['readList','issueList','questions','docAudit'])$(id).replaceChildren();
+  for(const id of ['keyMc','keyTf','keySa','docUrl',...docFields])$(id).value='';
+});
 $('selectAll').onclick=()=>{
   const all=selected().length===classDatabase.length;
   $('classes').querySelectorAll('input').forEach(el=>el.checked=!all);dirty=true;syncSettings();
@@ -1150,17 +1237,30 @@ $('selectAll').onclick=()=>{
 surface.querySelectorAll('[data-time]').forEach(b=>b.onclick=()=>{timeSet=true;$('minutes').value=b.dataset.time;dirty=true;syncSettings();});
 $('editor').addEventListener('input',()=>{dirty=true;syncSettings();});
 $('publish').onclick=async()=>{
-  if(saving||!state||student||!requireAdmin())return;
+  if(saving||(!state&&!usingDocs())||student||!requireAdmin())return;
   const invalid=(key,msg)=>{
     const el=$(key);el.scrollIntoView({block:'center'});el.focus({preventScroll:true});message(msg,true);
   };
   const code=$('code').value.trim(), name=$('title').value.trim(), targetClassIds=selected(),time=Number($('minutes').value);
   const isUnlimited=$('unlimited').checked,deadline=$('deadline').value;
-  const g=grading();
-  if(state.pendingCount)return invalid('warnBox','Hãy xử lý '+state.pendingCount+' mục trước khi đăng.');
-  if(state.structural||state.mediaIncomplete||roster('essay').length)return invalid('warnBox','Cần sửa phần bị thiếu hoặc tách câu tự luận trước khi đăng.');
-  if(state.items.length>200||state.items.some(q=>q.no<1||q.no>999))return invalid('filename','Tối đa 200 câu, đánh số từ 1 đến 999.');
-  if(!g.valid){state.showMissing=true;update();return invalid(g.mc.err.length?'keyMc':g.tf.err.length?'keyTf':'keySa','Vui lòng kiểm tra các đáp án còn thiếu hoặc sai định dạng.');}
+  const link=usingDocs()?safeWebUrl($('docUrl').value):'';
+  let answerData;
+  if(usingDocs()){
+    if(!link)return invalid('docUrl','Dùng liên kết HTTPS hợp lệ.');
+    const {answers,total,errors}=docAnswers();
+    if(errors.length)return invalid('docAudit','Kiểm tra lại đáp án trước khi đăng.');
+    if(!total)return invalid('docMc','Hãy nhập ít nhất một đáp án.');
+    answerData=answers;
+  }else{
+    const g=grading();
+    if(state.pendingCount)return invalid('warnBox','Hãy xử lý '+state.pendingCount+' mục trước khi đăng.');
+    if(state.structural||state.mediaIncomplete||roster('essay').length)return invalid('warnBox','Cần sửa phần bị thiếu hoặc tách câu tự luận trước khi đăng.');
+    if(state.items.length>200||state.items.some(q=>q.no<1||q.no>999))return invalid('filename','Tối đa 200 câu, đánh số từ 1 đến 999.');
+    if(!g.valid){state.showMissing=true;update();return invalid(g.mc.err.length?'keyMc':g.tf.err.length?'keyTf':'keySa','Vui lòng kiểm tra các đáp án còn thiếu hoặc sai định dạng.');}
+    answerData={mcqKeys:Object.fromEntries(g.mc.map),saKeys:Object.fromEntries(g.sa.map),
+      tfKeys:Object.fromEntries([...g.tf.map].map(([n,v])=>[n,Object.fromEntries(Array.from('abcd',(k,i)=>[k,v[i]==='D'?'Đ':'S']))])),
+      rawMcq:$('keyMc').value.trim(),rawTf:$('keyTf').value.trim(),rawSa:$('keySa').value.trim()};
+  }
   if(!name)return invalid('title','Nhập tên đề.');
   if(!/^[A-Za-z0-9_-]{1,100}$/.test(code))return invalid('code','Mã đề chỉ gồm chữ không dấu, số, dấu gạch ngang và gạch dưới.');
   if(!editing&&examsList.some(e=>e.code===code))return invalid('code','Mã đề đã tồn tại. Hãy chọn mã khác.');
@@ -1171,13 +1271,9 @@ $('publish').onclick=async()=>{
   if(!isUnlimited&&(!Number.isInteger(time)||time<1||time>600))return invalid('minutes','Thời lượng phải từ 1 đến 600 phút.');
   if(!$('deadline').validity.valid||deadline&&!(Date.parse(deadline+':00+07:00')>Date.now()))return invalid('deadline','Hạn nộp phải ở tương lai theo giờ Việt Nam.');
   const exam={code,title:name,targetClassIds,targetClassId:targetClassIds[0],timeLimit:isUnlimited?45:time,isUnlimited,practiceOnly:$('practice').checked,deadline,
-    mcqKeys:Object.fromEntries(g.mc.map),saKeys:Object.fromEntries(g.sa.map),
-    tfKeys:Object.fromEntries([...g.tf.map].map(([n,v])=>[n,Object.fromEntries(Array.from('abcd',(k,i)=>[k,v[i]==='D'?'Đ':'S']))])),
-    rawMcq:$('keyMc').value.trim(),rawTf:$('keyTf').value.trim(),rawSa:$('keySa').value.trim()};
-  const link=!editing&&$('docUrl').value.trim();
+    ...answerData};
   if(link){
-    exam.rawDocsUrl=safeWebUrl(link);
-    if(!exam.rawDocsUrl){$('linked').open=true;return invalid('docUrl','Dùng liên kết HTTPS hợp lệ.');}
+    exam.rawDocsUrl=link;
     exam.embedUrl=convertDocsToPreview(exam.rawDocsUrl)||exam.rawDocsUrl;
   }
   const payload={exam,creating:!editing,revision:editing?.revision,...(link?{}:{items:state.items})};
@@ -1194,9 +1290,9 @@ $('publish').onclick=async()=>{
     try{await BioBling.refresh({after:true});selectExamClassFilter(targetClassIds[0]);}
     catch{showToast('Đã lưu đề. Hãy tải lại danh sách để xem.');}
   }catch(e){
-    if(e.status===404&&!link&&!editing){$('linked').open=true;message('Máy chủ chưa hỗ trợ lưu trực tiếp tệp Word. Bạn có thể dùng liên kết Docs/PDF bên dưới phần thiết lập.',true);$('docUrl').scrollIntoView({block:'center'});}
+    if(e.status===404&&!link&&!editing){message('Máy chủ chưa hỗ trợ lưu trực tiếp tệp Word. Hãy chọn Tạo bằng Google Docs hoặc PDF.',true);$('linked').scrollIntoView({block:'center'});}
     else message(e.message||'Chưa lưu được đề. Hãy thử lại.',true);
-  }finally{saving=false;scroll.inert=false;closeButton.disabled=false;$('publish').disabled=!state;$('tryBtn').disabled=!state||!grading().valid;}
+  }finally{saving=false;scroll.inert=false;closeButton.disabled=false;$('publish').disabled=!state&&!usingDocs();$('tryBtn').disabled=!state||!grading().valid;}
 };
 
 
@@ -1386,7 +1482,7 @@ backToKeys.onclick=()=>{
   $('keysHeading').scrollIntoView({block:'center'});$('keysHeading').focus({preventScroll:true});
 };
 const reviewObserver=new IntersectionObserver(()=>{
-  backToKeys.hidden=!state||student||$('result').hidden||$('answerPanel').getBoundingClientRect().bottom>scroll.getBoundingClientRect().top;
+  backToKeys.hidden=!state||student||usingDocs()||$('result').hidden||$('answerPanel').getBoundingClientRect().bottom>scroll.getBoundingClientRect().top;
 },{root:scroll,threshold:0});
 reviewObserver.observe($('answerPanel'));
 $('downloadSample').onclick=()=>save(sampleBytes(),'BioBling-Mau-18-4.docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document');
@@ -1403,7 +1499,7 @@ $('export').onclick=()=>{
   save(JSON.stringify(v,null,2),'BioBling-De-nhap.json','application/json');
 };
 $('tryBtn').onclick=()=>{
-  if(!grading().valid)return;
+  if(usingDocs()||!state||!grading().valid)return;
   student=true;scored=false;answers={};marks=new Set();
   const dialog=$('student').closest('dialog');if(dialog)dialog.classList.add('preview-taking');
   document.body.classList.add('bb-offline-taking');
