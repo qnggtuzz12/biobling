@@ -348,6 +348,12 @@ footer{border-top:1px solid var(--line)}
 
 `;
   style.textContent+=`
+#wordNumbers{margin:12px 0;padding:0 14px 0;background:#f3f7f5;color:#174731;border:1px solid #c6ded0;border-radius:10px;font-size:14px}
+#wordNumbers summary{padding:12px 0;cursor:pointer;font-weight:650}
+#wordNumbers p{margin:0 0 8px;color:var(--ink)}
+#numberRows{padding-bottom:12px;font-variant-numeric:tabular-nums}
+#numberRows strong{display:block;margin-top:10px}
+.number-line{display:grid;grid-template-columns:35% 1fr;gap:6px;border-top:1px solid #d7e4db;padding:5px 0;color:var(--ink)}
 #readSummary{margin:14px 0;padding:0 14px;color:#15563a;background:#edf8f1;border:1px solid #c6e6d0;border-radius:12px}
 #readSummary summary{cursor:pointer;padding:12px 0;font-weight:600;line-height:1.6}
 #readList{max-height:440px;overflow:auto}
@@ -454,6 +460,11 @@ footer{border-top:1px solid var(--line)}
 </div>
 <div class="warn" id="warnBox" tabindex="-1" hidden><strong id="issueTitle"></strong><ul id="warnings"></ul><div id="issueList"></div></div>
 <details id="readSummary" hidden><summary></summary><div id="readList"></div></details>
+<details id="wordNumbers" hidden>
+  <summary>Đã đánh số lại theo loại câu · Đối chiếu với Word</summary>
+  <p>Nhập đáp án theo số trên BioBling ở cột trái. Cột phải là vị trí trong tệp gốc.</p>
+  <div id="numberRows"></div>
+</details>
 <div class="section-title keys-head"><h2 id="keysHeading" tabindex="-1">${icon('key')}Đáp án</h2><span id="keyProgress"></span></div>
 <div class="key-grid">
   <label id="mcField" class="field"><span>Trắc nghiệm <span id="mcRange"></span></span><textarea id="keyMc" spellcheck="false" aria-describedby="mcError"></textarea><span id="mcError" class="error"></span></label>
@@ -561,8 +572,40 @@ function rangeBlocks(row,from=0,to=row.text.length){
 }
 // Symbols survive rangeBlocks() but stay out of the published exam and JSON export.
 const mathGroup=Symbol('equation');
+// Exercise sheets can restart numbering and mix formats under each "Dạng".
+function numberTopicQuestions(out,sources){
+  const counts={}, seen=new Set(), maps=[];
+  for(const q of out.items){
+    const source=sources.get(q);
+    if(source.infer && q.type==='mc'){
+      const prompt=fold(q.body.map(b=>b.text||' ').join(''));
+      if(q.options.length===4 && source.lower==='abcd'){
+        q.type='tf';
+        for(const o of q.options)o.letter=o.letter.toLowerCase();
+      }else if(!q.options.length){
+        // Do not silently accept broken multiple choice questions or partial options.
+        const mapTask=/\blap ban do (?:di truyen|nhiem sac the|gene)\b/.test(prompt);
+        if(mapTask || /\b(?:bao nhieu|viet so tu nho den lon)\b/.test(prompt)){
+          q.type='short';
+          if(mapTask)maps.push(q);
+        }
+      }
+    }
+    const key=source.group+':'+q.type+':'+q.no;
+    if(seen.has(key))out.duplicates.push(source.name+' · Câu '+q.no+' bị lặp trong cùng mục. Hãy kiểm tra số câu trong Word.');
+    seen.add(key);
+    counts[q.type]=(counts[q.type]||0)+1;
+    q.no=counts[q.type];
+    out.origins.set(q,{name:source.name,no:source.no});
+  }
+  if(maps.length)out.warnings.push('Câu '+maps.map(q=>q.no).join(', ')+' phần trả lời ngắn yêu cầu lập bản đồ. Hãy thống nhất cách ghi với học viên. Hệ thống so khớp đáp án bằng chữ, không chấm hình vẽ hoặc tự nhận ra thứ tự đảo ngược.');
+}
+
+
 function splitParts(paras){
   const out={items:[],warnings:[],extras:[]};let mode='mc',q=null,dest=null;
+  const sources=new Map();
+  let topic='',explicit=false;
   // Only classify illustrations automatically when a distinct lesson precedes an
   // explicit exercise heading. Keep anything after that boundary for review.
   let lesson=false, boundary=-1, sections=0;
@@ -604,10 +647,10 @@ function splitParts(paras){
         if(c.blocks.some(b=>b.table))return null;
         const row=rowFromBlocks(c.blocks);
         const match=/^\s*([A-Da-d])[.)](?=\s|\uFFFC|$)\s*/.exec(row.text);
-        return match?{letter:letterOf(match[1]),blocks:rangeBlocks(row,match[0].length)}:null;
+        return match?{raw:match[1],letter:letterOf(match[1]),blocks:rangeBlocks(row,match[0].length)}:null;
       });
       if(expected && labeled.length===expected.length && labeled.every((v,i)=>v&&v.letter===expected[i]&&bodyExists(v.blocks))){
-        for(const v of labeled){newOption(v.letter);append(dest,v.blocks);}
+        for(const v of labeled){sources.get(q).lower+=v.raw;newOption(v.letter);append(dest,v.blocks);}
       }else append(dest,[{table:para.table}]);
       continue;
     }
@@ -617,6 +660,12 @@ function splitParts(paras){
       break;
     }
     if(/^[-–—\s]*het[-–—.\s]*$/.test(k))break;
+    const heading=/^dang\s*(\d{1,3})\s*(?:[.:)–—-]|$)/.exec(k);
+    if(heading && k.length<180 && !text.includes(imageMark)){
+      topic='Dạng '+Number(heading[1]);
+      q=null;dest=null;
+      continue;
+    }
     // A topic heading between complete questions is not part of option D.
     if(/^[a-d][.)]\s+cau hoi (ve|phan|chu de)\b/.test(k)&&k.length<140&&
        (!q||!alphabet()||q.options.length===4)&&!text.includes(imageMark)){
@@ -632,12 +681,13 @@ function splitParts(paras){
         else if(/^phan\s+(ii|2)\b/.test(k))next='tf';
         else next='mc';
       }
-      if(next){mode=next;q=null;dest=null;continue;}
+      if(next){explicit=true;mode=next;q=null;dest=null;continue;}
     }
     const m=/^\s*Câu\s*(\d{1,4})\s*[.):\-]?\s*/iu.exec(text);
     const start=m?m[0].length:0;
     if(m){
       q={id:out.items.length+1,type:mode,no:Number(m[1]),body:[],options:[]};
+      sources.set(q,{name:topic||'Mở đầu',group:topic,no:q.no,infer:!!topic&&!explicit,lower:''});
       out.items.push(q);dest=q.body;
     }
     if(!q){if(text.includes(imageMark)||para.blocks?.some(b=>b.problem||b[mathGroup]))extra(para.blocks,index);continue;}
@@ -650,11 +700,17 @@ function splitParts(paras){
       const letter=letterOf(mark[2]);
       if(expected[q.options.length]!==letter)continue;
       append(dest,rangeBlocks(para,from,start+mark.index));
+      sources.get(q).lower+=mark[2];
       newOption(letter);from=start+mark.index+mark[0].length;
     }
     append(dest,rangeBlocks(para,from));
   }
 
+  if(topic && out.items.some(item=>sources.get(item).group)){
+    out.origins=new Map();
+    out.duplicates=[];
+    numberTopicQuestions(out,sources);
+  }
   return out;
 }
 function shapeWarnings(items){
@@ -1030,7 +1086,7 @@ function shortKeys(){
 function renderIssues(){
   const paper=state, list=$('issueList'), summary=$('readSummary'), log=$('readList');
   list.replaceChildren();log.replaceChildren();
-  const structure=shapeWarnings(paper.items);
+  const structure=[...(paper.duplicates||[]),...shapeWarnings(paper.items)];
   paper.structural=structure.length>0;
   paper.warnings=[...paper.sourceWarnings,...structure];
   $('warnings').replaceChildren(...paper.warnings.map(w=>make('li','',w)));
@@ -1152,9 +1208,39 @@ function renderIssues(){
   summary.querySelector('summary').textContent=notes.join(' · ')+' · Xem lại';
 }
 
+function displayWordNumbers(paper){
+  const panel=$('wordNumbers'),rows=$('numberRows');
+  panel.hidden=!paper.origins?.size;
+  panel.open=false;
+  rows.replaceChildren();
+  if(panel.hidden)return;
+  const range=(a,b)=>a===b?String(a):a+'–'+b;
+  for(const type of Object.keys(labels)){
+    const group=roster(type);
+    if(!group.length)continue;
+    const runs=[];
+    for(const q of group){
+      const origin=paper.origins.get(q);
+      const prev=runs.at(-1);
+      if(prev && prev.name===origin.name && prev.last+1===origin.no){
+        prev.last=origin.no;
+        prev.end=q.no;
+      }else runs.push({name:origin.name,first:origin.no,last:origin.no,start:q.no,end:q.no});
+    }
+    rows.append(make('strong','',labels[type]));
+    for(const r of runs){
+      const line=make('div','number-line');
+      line.append(make('span','','Câu '+range(r.start,r.end)),make('span','',r.name+' · Câu '+range(r.first,r.last)));
+      rows.append(line);
+    }
+  }
+}
+
+
 function showPaper(parsed,name,mc='',tf='',sa=''){
   state=parsed;student=false;scored=false;answers={};
   parsed.sourceWarnings=parsed.warnings;
+  displayWordNumbers(parsed);
   $('filename').textContent=name;$('editor').classList.add('loaded');
   $('chooseLabel').textContent='Đổi tệp';
   $('fileHelp').textContent=parsed.items.length+' câu hỏi';
@@ -1396,6 +1482,8 @@ function show(){
       const card=make('article','question');
       card.id='student-card-'+q.id;card.tabIndex=-1;
       const head=make('div','question-head');head.append(make('div','qtag','CÂU '+q.no));card.append(head);
+      const origin=state.origins?.get(q);
+      if(!student&&origin)head.append(make('span','hint','Word · '+origin.name+' · Câu '+origin.no));
       if(student&&!scored&&['mc','tf','short'].includes(q.type)){
         const flag=make('button','review-flag');flag.type='button';
         const paint=()=>{const marked=marks.has(q.id);flag.replaceChildren(tagFlag(),document.createTextNode(marked?'Đã đánh dấu':'Xem lại sau'));
