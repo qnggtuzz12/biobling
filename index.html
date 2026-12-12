@@ -3596,15 +3596,15 @@
       <div style="background:linear-gradient(90deg, #eff6ff 0%, #f0fdf4 100%); border:1px solid #bfdbfe; border-radius:13px; padding:10px 14px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
           <strong style="font-size:12px; color:#1e3a8a;"><i class="fa-solid fa-bullhorn"></i> Phát tín hiệu toàn phòng thi:</strong>
-          <button type="button" class="pill" style="padding:4px 9px; font-size:11.5px;" onclick="broadcastSignalToAllActive('🔥', 'emote')">🔥 Thả lửa</button>
-          <button type="button" class="pill" style="padding:4px 9px; font-size:11.5px;" onclick="broadcastSignalToAllActive('👏', 'emote')">👏 Vỗ tay</button>
-          <button type="button" class="pill" style="padding:4px 9px; font-size:11.5px;" onclick="broadcastSignalToAllActive('❤️', 'emote')">❤️ Thả tim</button>
-          <button type="button" class="pill" style="padding:4px 9px; font-size:11.5px;" onclick="broadcastSignalToAllActive('⚡ Tăng tốc lên các em ơi!', 'banner')">⚡ Nhắc tăng tốc</button>
-          <button type="button" class="pill" style="padding:4px 9px; font-size:11.5px;" onclick="broadcastSignalToAllActive('👀 Đọc kỹ đề và kiểm tra lại các câu bỏ trống trước khi nộp nhé!', 'banner')">👀 Nhắc rà soát bài</button>
+          <button type="button" class="pill" style="padding:4px 9px; font-size:11.5px;" data-live-send="all" onclick="broadcastSignalToAllActive('🔥', 'emote')">🔥 Thả lửa</button>
+          <button type="button" class="pill" style="padding:4px 9px; font-size:11.5px;" data-live-send="all" onclick="broadcastSignalToAllActive('👏', 'emote')">👏 Vỗ tay</button>
+          <button type="button" class="pill" style="padding:4px 9px; font-size:11.5px;" data-live-send="all" onclick="broadcastSignalToAllActive('❤️', 'emote')">❤️ Thả tim</button>
+          <button type="button" class="pill" style="padding:4px 9px; font-size:11.5px;" data-live-send="all" onclick="broadcastSignalToAllActive('⚡ Tăng tốc lên các em ơi!', 'banner')">⚡ Nhắc tăng tốc</button>
+          <button type="button" class="pill" style="padding:4px 9px; font-size:11.5px;" data-live-send="all" onclick="broadcastSignalToAllActive('👀 Đọc kỹ đề và kiểm tra lại các câu bỏ trống trước khi nộp nhé!', 'banner')">👀 Nhắc rà soát bài</button>
         </div>
         <form onsubmit="handleBroadcastCustomSignal(event)" style="display:flex; gap:6px; flex:1; min-width:240px; max-width:380px;">
           <input type="text" id="inpBroadcastSignalAll" placeholder="Nhập thông báo nhỏ chạy ngang màn hình tất cả HV..." style="flex:1; padding:6px 11px; border:1px solid #93c5fd; border-radius:99px; font-size:12px; background:#fff;">
-          <button type="submit" class="primary" style="padding:6px 13px; border-radius:99px; font-size:11.5px; background:#2563eb; border-color:#2563eb; white-space:nowrap;">
+          <button type="submit" data-live-send="all" class="primary" style="padding:6px 13px; border-radius:99px; font-size:11.5px; background:#2563eb; border-color:#2563eb; white-space:nowrap;">
             Phát tất cả
           </button>
         </form>
@@ -3769,16 +3769,16 @@
 
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
         <span style="font-size:11px;color:#cbd5e1;font-weight:700;">Thả Emote:</span>
-        <button type="button" class="emote-quick-btn" onclick="sendMentorSignalToTarget(spectatingSessionKey, '🔥', 'emote')" title="Thả lửa khích lệ">🔥</button>
-        <button type="button" class="emote-quick-btn" onclick="sendMentorSignalToTarget(spectatingSessionKey, '👏', 'emote')" title="Vỗ tay khen ngợi">👏</button>
-        <button type="button" class="emote-quick-btn" onclick="sendMentorSignalToTarget(spectatingSessionKey, '❤️', 'emote')" title="Thả tim">❤️</button>
-        <button type="button" class="emote-quick-btn" onclick="sendMentorSignalToTarget(spectatingSessionKey, '⚡', 'emote')" title="Tăng tốc">⚡</button>
-        <button type="button" class="emote-quick-btn" onclick="sendMentorSignalToTarget(spectatingSessionKey, '🎯', 'emote')" title="Chính xác">🎯</button>
-        <button type="button" class="emote-quick-btn" onclick="sendMentorSignalToTarget(spectatingSessionKey, '👀', 'emote')" title="Chú ý kỹ câu này">👀</button>
+        <button type="button" class="emote-quick-btn" data-live-send="🔥" onclick="sendMentorSignalToTarget(spectatingSessionKey, '🔥', 'emote')" title="Thả lửa khích lệ">🔥</button>
+        <button type="button" class="emote-quick-btn" data-live-send="👏" onclick="sendMentorSignalToTarget(spectatingSessionKey, '👏', 'emote')" title="Vỗ tay khen ngợi">👏</button>
+        <button type="button" class="emote-quick-btn" data-live-send="❤️" onclick="sendMentorSignalToTarget(spectatingSessionKey, '❤️', 'emote')" title="Thả tim">❤️</button>
+        <button type="button" class="emote-quick-btn" data-live-send="⚡" onclick="sendMentorSignalToTarget(spectatingSessionKey, '⚡', 'emote')" title="Tăng tốc">⚡</button>
+        <button type="button" class="emote-quick-btn" data-live-send="🎯" onclick="sendMentorSignalToTarget(spectatingSessionKey, '🎯', 'emote')" title="Chính xác">🎯</button>
+        <button type="button" class="emote-quick-btn" data-live-send="👀" onclick="sendMentorSignalToTarget(spectatingSessionKey, '👀', 'emote')" title="Chú ý kỹ câu này">👀</button>
 
         <form onsubmit="handleSpectatorSignalSubmit(event)" style="display:inline-flex;gap:5px;margin-left:6px;">
           <input type="text" id="inpSpectatorSignalText" placeholder="Gửi tín hiệu nhỏ chạy qua màn hình HV..." style="padding:5px 10px;border-radius:99px;border:1px solid #60a5fa;background:rgba(255,255,255,0.95);color:#0f172a;font-size:11.5px;width:230px;">
-          <button type="submit" class="primary" style="padding:5px 12px;border-radius:99px;font-size:11px;background:#2563eb;border-color:#60a5fa;">
+          <button type="submit" data-live-send="text" class="primary" style="padding:5px 12px;border-radius:99px;font-size:11px;background:#2563eb;border-color:#60a5fa;">
             📡 Phát tín hiệu
           </button>
         </form>
@@ -4156,7 +4156,8 @@
     </div>
   </div>
 
-  <div id="toast" class="toast"></div>
+  <div id="liveSignalStatus" role="status" aria-atomic="true"></div>
+  <div id="toast" role="status" class="toast"></div>
 
   <!-- LOGIC HỆ THỐNG TOÀN DIỆN & TÍCH HỢP PHÒNG THI -->
   
@@ -5368,51 +5369,111 @@
       }
     }
 
-    // Mentor gửi Tín hiệu hoặc Emote tới 1 học viên
-    async function sendMentorSignalToTarget(sessionKey, content, kind = 'banner') {
-      if (!sessionKey || !String(content||'').trim() || !requireAdmin()) return false;
+    // The wall rebuilds its cards on feed updates. Keep pending operations keyed by session.
+    const pendingLiveSignals = new Map();
+    let liveOpening = null;
+    function updateLiveControls() {
+      document.querySelectorAll('[data-live-open], [data-live-send]').forEach(button=>{
+        const session = button.closest('[data-live-session]')?.dataset.liveSession || spectatingSessionKey;
+        const opening = button.hasAttribute('data-live-open');
+        const action = button.dataset.liveSend;
+        const state = opening ? (liveOpening?.session === session ? liveOpening : null)
+          : pendingLiveSignals.get(action === 'all' ? 'all' : session + ':' + action);
+        if (!state && !button.hasAttribute('aria-busy')) return;
+        if (!button.dataset.idleLabel) button.dataset.idleLabel = button.textContent.trim();
+        button.disabled = !!state;
+        if (state) {
+          button.setAttribute('aria-busy','true');
+          button.setAttribute('aria-label',state.label);
+          if (opening || action === 'text' || button.type === 'submit') button.textContent = state.label;
+        } else {
+          button.removeAttribute('aria-busy');
+          button.removeAttribute('aria-label');
+          button.textContent = button.dataset.idleLabel;
+        }
+      });
+    }
+
+    function refreshLiveSignalStatus() {
+      setElText('liveSignalStatus',Array.from(pendingLiveSignals.values()).pop()?.label || '');
+    }
+
+    async function withLiveSignal(key, label, send) {
+      if (pendingLiveSignals.has(key)) return false;
+      const state = {label};
+      pendingLiveSignals.set(key,state);
+      updateLiveControls();
+      refreshLiveSignalStatus();
       try {
-        await rtdb.ref('/live_exams/' + sessionKey + '/signals').push({
-          senderName: currentUser.fullName || currentUser.username,
-          kind,
-          content: String(content).trim(),
-          time: Date.now()
-        });
-        showToast(kind === 'emote'
-          ? `Đã gửi biểu tượng ${content}; đang chờ học viên nhận.`
-          : `Đã gửi thông báo; đang chờ học viên nhận.`);
-        return true;
-      } catch (e) { safeAlert('Chưa gửi được: '+e.message); return false; }
+        return await send(state);
+      } finally {
+        pendingLiveSignals.delete(key);
+        updateLiveControls();
+        refreshLiveSignalStatus();
+      }
     }
 
-    async function sendCustomCardSignal(event, sessionKey) {
+    async function sendMentorSignalToTarget(sessionKey, content, kind = 'banner') {
+      const text = String(content||'').trim();
+      if (!sessionKey || !text || !requireAdmin()) return false;
+      const emote = kind === 'emote';
+      return withLiveSignal(sessionKey + ':' + (emote ? text : 'text'), emote ? 'Đang gửi ' + text : 'Đang gửi…', async()=>{
+        try {
+          await rtdb.ref('/live_exams/' + sessionKey + '/signals').push({kind,content:text});
+          showToast((emote ? 'Đã gửi ' + text : 'Đã gửi tin nhắn') + '. Đang chờ học viên nhận.');
+          return true;
+        } catch (error) {
+          safeAlert('Chưa gửi được. ' + error.message);
+          return false;
+        }
+      });
+    }
+
+    async function submitLiveText(event, sessionKey, inputId) {
       event.preventDefault();
-      const inp = document.getElementById('inpCardSignal_' + sessionKey);
-      const text = (inp?.value || '').trim();
-      if (!text) return;
-      if(await sendMentorSignalToTarget(sessionKey, text, 'banner'))if(inp && inp.value.trim()===text)inp.value='';
+      const text = document.getElementById(inputId)?.value.trim();
+      if (!sessionKey || !text) return;
+      if (!await sendMentorSignalToTarget(sessionKey,text)) return;
+      if (inputId === 'inpSpectatorSignalText' && sessionKey !== spectatingSessionKey) return;
+      const input = document.getElementById(inputId);
+      if (input?.value.trim() === text) input.value = '';
     }
 
-    async function handleSpectatorSignalSubmit(e) {
-      e.preventDefault();
-      if (!spectatingSessionKey) return;
-      const inp = document.getElementById('inpSpectatorSignalText');
-      const text = (inp?.value || '').trim();
-      if (!text) return;
-      if(await sendMentorSignalToTarget(spectatingSessionKey, text, 'banner'))if(inp && inp.value.trim()===text)inp.value='';
+    function sendCustomCardSignal(event, sessionKey) {
+      return submitLiveText(event,sessionKey,'inpCardSignal_' + sessionKey);
     }
 
-    // Phát tín hiệu hoặc thả Emote đồng loạt tới tất cả học viên đang làm bài
+    function handleSpectatorSignalSubmit(event) {
+      return submitLiveText(event,spectatingSessionKey,'inpSpectatorSignalText');
+    }
+
     async function broadcastSignalToAllActive(content, kind = 'banner') {
       if(!requireAdmin())return false;
       const filterExam=document.getElementById('proctorExamFilterSelect')?.value||'all';
       const targets=Object.values(liveExamsDataMap).filter(s=>s&&s.status==='active'&&(filterExam==='all'||String(s.examCode)===String(filterExam)));
       if(!targets.length){safeAlert('Hiện không có học viên đang làm bài để nhận thông báo.');return false;}
-      let sent=0;
-      for(const s of targets){try{await rtdb.ref('/live_exams/'+s.sessionKey+'/signals').push({kind,content:String(content).trim()});sent++;}catch{}}
-      showToast('Đã gửi tới '+sent+'/'+targets.length+' học viên.'+(sent<targets.length?' Một số lượt gửi thất bại, hãy thử lại.':''));
-      return sent===targets.length;
+      const uid = currentUser.uid;
+      return withLiveSignal('all','Đang gửi 0/' + targets.length,async state=>{
+        let next=0, sent=0, finished=0;
+        async function sendNext() {
+          while (next < targets.length && currentUser?.uid === uid && currentUser?.role === 'admin') {
+            const target=targets[next++];
+            try {
+              await rtdb.ref('/live_exams/'+target.sessionKey+'/signals').push({kind,content:String(content).trim()});
+              sent++;
+            } catch { /* Count failures in the final summary. */ }
+            state.label='Đang gửi ' + (++finished) + '/' + targets.length;
+            refreshLiveSignalStatus();
+            const submit=document.querySelector('button[type="submit"][data-live-send="all"]');
+            if (submit) { submit.textContent=state.label; submit.setAttribute('aria-label',state.label); }
+          }
+        }
+        await Promise.all(Array.from({length:Math.min(4,targets.length)},sendNext));
+        showToast('Đã gửi tới '+sent+'/'+targets.length+' học viên.'+(sent<targets.length?' Có lượt gửi chưa thành công.':''));
+        return sent===targets.length;
+      });
     }
+
 
     async function handleBroadcastCustomSignal(e) {
       e.preventDefault();
@@ -5433,31 +5494,53 @@
     }
 
     // Mentor bấm "👁️ Vào xem Live (Đề + Phiếu)" -> Mở trực tiếp giao diện Phòng Thi với Đề thi bên trái + Phiếu trả lời của học viên tự nhảy trực tiếp bên phải
-    let liveOpenRequest = 0;
-    async function openLiveSpectatorRoom(sessionKey) {
-      if (!requireAdmin()) return;
-      const request = ++liveOpenRequest;
-      const sData = liveExamsDataMap[sessionKey];
-      if (!sData) return safeAlert('Không tìm thấy phiên làm bài này!');
-      let view;
-      try { view = await BioBling.call('/live/view', {userId:String(sData.userId),examCode:String(sData.examCode)}); }
-      catch(error) { if(request===liveOpenRequest)safeAlert(error.message); return; }
-      if(request!==liveOpenRequest)return;
-      const exam = view.exam;
-      Object.assign(sData, view.session);
-      currentResultSubmissionId = null;
-
-      closeLiveProctorModal();
-      spectatingSessionKey = sessionKey;
-      isLiveSpectatorMode = true;
-      studentLiveAnswers = JSON.parse(JSON.stringify(sData.answers || { mcq: {}, tf: {}, sa: {} }));
-
-      await startExamRoom(exam, true);
-
-      const bar = document.getElementById('adminSpectatorControlBar');
-      if (bar) bar.style.display = 'flex';
-      updateSpectatorRoomFromRealtime(sData);
+    function cancelLiveOpening() {
+      liveOpening?.controller.abort();
+      liveOpening = null;
+      updateLiveControls();
     }
+
+    async function openLiveSpectatorRoom(sessionKey) {
+      if (!requireAdmin() || liveOpening?.session === sessionKey) return;
+      const row = liveExamsDataMap[sessionKey];
+      if (!row) return safeAlert('Không tìm thấy phiên làm bài này!');
+      const uid = currentUser.uid;
+      liveOpening?.controller.abort();
+      const task = {session:sessionKey,controller:new AbortController(),label:'Đang tải đề…'};
+      liveOpening = task;
+      updateLiveControls();
+      try {
+        const view = await BioBling.call('/live/view', {
+          userId:String(row.userId),examCode:String(row.examCode)
+        }, {signal:task.controller.signal});
+        if (task !== liveOpening || currentUser?.uid !== uid || currentUser?.role !== 'admin') return;
+        if (!view?.exam || !view.session) throw Error('Chưa tải được đề. Vui lòng thử lại.');
+        const latest=liveExamsDataMap[sessionKey];
+        if (!latest || (latest.attemptId && view.session.attemptId && latest.attemptId !== view.session.attemptId)) {
+          throw Error('Lượt thi đã thay đổi. Hãy chọn lại học viên.');
+        }
+        const data = latest.updatedAt > view.session.updatedAt ? latest : {...latest,...view.session};
+        currentResultSubmissionId = null;
+        spectatingSessionKey = sessionKey;
+        isLiveSpectatorMode = true;
+        studentLiveAnswers = structuredClone(data.answers || {mcq:{},tf:{},sa:{}});
+        document.getElementById('inpSpectatorSignalText').value='';
+        await prepareExamRoom(view.exam,true);
+        document.getElementById('adminSpectatorControlBar').style.display = 'flex';
+        updateSpectatorRoomFromRealtime(data);
+        closeLiveProctorModal();
+      } catch (error) {
+        if (task !== liveOpening) return;
+        if (isLiveSpectatorMode && spectatingSessionKey === sessionKey) exitExamToHome();
+        safeAlert(error.message);
+      } finally {
+        if (task === liveOpening) {
+          liveOpening = null;
+          updateLiveControls();
+        }
+      }
+    }
+
 
     function updateSpectatorRoomFromRealtime(sData) {
       if (!isLiveSpectatorMode || !activeExam || !sData || isAdminEditingExamKeys) return;
@@ -5520,6 +5603,7 @@
     }
 
     function closeLiveProctorModal() {
+      cancelLiveOpening();
       document.getElementById('liveProctorModal')?.classList.remove('open');
     }
 
@@ -5528,6 +5612,7 @@
       const drafts=[...modal.querySelectorAll('input[id]')].map(x=>({id:x.id,value:x.value}));
       const focused=focus&&modal.contains(focus)?{id:focus.id,start:focus.selectionStart,end:focus.selectionEnd}:null,scroll=modal.scrollTop;
       renderLiveProctorWall();
+      updateLiveControls();
       for(const draft of drafts){const input=document.getElementById(draft.id);if(input)input.value=draft.value;}
       if(focused?.id){const input=document.getElementById(focused.id);if(input){input.focus({preventScroll:true});if(typeof focused.start==='number')input.setSelectionRange(focused.start,focused.end);}}
       modal.scrollTop=scroll;
@@ -5608,7 +5693,7 @@
           : `<span class="badge-offline">${s.status === 'submitted' ? '✓ Đã nộp bài' : s.status==='cancelled'?'Đã hủy lượt':'Tạm rời'}</span>`;
 
         return `
-          <div class="proctor-wall-card">
+          <div class="proctor-wall-card" data-live-session="${escapeHTML(s.sessionKey)}">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
               <div style="min-width:0;">
                 <strong style="font-size:14px; color:#173d2e; display:block;">👤 ${escapeHTML(s.fullName || s.username)}</strong>
@@ -5639,20 +5724,20 @@
             <!-- Thả Emote & Gửi tín hiệu nhanh cho riêng máy này -->
             <div style="display:flex; gap:4px; align-items:center; justify-content:space-between; border-top:1px dashed #e2e8f0; padding-top:8px;">
               <div style="display:flex; gap:3px;">
-                <button type="button" class="pill" style="padding:3px 7px; font-size:12px;" onclick="sendMentorSignalToTarget('${escapeHTML(s.sessionKey)}', '🔥', 'emote')" title="Thả lửa">🔥</button>
-                <button type="button" class="pill" style="padding:3px 7px; font-size:12px;" onclick="sendMentorSignalToTarget('${escapeHTML(s.sessionKey)}', '👏', 'emote')" title="Vỗ tay">👏</button>
-                <button type="button" class="pill" style="padding:3px 7px; font-size:12px;" onclick="sendMentorSignalToTarget('${escapeHTML(s.sessionKey)}', '❤️', 'emote')" title="Thả tim">❤️</button>
-                <button type="button" class="pill" style="padding:3px 7px; font-size:12px;" onclick="sendMentorSignalToTarget('${escapeHTML(s.sessionKey)}', '⚡', 'emote')" title="Tăng tốc">⚡</button>
-                <button type="button" class="pill" style="padding:3px 7px; font-size:12px;" onclick="sendMentorSignalToTarget('${escapeHTML(s.sessionKey)}', '👀', 'emote')" title="Chú ý">👀</button>
+                <button type="button" class="pill" style="padding:3px 7px; font-size:12px;" data-live-send="🔥" onclick="sendMentorSignalToTarget('${escapeHTML(s.sessionKey)}', '🔥', 'emote')" title="Thả lửa">🔥</button>
+                <button type="button" class="pill" style="padding:3px 7px; font-size:12px;" data-live-send="👏" onclick="sendMentorSignalToTarget('${escapeHTML(s.sessionKey)}', '👏', 'emote')" title="Vỗ tay">👏</button>
+                <button type="button" class="pill" style="padding:3px 7px; font-size:12px;" data-live-send="❤️" onclick="sendMentorSignalToTarget('${escapeHTML(s.sessionKey)}', '❤️', 'emote')" title="Thả tim">❤️</button>
+                <button type="button" class="pill" style="padding:3px 7px; font-size:12px;" data-live-send="⚡" onclick="sendMentorSignalToTarget('${escapeHTML(s.sessionKey)}', '⚡', 'emote')" title="Tăng tốc">⚡</button>
+                <button type="button" class="pill" style="padding:3px 7px; font-size:12px;" data-live-send="👀" onclick="sendMentorSignalToTarget('${escapeHTML(s.sessionKey)}', '👀', 'emote')" title="Chú ý">👀</button>
               </div>
-              <button type="button" class="primary" style="padding:5px 10px; font-size:11px; background:#1e40af; border-color:#1e40af;" onclick="openLiveSpectatorRoom('${escapeHTML(s.sessionKey)}')" title="Vào xem trực tiếp cả Đề thi và Phiếu trả lời của học viên này">
+              <button type="button" class="primary" style="padding:5px 10px; font-size:11px; background:#1e40af; border-color:#1e40af;" data-live-open aria-live="polite" onclick="openLiveSpectatorRoom('${escapeHTML(s.sessionKey)}')" title="Vào xem trực tiếp cả Đề thi và Phiếu trả lời của học viên này">
                 👁️ Xem Đề + Phiếu Live
               </button>
             </div>
 
             <form onsubmit="sendCustomCardSignal(event, '${escapeHTML(s.sessionKey)}')" style="display:flex; gap:5px;">
               <input type="text" id="inpCardSignal_${escapeHTML(s.sessionKey)}" placeholder="Gửi tín hiệu chạy qua màn hình..." style="flex:1; padding:5px 9px; border:1px solid #cbd5e1; border-radius:8px; font-size:11px;">
-              <button type="submit" class="secondary" style="padding:5px 9px; font-size:11px;">📡 Gửi</button>
+              <button type="submit" data-live-send="text" class="secondary" style="padding:5px 9px; font-size:11px;">📡 Gửi</button>
             </form>
           </div>
         `;
@@ -6863,7 +6948,7 @@
 
     function exitExamToHome() {
       if(examSubmitting)return showToast('Đang nộp bài, vui lòng đợi xác nhận.');
-      liveOpenRequest++;clearInterval(examPresenceTimer);
+      cancelLiveOpening();clearInterval(examPresenceTimer);
       detachStudentLiveMentorChatListener();
       exitExamFullscreenIfActive();
       isAdminEditingExamKeys = false;

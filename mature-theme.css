@@ -733,3 +733,32 @@ body:has(:is(#documents,#videos).active .media-add:not([hidden])) #toast{bottom:
   #adminSpectatorControlBar #inpSpectatorSignalText{font-size:16px!important}
   #adminSpectatorControlBar form button{padding:8px!important}
 }
+
+/* Live monitoring feedback */
+#liveProctorModal [data-live-open]{
+  position:relative;overflow:hidden;min-width:136px;min-height:34px;
+  background:var(--green)!important;border-color:var(--green)!important;color:white!important;
+}
+#liveProctorModal [data-live-open][aria-busy=true]{cursor:progress;opacity:1}
+#liveProctorModal [data-live-open][aria-busy=true]::after{
+  content:"";position:absolute;left:0;bottom:0;width:48%;height:3px;
+  background:#b1f5cb;animation:liveLoading 1s ease-in-out infinite alternate;
+}
+@keyframes liveLoading{to{transform:translateX(110%)}}
+[data-live-send][aria-busy=true]{cursor:progress!important;opacity:.7}
+#liveSignalStatus:not(:empty){
+  position:fixed;z-index:100002;right:16px;bottom:18px;pointer-events:none;
+  display:flex;align-items:center;gap:10px;padding:10px 16px;
+  background:#173e30;color:white;font-size:14px;font-weight:600;border-radius:9px;
+  box-shadow:0 4px 16px #143f2e26;
+}
+#liveSignalStatus:not(:empty)::before{
+  content:"";width:14px;height:14px;border:2px solid #ffffff60;border-top-color:white;
+  border-radius:50%;animation:liveSending .8s linear infinite;
+}
+@keyframes liveSending{to{transform:rotate(360deg)}}
+body:has(:is(#liveProctorModal.open,#liveExamModal.open)) #toast{z-index:100003;pointer-events:none}
+body:has(#liveSignalStatus:not(:empty)) #toast{bottom:76px}
+@media(prefers-reduced-motion:reduce){
+  #liveProctorModal [data-live-open][aria-busy=true]::after,#liveSignalStatus:not(:empty)::before{animation:none}
+}
