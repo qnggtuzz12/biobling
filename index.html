@@ -5693,11 +5693,19 @@
       watchedAttempt=sData;
       paintMentorClocks();
       if(isAdminEditingExamKeys)return;
-      const changed=JSON.stringify(studentLiveAnswers)!==JSON.stringify(sData.answers||{});
-      studentLiveAnswers = JSON.parse(JSON.stringify(sData.answers || { mcq: {}, tf: {}, sa: {} }));
-      const sheet=document.getElementById('examAnswerScroll'), scroll=sheet?.scrollTop || 0;
-      if(changed)renderLiveExamAnswerSheet();
-      if(sheet)sheet.scrollTop=scroll;
+      const next=sData.answers||{};
+      const changed=new Set();
+      for(const part of ['mcq','tf','sa']){
+        const prev=studentLiveAnswers[part]||{},now=next[part]||{};
+        for(const q of new Set([...Object.keys(prev),...Object.keys(now)])){
+          const same=part==='tf'?['a','b','c','d'].every(k=>prev[q]?.[k]===now[q]?.[k]):prev[q]===now[q];
+          if(!same)changed.add(examQuestionTargetId(part,q));
+        }
+      }
+      if(changed.size){
+        studentLiveAnswers=structuredClone(next);
+        renderLiveExamAnswerSheet(changed);
+      }
 
       const mcqKeys = activeExam.mcqKeys || {};
       const tfKeys = activeExam.tfKeys || {};
@@ -5792,8 +5800,8 @@
       renderLiveProctorWall();
       paintMentorClocks();
       updateLiveControls();
-      for(const draft of drafts){const input=document.getElementById(draft.id);if(input)input.value=draft.value;}
-      if(focused?.id){const input=document.getElementById(focused.id);if(input){input.focus({preventScroll:true});if(typeof focused.start==='number')input.setSelectionRange(focused.start,focused.end);}}
+      for(const draft of drafts){const input=document.getElementById(draft.id);if(input&&input.value!==draft.value)input.value=draft.value;}
+      if(focused?.id&&document.activeElement!==focus){const input=document.getElementById(focused.id);if(input){input.focus({preventScroll:true});if(typeof focused.start==='number')input.setSelectionRange(focused.start,focused.end);}}
       modal.scrollTop=scroll;
     }
     function renderLiveProctorWall() {
@@ -5806,18 +5814,19 @@
         .sort((a, b) => {
           if (a.status === 'active' && b.status !== 'active') return -1;
           if (a.status !== 'active' && b.status === 'active') return 1;
-          return (b.updatedAt || 0) - (a.updatedAt || 0);
+          return (b.startedAt||0)-(a.startedAt||0)||a.sessionKey.localeCompare(b.sessionKey);
         });
 
       if (filterSel) {
         const prev = filterSel.value || 'all';
         const uniqueCodes = [...new Set(allSessions.map(s => String(s.examCode)).filter(Boolean))];
-        filterSel.innerHTML = `<option value="all">📑 Tất cả đề đang thi (${allSessions.length} máy)</option>` +
+        const options = `<option value="all">📑 Tất cả đề đang thi (${allSessions.length} máy)</option>` +
           uniqueCodes.map(code => {
             const title = (examsList.find(e => String(e.code) === code) || {}).title || code;
             const cnt = allSessions.filter(s => String(s.examCode) === code).length;
             return `<option value="${escapeHTML(code)}">${escapeHTML(title)} (${cnt} máy)</option>`;
           }).join('');
+        if(filterSel._options!==options){filterSel.innerHTML=options;filterSel._options=options;}
         filterSel.value = [...filterSel.options].some(o => o.value === prev) ? prev : 'all';
       }
 
@@ -5835,10 +5844,21 @@
         return;
       }
 
-      wallEl.innerHTML = filtered.map(s => {
+      const cards=new Map(Array.from(wallEl.children,card=>[card.dataset.liveSession,card]));
+      const examsByCode=new Map(examsList.map(e=>[String(e.code),e]));
+      const template=document.createElement('template');
+      filtered.forEach((s,index)=>{
+        const existing=cards.get(s.sessionKey);
+        cards.delete(s.sessionKey);
+        const examObj=examsByCode.get(String(s.examCode))||{};
+        const stamp=JSON.stringify([s.attemptId,s.status,s.fullName,s.username,s.classNames,s.examTitle,s.answers,
+          s.totalCount,s.answeredCount,s.scoring,examObj.revision,examObj.practiceOnly,examObj.essayMax]);
+        if(existing&&existing._wallStamp===stamp){
+          if(wallEl.children[index]!==existing)wallEl.insertBefore(existing,wallEl.children[index]||null);
+          return;
+        }
         const isActive = s.status === 'active';
         const pct = s.totalCount ? Math.round(((s.answeredCount || 0) / s.totalCount) * 100) : 0;
-        const examObj = examsList.find(e => String(e.code) === String(s.examCode)) || {};
         const mcqKeys = examObj.mcqKeys || examObj.keys || {};
         const tfKeys = examObj.tfKeys || {};
         const saKeys = examObj.saKeys || {};
@@ -5871,7 +5891,7 @@
           ? `<span class="badge-online"><span class="status-dot status-online"></span>Đang thi Live</span>`
           : `<span class="badge-offline">${s.status === 'submitted' ? '✓ Đã nộp bài' : s.status==='cancelled'?'Đã hủy lượt':'Tạm rời'}</span>`;
 
-        return `
+        template.innerHTML = `
           <div class="proctor-wall-card" data-live-session="${escapeHTML(s.sessionKey)}">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
               <div style="min-width:0;">
@@ -5883,7 +5903,7 @@
 
             <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:9px; padding:6px 10px; font-size:11.5px; display:flex; justify-content:space-between; align-items:center;">
               <span style="font-weight:700; color:#1e40af; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:62%;">${escapeHTML(s.examTitle || s.examCode)}</span>
-              <strong style="color:#1d4ed8;">${calc.finalScore !== null ? calc.finalScore + ' đ' : 'Luyện tập'}</strong>
+              <strong style="color:#1d4ed8;">${calc.finalScore !== null ? (examObj.essayMax?'Tự động: ':'') + calc.finalScore + ' đ' : 'Luyện tập'}</strong>
             </div>
 
             <div>
@@ -5920,7 +5940,19 @@
             </form>
           </div>
         `;
-      }).join('');
+        const fresh=template.content.firstElementChild;
+        const card=existing||fresh;
+        if(existing){
+          // Keep the chat form, focus and any unfinished message in place.
+          const grid=existing.querySelector('.wall-mini-grid');
+          const y=grid.scrollTop;
+          for(let i=0;i<4;i++)existing.children[i].replaceWith(fresh.firstElementChild);
+          existing.querySelector('.wall-mini-grid').scrollTop=y;
+        }
+        card._wallStamp=stamp;
+        if(wallEl.children[index]!==card)wallEl.insertBefore(card,wallEl.children[index]||null);
+      });
+      for(const old of cards.values())old.remove();
     }
 
     function initExamsView() {
@@ -6281,6 +6313,9 @@
       const el = document.getElementById('examDraftSaveStatus');
       if (el) { el.hidden=!failed; el.textContent=failed?message:''; el.classList.toggle('error', failed); }
     }
+    function timeLeftInExam(){
+      return activeDraftExpiresAt==null?Infinity:activeDraftExpiresAt-Date.now()-examServerOffset;
+    }
     function persistExamDraft(leaving=false) {
       if (!activeExam || isLiveReviewMode || examDraftCompleted || !currentUser) return false;
       const key = examDraftKey();
@@ -6306,7 +6341,8 @@
         safeStorage.setItem(key, JSON.stringify(snapshot));
         if(leaving)trackDraftTimeout(key,snapshot);
         else stopDraftTimeout(key);
-        BioBling.queueDraft(activeDraftAttemptId, studentLiveAnswers);
+        const remaining=timeLeftInExam();
+        if(!examSubmitting&&remaining>0)BioBling.queueDraft(activeDraftAttemptId,snapshot.answers,leaving||document.hidden||remaining<=10000);
         showExamDraftStatus('Đã lưu trên thiết bị · đang đồng bộ…');
         return true;
       } catch(err) {
@@ -6457,7 +6493,7 @@
     let examOpeningTask=null;
     function startExamRoom(exam, reviewOnly = false, restoredDraft = null) {
       const showProgress=!reviewOnly||exam?.format==='word'&&!exam.wordItems;
-      if (showProgress && examOpeningTask && !reviewOnly) return examOpeningTask;
+      if (showProgress && examOpeningTask && (!reviewOnly||examOpeningTask.review)) return examOpeningTask;
       const fullscreenRequest = reviewOnly ? null : enterExamFullscreenIfNeeded();
       const progress = document.getElementById('examOpenProgress');
       if (showProgress && progress) {
@@ -6486,27 +6522,37 @@
           }
         });
       });
-      if (showProgress) examOpeningTask = task;
+      if (showProgress){task.review=reviewOnly;examOpeningTask=task;}
       return task;
     }
     let examPresenceTimer,examPresenceBusy=false;
     async function checkExamPresence() {
-      if(examPresenceBusy||!activeExam||isLiveReviewMode||examDraftCompleted||!activeDraftAttemptId)return;
-      const attempt=activeDraftAttemptId;examPresenceBusy=true;
+      if(examPresenceBusy||!currentUser||!activeExam||isLiveReviewMode||examDraftCompleted||!activeDraftAttemptId)return;
+      const attempt=activeDraftAttemptId,wasHidden=document.hidden;examPresenceBusy=true;
       try {
         const result=await BioBling.call('/attempt/presence',{attemptId:attempt,visible:!document.hidden});
-        if(result.cancelled&&attempt===activeDraftAttemptId){clearExamDraft();examSubmitting=false;exitExamToHome();safeAlert('Lượt làm đã bị hủy vì rời bài quá 5 phút. Bạn cần bắt đầu lượt mới.');}
-      } catch(error){showExamDraftStatus('Chưa kết nối được máy chủ. Rời bài hoặc mất kết nối quá 5 phút có thể hủy lượt làm.',true);}
-      finally{examPresenceBusy=false;}
+        if(result.cancelled&&attempt===activeDraftAttemptId&&!examDraftCompleted){clearExamDraft();examSubmitting=false;exitExamToHome();safeAlert('Lượt làm đã bị hủy vì rời bài quá 5 phút. Bạn cần bắt đầu lượt mới.');}
+      } catch(error){if(attempt===activeDraftAttemptId&&!examDraftCompleted&&!examSubmitting&&timeLeftInExam()>0)showExamDraftStatus('Chưa kết nối được máy chủ. Rời bài hoặc mất kết nối quá 5 phút có thể hủy lượt làm.',true);}
+      finally{
+        examPresenceBusy=false;
+        if(wasHidden!==document.hidden||attempt!==activeDraftAttemptId)checkExamPresence();
+      }
     }
     document.addEventListener('visibilitychange',()=>{checkExamPresence();});
     let examServerOffset = 0;
     async function prepareExamRoom(exam, reviewOnly = false, restoredDraft = null) {
       if(!reviewOnly){
         try{
+          const userAtStart=currentUser;
           const attemptId=restoredDraft?.attemptId||makeExamAttemptId();
           const state=await BioBling.call('/attempt/start',{code:exam.code,attemptId});
-          if(state.result){await BioBling.refresh();return openReviewExamDirectly(exam.code,null,state.result.id);}
+          if(!currentUser||currentUser.id!==userAtStart?.id)return;
+          if(state.result){
+            clearExamDraft(exam);
+            studentSubmissions=studentSubmissions.filter(s=>s.id!==state.result.id);
+            studentSubmissions.push(state.result);
+            return openReviewExamDirectly(exam.code,null,state.result.id);
+          }
           examServerOffset=Number.isFinite(state.serverTime)?state.serverTime-Date.now():0;
           exam=state.exam;
           const localAnswers=restoredDraft?.answers;
@@ -6592,7 +6638,9 @@
             : activeDraftStartedAt + (activeExam.timeLimit || 50)*60000));
         persistExamDraft();
         stopExamDraftHeartbeat();
-        examDraftHeartbeat = setInterval(persistExamDraft, 15000);
+        examDraftHeartbeat = setInterval(()=>{
+          if(!document.hidden&&!examSubmitting&&timeLeftInExam()>0)persistExamDraft();
+        },15000);
       } else {
         stopExamDraftHeartbeat();
         showExamDraftStatus(isLiveSpectatorMode ? 'Đang theo dõi bài làm trực tiếp' : (exam.feedback || !exam.answersHidden ? 'Xem lại từng câu: ✓ Đúng · ✕ Sai · ⚪ Chưa làm' : 'Bài cũ chưa có dữ liệu chấm chi tiết từng câu.'));
@@ -6735,7 +6783,7 @@
       } catch(err){presentStorageError(err);}finally{btn.disabled=false;}
     }
 
-    function renderLiveExamAnswerSheet() {
+    function renderLiveExamAnswerSheet(changed=null) {
       const feedback = activeExam?.feedback;
       const correctionLabel=(part,q,sub)=>{
         const value=sub?activeExam?.corrections?.[part]?.[q]?.[sub]:activeExam?.corrections?.[part]?.[q];
@@ -6750,7 +6798,12 @@
       const container = document.getElementById('liveAnswerSheetList');
       const statsBanner = document.getElementById('liveReviewStatsBanner');
       if (!container || !activeExam) return;
-      container.innerHTML = '';
+      if(!changed)container.replaceChildren();
+      const needsRow=(part,q)=>!changed||changed.has(examQuestionTargetId(part,q));
+      function placeRow(list,row){
+        if(!changed)list.appendChild(row);
+        else document.getElementById(row.id)?.replaceWith(row);
+      }
 
       const mcqKeys = activeExam.mcqKeys || {};
       const tfKeys = activeExam.tfKeys || {};
@@ -6774,7 +6827,7 @@
       // 1. MCQ
       if (Object.keys(mcqKeys).length > 0) {
         const wrap1 = document.createElement('div');
-        wrap1.appendChild(makeExamSectionTitle(activeExam,'mcq','Phần I · Trắc nghiệm',Object.keys(mcqKeys).length));
+        if(!changed)wrap1.appendChild(makeExamSectionTitle(activeExam,'mcq','Phần I · Trắc nghiệm',Object.keys(mcqKeys).length));
         const list1 = document.createElement('div');
         list1.style.display = "grid";
         list1.style.gap = "6px";
@@ -6790,6 +6843,7 @@
             else reviewWrongCount++;
           }
 
+          if(!needsRow('mcq',q))return;
           const row = document.createElement('div');
           const rowBorder = showCorrectAnswers
             ? (isUnanswered ? '#fdba74' : (isQuestionCorrect ? '#bbf7d0' : '#fecaca'))
@@ -6835,16 +6889,16 @@
           row.id = examQuestionTargetId('mcq', q);
           row.tabIndex = -1;
           decorateExamQuestion(row,'mcq',q);
-          list1.appendChild(row);
+          placeRow(list1,row);
         });
         wrap1.appendChild(list1);
-        container.appendChild(wrap1);
+        if(!changed)container.appendChild(wrap1);
       }
 
       // 2. ĐÚNG SAI
       if (Object.keys(tfKeys).length > 0) {
         const wrap2 = document.createElement('div');
-        wrap2.appendChild(makeExamSectionTitle(activeExam,'tf','Phần II · Đúng / Sai',Object.keys(tfKeys).length));
+        if(!changed)wrap2.appendChild(makeExamSectionTitle(activeExam,'tf','Phần II · Đúng / Sai',Object.keys(tfKeys).length));
         const list2 = document.createElement('div');
         list2.style.display = "grid";
         list2.style.gap = "8px";
@@ -6853,6 +6907,7 @@
           const card = document.createElement('div');
           card.style.cssText = "background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px; font-size:12px;";
           
+          const redraw=needsRow('tf',q);
           let blankSubsInQ = 0;
           let subRows = '';
           ['a', 'b', 'c', 'd'].forEach(sub => {
@@ -6867,6 +6922,7 @@
               else reviewWrongCount++;
             }
 
+            if(!redraw)return;
             let subBadge = '';
             if (showCorrectAnswers) {
               if (isSubBlank) subBadge = `<span class="unanswered-pill" style="font-size:9.5px;padding:1px 6px;">⚪ Chưa làm</span>`;
@@ -6902,6 +6958,7 @@
             `;
           });
 
+          if(!redraw)return;
           const qHeaderBadge = (showCorrectAnswers && blankSubsInQ === 4)
             ? `<span class="unanswered-pill">⚪ Bỏ trống cả câu</span>`
             : '';
@@ -6910,16 +6967,16 @@
           card.id = examQuestionTargetId('tf', q);
           card.tabIndex = -1;
           decorateExamQuestion(card,'tf',q);
-          list2.appendChild(card);
+          placeRow(list2,card);
         });
         wrap2.appendChild(list2);
-        container.appendChild(wrap2);
+        if(!changed)container.appendChild(wrap2);
       }
 
       // 3. TRẢ LỜI NGẮN
       if (Object.keys(saKeys).length > 0) {
         const wrap3 = document.createElement('div');
-        wrap3.appendChild(makeExamSectionTitle(activeExam,'sa','Phần III · Trả lời ngắn',Object.keys(saKeys).length));
+        if(!changed)wrap3.appendChild(makeExamSectionTitle(activeExam,'sa','Phần III · Trả lời ngắn',Object.keys(saKeys).length));
         const list3 = document.createElement('div');
         list3.style.display = "grid";
         list3.style.gap = "6px";
@@ -6936,6 +6993,7 @@
             else reviewWrongCount++;
           }
 
+          if(!needsRow('sa',q))return;
           const card = document.createElement('div');
           const borderCol = showCorrectAnswers
             ? (isBlank ? '#fdba74' : (isCorrect ? '#bbf7d0' : '#fecaca'))
@@ -6970,7 +7028,7 @@
           } else {
             rightControlHtml = `
               <div style="display:flex; align-items:center; gap:6px;">
-                <input type="text" value="${escapeHTML(displayVal)}" ${isLiveReviewMode ? 'disabled' : ''} aria-label="Đáp án câu ${q}, phần trả lời ngắn" oninput="pickLiveSaAnswer('${q}', this.value)" style="${inputSt}" placeholder="Đáp án...">
+                <input type="text" maxlength="300" value="${escapeHTML(displayVal)}" ${isLiveReviewMode ? 'disabled' : ''} aria-label="Đáp án câu ${q}, phần trả lời ngắn" oninput="pickLiveSaAnswer('${q}', this.value)" style="${inputSt}" placeholder="Đáp án...">
                 ${revealKeys ? `<span style="font-size:11px; font-weight:800; color:#15803d; font-family:monospace; background:#dcfce7; padding:2px 6px; border-radius:5px;">Đ/A: ${escapeHTML(correctVal)}</span>` : ''}
               </div>
             `;
@@ -6986,10 +7044,10 @@
           card.id = examQuestionTargetId('sa', q);
           card.tabIndex = -1;
           decorateExamQuestion(card,'sa',q);
-          list3.appendChild(card);
+          placeRow(list3,card);
         });
         wrap3.appendChild(list3);
-        container.appendChild(wrap3);
+        if(!changed)container.appendChild(wrap3);
       }
 
       if (statsBanner) {
@@ -7043,7 +7101,7 @@
       studentLiveAnswers.mcq[q] = (studentLiveAnswers.mcq[q] === opt) ? null : opt;
       persistExamDraft();
       updateExamAnswerControls('mcq',q);
-      updateLiveProgress();
+      updateLiveProgress('mcq',q);
     }
 
     function pickLiveTfOption(q, sub, val) {
@@ -7052,26 +7110,27 @@
       studentLiveAnswers.tf[q][sub] = (studentLiveAnswers.tf[q][sub] === val) ? null : val;
       persistExamDraft();
       updateExamAnswerControls('tf',q);
-      updateLiveProgress();
+      updateLiveProgress('tf',q);
     }
 
     function pickLiveSaAnswer(q, val) {
       if (isLiveReviewMode || examSubmitting || examDraftCompleted) return;
       studentLiveAnswers.sa[q] = val;
       persistExamDraft();
-      updateLiveProgress();
+      updateLiveProgress('sa',q);
     }
 
-
     function examQuestionTargetId(type, q) { return 'exam-question-' + type + '-' + encodeURIComponent(q); }
+    function questionItem(type,q) {
+      const answer=studentLiveAnswers[type]?.[q];
+      const count=type==='tf'?['a','b','c','d'].filter(k=>answer?.[k]==='Đ'||answer?.[k]==='S').length
+        :String(answer??'').trim()?1:0;
+      return {type,q,count,status:count===(type==='tf'?4:1)?'done':count?'partial':'blank'};
+    }
     function examQuestionItems() {
       if (!activeExam) return [];
-      return ['mcq','tf','sa'].flatMap(type => Object.keys(activeExam[type+'Keys'] || {}).sort((a,b)=>Number(a)-Number(b)).map(q => {
-        const answer = (studentLiveAnswers[type] || {})[q];
-        const count = type === 'tf' ? ['a','b','c','d'].filter(s => answer && (answer[s] === 'Đ' || answer[s] === 'S')).length
-          : (String(answer ?? '').trim() ? 1 : 0);
-        return {type, q, count, status:count === (type === 'tf' ? 4 : 1) ? 'done' : count ? 'partial' : 'blank'};
-      }));
+      return ['mcq','tf','sa'].flatMap(type=>Object.keys(activeExam[type+'Keys']||{})
+        .sort((a,b)=>Number(a)-Number(b)).map(q=>questionItem(type,q)));
     }
     let examMarkedQuestions={mcq:{},tf:{},sa:{},essay:{}},questionMapSignature='';
     function normalizeExamMarks(value) {
@@ -7108,7 +7167,7 @@
       const row=document.getElementById(examQuestionTargetId(type,q));
       row?.classList.toggle('is-marked',marked);const flag=row?.querySelector('.exam-flag-button');
       if(flag)syncExamFlag(flag,marked,q);
-      persistExamDraft();renderExamQuestionMap();
+      persistExamDraft();paintQuestionItem(type==='essay'?{type,q,status:'paper'}:questionItem(type,q));
     }
     function updateExamAnswerControls(type,q) {
       const row=document.getElementById(examQuestionTargetId(type,q));if(!row)return;
@@ -7117,9 +7176,10 @@
         button.classList.toggle('is-selected',selected);button.setAttribute('aria-pressed',String(selected));
       }
     }
+    const questionLabels={mcq:'I · Trắc nghiệm',tf:'II · Đúng / Sai',sa:'III · Trả lời ngắn',essay:'Tự luận · Làm trên giấy'};
     function renderExamQuestionMap(items=examQuestionItems()) {
       const host=document.getElementById('examQuestionGroups');if(!host)return;
-      const labels={mcq:'I · Trắc nghiệm',tf:'II · Đúng / Sai',sa:'III · Trả lời ngắn',essay:'Tự luận · Làm trên giấy'};
+      const labels=questionLabels;
       if(activeExam?.essayNumbers?.length)items=items.concat(activeExam.essayNumbers.map(q=>({type:'essay',q,status:'paper'})));
       const signature=JSON.stringify([activeExam?.code,items.map(({type,q})=>[type,q])]);
       if(questionMapSignature!==signature||!host.childElementCount){
@@ -7135,14 +7195,15 @@
         }
         host.replaceChildren(fragment);if(!items.length)host.textContent='Đề chưa có câu hỏi.';
       }
-      for(const item of items){
-        const button=document.getElementById('map-'+examQuestionTargetId(item.type,item.q));if(!button)continue;
+      items.forEach(paintQuestionItem);
+    }
+    function paintQuestionItem(item){
+        const button=document.getElementById('map-'+examQuestionTargetId(item.type,item.q));if(!button)return;
         const marked=!isLiveReviewMode&&examMarkedQuestions[item.type]?.[item.q]===true;
         button.classList.toggle('done',item.status==='done');button.classList.toggle('partial',item.status==='partial');button.classList.toggle('marked',marked);
         const state=item.status==='paper'?'Làm trên giấy':item.status==='done'?'Đã làm':item.status==='partial'?'Chưa xong, đã chọn '+item.count+'/4 ý':'Chưa làm';
-        const description=labels[item.type]+', câu '+item.q+', '+state+(marked?', đã đánh dấu':'');
+        const description=questionLabels[item.type]+', câu '+item.q+', '+state+(marked?', đã đánh dấu':'');
         if(button.getAttribute('aria-label')!==description){button.setAttribute('aria-label',description);button.title=description;}
-      }
     }
     function jumpToExamQuestion(type,q) {
       if(document.getElementById('liveExamRightPanel').classList.contains('collapsed'))toggleExamWideDocMode();
@@ -7151,16 +7212,50 @@
       target.classList.add('question-map-target');target.scrollIntoView({block:'nearest',behavior:'auto'});target.focus({preventScroll:true});
       setTimeout(()=>target.classList.remove('question-map-target'),1500);
     }
-    function updateLiveProgress() {
-      const items=examQuestionItems(),done=items.filter(x=>x.status==='done').length;
-      setElText('liveAnsweredCount',done);setElText('examQuestionRemaining',activeExam?.essayNumbers?.length?(items.length?done+'/'+items.length+' trên web':'Làm trên giấy'):done+'/'+items.length);
+    let mapDone=0,mapTotal=0;
+    function updateLiveProgress(type,q) {
+      const button=type&&document.getElementById('map-'+examQuestionTargetId(type,q));
+      if(button){
+        const item=questionItem(type,q);
+        const delta=Number(item.status==='done')-Number(button.classList.contains('done'));
+        paintQuestionItem(item);
+        if(!delta)return;
+        mapDone+=delta;
+      }else{
+        const items=examQuestionItems();
+        mapTotal=items.length;
+        mapDone=items.filter(x=>x.status==='done').length;
+        renderExamQuestionMap(items);
+      }
+      const done=mapDone;
+      setElText('liveAnsweredCount',done);setElText('examQuestionRemaining',activeExam?.essayNumbers?.length?(mapTotal?done+'/'+mapTotal+' trên web':'Làm trên giấy'):done+'/'+mapTotal);
       const counter=document.getElementById('liveTotalCount');
-      if(counter?.parentElement)counter.parentElement.hidden=!!activeExam?.essayMax&&!items.length;
-      document.getElementById('liveProgressBar').style.width=(items.length?done/items.length*100:0)+'%';
-      renderExamQuestionMap(items);
+      if(counter?.parentElement)counter.parentElement.hidden=!!activeExam?.essayMax&&!mapTotal;
+      document.getElementById('liveProgressBar').style.width=(mapTotal?done/mapTotal*100:0)+'%';
     }
 
+    let timedRetry=null,timedRetryCount=0;
+    function resetTimedRetry(){
+      clearTimeout(timedRetry);
+      timedRetry=null;
+      timedRetryCount=0;
+    }
+    function retryTimedSubmission(attempt){
+      clearTimeout(timedRetry);
+      if(timedRetryCount>=3)return;
+      const delay=[2000,5000,10000][timedRetryCount++];
+      timedRetry=setTimeout(()=>{
+        if(activeDraftAttemptId===attempt&&timeLeftInExam()<=0)submitLiveExam();
+      },delay);
+    }
+    window.addEventListener('online',()=>{
+      if(activeExam&&!isLiveReviewMode&&!examDraftCompleted&&!examSubmitting){
+        if(timeLeftInExam()<=0)submitLiveExam();
+        else persistExamDraft();
+      }
+    });
     function startExamTimer(expiresAt) {
+      resetTimedRetry();
       clearInterval(examCountdownTimer);
       const disp = document.getElementById('liveExamTimer');
       const update = () => {
@@ -7217,7 +7312,9 @@
     }
 
     async function submitLiveExam() {
-      if(examSubmitting||!activeExam||isLiveReviewMode||!currentUser)return;
+      if(examSubmitting||examDraftCompleted||!activeExam||isLiveReviewMode||!currentUser)return;
+      const attempt=activeDraftAttemptId;
+      const expired=timeLeftInExam()<=0;
       examSubmitting = true;
       const button = document.getElementById('btnLiveSubmitExam');
       const progress = document.getElementById('examGradingProgress');
@@ -7227,7 +7324,8 @@
         try {
           progress.showModal();
           persistExamDraft();
-          result = await BioBling.submit(activeDraftAttemptId, studentLiveAnswers);
+          result = await BioBling.submit(attempt,studentLiveAnswers,expired);
+          if(attempt!==activeDraftAttemptId||!currentUser||!activeExam)return;
         } finally {
           if (progress.open) progress.close();
         }
@@ -7235,7 +7333,9 @@
         studentSubmissions = studentSubmissions.filter(s => String(s.id)!==String(result.id));
         studentSubmissions.push(result);
         studentLiveAnswers = JSON.parse(JSON.stringify(result.answers));
-        clearInterval(examCountdownTimer);stopExamDraftHeartbeat();clearExamDraft();examDraftCompleted=true;currentResultSubmissionId=result.id;
+        clearInterval(examCountdownTimer);clearInterval(examPresenceTimer);
+        detachStudentLiveMentorChatListener();
+        resetTimedRetry();stopExamDraftHeartbeat();clearExamDraft();examDraftCompleted=true;currentResultSubmissionId=result.id;
         document.getElementById('resultModalExamTitle').textContent=activeExam.title;
         if(result.essayMax)displayExamResult(result);
         else {
@@ -7243,18 +7343,33 @@
         document.getElementById('resultScoreLabel').textContent=result.practiceOnly?'ĐÃ CHẤM BÀI LUYỆN TẬP':'ĐIỂM / '+result.maxScore;
         document.getElementById('resultBreakdownText').innerHTML='<p>Trắc nghiệm: '+result.mcqCorrect+'/'+result.mcqTotal+' câu đúng</p><p>Đúng / Sai: '+result.tfCorrectSubCount+'/'+result.tfTotalSubCount+' ý đúng</p><p>Trả lời ngắn: '+result.saCorrect+'/'+result.saTotal+' câu đúng</p>'+(result.lateSubmission?'<p>Đã hết giờ: máy chủ chấm bản nháp cuối cùng được đồng bộ đúng hạn.</p>':'');
         }
-        markStudentLiveExamStatus('submitted');document.getElementById('examResultScoreModal').classList.add('open');
+        document.getElementById('examResultScoreModal').classList.add('open');
       }catch(err){
+        if(attempt!==activeDraftAttemptId||!activeExam||!currentUser)return;
         if(err.message.includes('Lượt làm đã bị hủy')){
           clearExamDraft();examSubmitting=false;exitExamToHome();safeAlert(err.message);return;
         }
-        showExamDraftStatus('Chưa nộp được. Bản nháp trên thiết bị vẫn được giữ.',true);safeAlert(err.message);button.disabled=false;}
+        button.disabled=false;
+        if(timeLeftInExam()<=0){
+          stopExamDraftHeartbeat();
+          for(const input of document.querySelectorAll('#liveAnswerSheetList input, #liveAnswerSheetList button'))input.disabled=true;
+          button.innerText='Thử nộp lại';
+          if(!err.status||err.status>=500){
+            showExamDraftStatus('Đã hết giờ. Chưa nhận được xác nhận nộp bài. Hệ thống sẽ thử lại khi có mạng.',true);
+            retryTimedSubmission(attempt);
+          }else showExamDraftStatus('Chưa nộp được bài. '+err.message,true);
+        }else{
+          showExamDraftStatus('Chưa nộp được. Bản nháp trên thiết bị vẫn được giữ.',true);
+          safeAlert(err.message);
+        }
+      }
       finally{examSubmitting=false;}
     }
 
     function exitExamToHome() {
       if(examSubmitting)return showToast('Đang nộp bài, vui lòng đợi xác nhận.');
       watchedAttempt=null;
+      resetTimedRetry();
       clearInterval(examCountdownTimer);
       cancelLiveOpening();clearInterval(examPresenceTimer);
       detachStudentLiveMentorChatListener();
@@ -7276,7 +7391,7 @@
       activeDraftAttemptId = null;
       currentResultSubmissionId = null;
       isLiveReviewMode = false;
-      renderExamsList();
+      if(currentUser)renderExamsList();
     }
 
     function reviewExamQuestionsOnly() {
@@ -9925,8 +10040,20 @@
       const logoutAll=document.getElementById('chkLogoutAllDevices');if(logoutAll)logoutAll.closest('label')?.remove();
       BioBling.onProfile=(p)=>{
         const was=currentUser;usersReady=true;currentUser=p?.status==='approved'?p:null;
+        if(was&&was.id!==currentUser?.id){
+          // Never retry a timed submission or send presence under the next account.
+          if(activeExam){
+            examSubmitting=false;
+            exitExamToHome();
+          }
+          resetTimedRetry();
+          clearInterval(examPresenceTimer);
+          liveFeedCurrent=false;liveFeedRevision='';liveFeedFingerprint='';liveExamsDataMap={};
+          document.getElementById('proctorMultiWallContainer')?.replaceChildren();
+          closeLiveProctorModal();
+        }
         if(!currentUser){
-          if(was)persistExamDraft();clearInterval(examCountdownTimer);stopExamDraftHeartbeat();detachStudentLiveMentorChatListener();
+          clearInterval(examCountdownTimer);stopExamDraftHeartbeat();detachStudentLiveMentorChatListener();
           document.getElementById('liveExamModal')?.classList.remove('open');document.body.style.overflow='';
           userDatabase=[];classDatabase=[];sessionDatabase=[];mediaDatabase=[];examsList=[];studentSubmissions=[];
           for(const key of [AUTH_STORAGE_KEY,SESSION_STORAGE_KEY,CLASSES_STORAGE_KEY,SESSIONS_STORAGE_KEY,MEDIA_STORAGE_KEY])safeStorage.removeItem(key);
@@ -9934,8 +10061,8 @@
         }else {if(!was||was.id!==currentUser.id){applyAppAccentTheme(currentUser.vipTheme||'emerald',true);checkAuthSession();syncStudyLevel();}else updateUserUI();}
       };
       BioBling.onError=e=>showAuthNotice(e.code?.startsWith('auth/')?BioBling.loginError(e).message:e.message,false);
-      BioBling.onDraftSaved=()=>{showExamDraftStatus('Đã lưu trên thiết bị và máy chủ');syncStudentLiveExamStateToRtdb();};
-      BioBling.onDraftError=e=>showExamDraftStatus('Đã lưu trên thiết bị. Chưa đồng bộ: '+e.message,true);
+      BioBling.onDraftSaved=attempt=>{if(attempt!==activeDraftAttemptId||examSubmitting||examDraftCompleted)return;showExamDraftStatus('Đã lưu trên thiết bị và máy chủ');syncStudentLiveExamStateToRtdb();};
+      BioBling.onDraftError=(e,attempt)=>{if(attempt===activeDraftAttemptId&&!examSubmitting&&!examDraftCompleted)showExamDraftStatus('Đã lưu trên thiết bị. Chưa đồng bộ: '+e.message,true);};
       BioBling.onReady=()=>{clearTimeout(window.startupWaitTimer);document.getElementById('startupScreen').hidden=true;};
       BioBling.init();checkAuthSession();
     });

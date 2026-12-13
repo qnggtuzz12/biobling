@@ -595,3 +595,35 @@ test('sync purges only expired drafts, keeps accepted work and does not erase a 
   assert.equal(s.data.live[2].BIO_1.status,'cancelled');
   assert.deepEqual(s.data.live[2].BIO_1.answers,{});
 });
+
+test('delayed live data and earlier receipts cannot overwrite a newer attempt',async()=>{
+  const s=new MemoryStore(),call=(path,body)=>dispatch(path,body,as('alice'),env,s);
+  for(const attemptId of ['first','second'])await call('/attempt/start',{code:'BIO_1',attemptId});
+  s.data.attempts.alice.first.startedAt-=1000;
+  await call('/live',{examCode:'BIO_1',attemptId:'first'});
+  s.data.live[2].BIO_1.signals={msg:{time:1}};
+  await call('/attempt/submit',{attemptId:'second',answers});
+  const current=copy(s.data.live[2].BIO_1);
+  assert.equal(current.attemptId,'second');
+  assert.equal(current.status,'submitted');
+  assert.equal(current.signals,undefined);
+  await call('/live',{examCode:'BIO_1',attemptId:'first'});
+  await call('/attempt/submit',{attemptId:'first',answers:{}});
+  assert.deepEqual(s.data.live[2].BIO_1,current);
+  const get=s.get.bind(s);
+  s.get=path=>{assert.notEqual(path,'attempts/alice');return get(path);};
+  const r=await dispatch('/live/view',{userId:'2',examCode:'BIO_1'},as('teacher'),env,s);
+  assert.deepEqual(r.session.answers,answers);
+});
+test('live board outage leaves the accepted grade intact and a retry restores the board',async()=>{
+  const s=new MemoryStore(),attemptId='board',call=(path,body)=>dispatch(path,body,as('alice'),env,s);
+  await call('/attempt/start',{code:'BIO_1',attemptId});
+  const transaction=s.transaction.bind(s);
+  s.transaction=async(path,fn)=>{if(path.startsWith('live/'))throw Error('unavailable');return transaction(path,fn);};
+  const r=await call('/attempt/submit',{attemptId,answers});
+  assert.equal(r.livePending,true);assert.equal(r.result.id,attemptId);
+  s.transaction=transaction;
+  await call('/live',{examCode:'BIO_1',attemptId});
+  assert.equal(s.data.live[2].BIO_1.score,r.result.score);
+  assert.equal(s.data.live[2].BIO_1.status,'submitted');
+});

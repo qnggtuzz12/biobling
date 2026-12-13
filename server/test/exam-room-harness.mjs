@@ -5,7 +5,7 @@ export const html=readFileSync(new URL('../../index.html',import.meta.url),'utf8
 const {document:sourceDOM}=parseHTML(html);
 export const modalHTML=sourceDOM.getElementById('liveExamModal').outerHTML;
 export const openingHTML=sourceDOM.getElementById('examOpenProgress').outerHTML;
-export const renderer=html.slice(html.indexOf('    function renderLiveExamAnswerSheet()'),html.indexOf('    function startExamTimer('));
+export const renderer=html.slice(html.indexOf('    function renderLiveExamAnswerSheet('),html.indexOf('    function startExamTimer('));
 export const draftHelpers=html.slice(html.indexOf('    function examDraftKey('),html.indexOf("    window.addEventListener('pagehide'"));
 export const documentHelpers=html.slice(html.indexOf('    let examDocumentTimer;'),html.indexOf('    function openCurrentExamPreviewModal('));
 export const prepare=html.slice(html.indexOf('    async function prepareExamRoom('),html.indexOf('    let isAdminEditingExamKeys'));
@@ -15,7 +15,7 @@ export function harness(){
  const {document,window}=parseHTML('<html><body>'+openingHTML+modalHTML+'</body></html>');
  const storage=new Map(),drafts=[],timers=new Map();let clock=0,fullscreen=0;
  const el=id=>document.getElementById(id);
- const c={document,console,activeExam:structuredClone(fixtureExam),currentUser:{id:2,role:'student'},studentLiveAnswers:{mcq:{},tf:{},sa:{}},studentSubmissions:[],isLiveReviewMode:false,isLiveSpectatorMode:false,isAdminEditingExamKeys:false,examSubmitting:false,examDraftCompleted:false,activeDraftAttemptId:'attempt-1',activeDraftStartedAt:1,activeDraftExpiresAt:null,EXAM_DRAFT_PREFIX:'draft_',examPresenceTimer:null,examCountdownTimer:null,examDraftHeartbeat:null,
+ const c={document,window,console,activeExam:structuredClone(fixtureExam),currentUser:{id:2,role:'student'},studentLiveAnswers:{mcq:{},tf:{},sa:{}},studentSubmissions:[],isLiveReviewMode:false,isLiveSpectatorMode:false,isAdminEditingExamKeys:false,examSubmitting:false,examDraftCompleted:false,activeDraftAttemptId:'attempt-1',activeDraftStartedAt:1,activeDraftExpiresAt:null,EXAM_DRAFT_PREFIX:'draft_',examPresenceTimer:null,examCountdownTimer:null,examDraftHeartbeat:null,
  safeStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
  BioBling:{queueDraft:(...args)=>drafts.push(structuredClone(args)),call:async()=>({attemptId:'attempt-1',startedAt:1,expiresAt:null,exam:structuredClone(fixtureExam),answers:{mcq:{},tf:{},sa:{}},serverTime:Date.now()})},
  setTimeout:(cb,ms)=>{timers.set(++clock,{cb,ms});return clock;},clearTimeout:id=>timers.delete(id),setInterval:()=>++clock,clearInterval(){},requestAnimationFrame:cb=>cb(),

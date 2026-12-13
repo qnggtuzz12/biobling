@@ -13,6 +13,28 @@ async function clearCancelledLive(store,user,a){
   await store.transaction('live/'+user.id+'/'+a.examCode,row=>row?.attemptId===a.id?
     {...row,status:'cancelled',answers:{},answeredCount:0,updatedAt:Date.now()}:row);
 }
+// A delayed request from an older attempt must not replace a new session or its chat.
+async function publishAttempt(store,user,a,status){
+  const e=a.examSnapshot, result=a.result, answers=a.cancelledAt?{}:result?.answers||a.draft||{};
+  const total=Object.keys(e.mcqKeys||{}).length+Object.keys(e.tfKeys||{}).length+Object.keys(e.saKeys||{}).length;
+  const answered=Object.keys(answers.mcq||{}).length+Object.keys(answers.sa||{}).length+
+    Object.values(answers.tf||{}).filter(parts=>Object.keys(parts).length===4).length;
+  const next={
+    attemptId:a.id,sessionKey:user.id+'_'+a.examCode,userId:user.id,username:user.username,
+    fullName:user.fullName,classNames:classesOf(user).join(', '),examCode:a.examCode,examTitle:e.title,
+    status:a.cancelledAt?'cancelled':result?'submitted':status==='paused'?'paused':'active',
+    startedAt:a.startedAt,expiresAt:a.expiresAt,updatedAt:Date.now(),draftSavedAt:a.draftSavedAt||0,
+    scoring:scoringFor(e),totalItems:total,totalCount:total,answeredCount:answered,answers
+  };
+  if(result)Object.assign(next,{score:result.score,submittedAt:result.submittedAt});
+  return store.transaction('live/'+user.id+'/'+a.examCode,old=>{
+    if(!old)return next;
+    if(old.attemptId!==a.id)return old.startedAt>a.startedAt?old:next;
+    if(old.status==='cancelled'||(old.status==='submitted'&&!result))return old;
+    if(!result&&!a.cancelledAt&&old.draftSavedAt>next.draftSavedAt)return old;
+    return {...next,signals:old.signals||{}};
+  });
+}
 // A closed browser cannot run a timer. Recheck only this user's stale drafts on sync.
 // Keep the cancelled ID so a stale client can never reopen it as a fresh attempt.
 async function expireOwnDrafts(store,user,rows){
@@ -281,16 +303,10 @@ export async function dispatch(path,body,identity,env,store){
       return {...old,result,draft:answers};
     });
     const result = a.result ? studentSubmission(a.result, a.examSnapshot) : null;
-    if (result) {
-      const {mcq = {}, tf = {}, sa = {}} = result.answers || {};
-      const answeredCount = Object.keys(mcq).length + Object.keys(sa).length
-        + Object.values(tf).filter(parts => Object.keys(parts).length === 4).length;
-      await store.transaction(`live/${user.id}/${a.examCode}`, old => old && old.attemptId !== a.id ? old : {
-        ...old, sessionKey:`${user.id}_${a.examCode}`, attemptId:a.id, userId:user.id,
-        username:user.username, fullName:user.fullName, examCode:a.examCode, examTitle:a.examSnapshot.title,
-        status:'submitted', answers:{mcq,tf,sa}, updatedAt:Date.now(), submittedAt:result.submittedAt,
-        score:result.score, totalCount:result.mcqTotal + result.tfTotalSubCount / 4 + result.saTotal, answeredCount
-      });
+    // A live board outage must not turn a committed grade into a failed submission.
+    if (submit && result) {
+      try { await publishAttempt(store,user,a); }
+      catch { return {result,savedAt:a.draftSavedAt,livePending:true}; }
     }
     return {result,savedAt:a.draftSavedAt};
   }
@@ -303,19 +319,21 @@ export async function dispatch(path,body,identity,env,store){
     requireAdmin(user);const target=id(body.userId),code=id(body.examCode);
     const session=await store.get('live/'+target+'/'+code);requireValue(session,'Phiên theo dõi không còn tồn tại.',404);
     const account=Object.values(accounts).find(u=>String(u.id)===target);
-    const attempts=account?.uid?await store.get('attempts/'+account.uid):null;
-    const attempt=Object.values(attempts||{}).find(a=>a.examCode===code&&(session.attemptId?a.id===session.attemptId:a.startedAt===session.startedAt));
-    requireValue(attempt,'Không tìm thấy lượt làm bài tương ứng. Hãy tải lại danh sách live.',404);
+    let attempt;
+    if(account?.uid){
+      const path='attempts/'+account.uid;
+      if(session.attemptId)attempt=await store.get(path+'/'+id(session.attemptId));
+      else attempt=Object.values(await store.get(path)||{}).find(a=>a.examCode===code&&a.startedAt===session.startedAt);
+    }
+    requireValue(attempt?.examCode===code&&(!session.attemptId||attempt.id===session.attemptId),'Không tìm thấy lượt làm bài tương ứng. Hãy tải lại danh sách live.',404);
     return {exam:await withPaper(store,attempt.examSnapshot,attempt.examSnapshot),serverTime:Date.now(),session:{...session,expiresAt:attempt.expiresAt??null,answers:attempt.result?.answers||attempt.draft||{},status:attempt.result?'submitted':session.status}};
   }
   if(path==='/live'){
-    id(body.examCode);const data=body.data||{},key=`${user.id}_${body.examCode}`;
-    const mine=await store.get(`attempts/${identity.uid}/${id(body.attemptId)}`);requireValue(mine&&mine.examCode===body.examCode,'Lượt thi không hợp lệ.',403);
-    const next={attemptId:mine.id,sessionKey:key,userId:user.id,username:user.username,fullName:user.fullName,classNames:classesOf(user).join(', '),examCode:mine.examCode,examTitle:mine.examSnapshot.title,status:mine.cancelledAt?'cancelled':mine.result?'submitted':(data.status==='paused'?'paused':'active'),startedAt:mine.startedAt,expiresAt:mine.expiresAt,answers:mine.draft||{},updatedAt:Date.now(),totalItems:0};
-    const e=mine.examSnapshot;next.scoring=scoringFor(e);next.totalItems=Object.keys(e.mcqKeys||{}).length+Object.keys(e.tfKeys||{}).length+Object.keys(e.saKeys||{}).length;
-    next.totalCount=next.totalItems;
-    next.answeredCount=Object.keys(next.answers.mcq||{}).length+Object.values(next.answers.tf||{}).filter(x=>Object.keys(x).length===4).length+Object.keys(next.answers.sa||{}).length;
-    await store.transaction(`live/${user.id}/${body.examCode}`,old=>old?.attemptId===mine.id&&old.status==='submitted'&&next.status!=='submitted'?old:({...old,...next,signals:old?.attemptId&&old.attemptId!==mine.id?{}:old?.signals||{}}));return {ok:true};
+    id(body.examCode);
+    const mine=await store.get('attempts/'+identity.uid+'/'+id(body.attemptId));
+    requireValue(mine&&mine.examCode===body.examCode,'Lượt thi không hợp lệ.',403);
+    await publishAttempt(store,user,mine,body.data?.status);
+    return {ok:true};
   }
   if(path==='/signals/ack'){
     const code=id(body.examCode);requireValue(Array.isArray(body.ids)&&body.ids.length<=20);

@@ -53,9 +53,9 @@ function installWordRoom(){
     if(activeExam?.format==='word')return resetExamDocument();
     return loadDoc(value,force);
   };
-  window.renderLiveExamAnswerSheet=function(){
-    render();
-    window.renderWordExam(activeExam);
+  window.renderLiveExamAnswerSheet=function(changed=null){
+    render(changed);
+    window.renderWordExam(activeExam,changed);
   };
 }
 installWordRoom();
@@ -216,15 +216,17 @@ function renderEssaySection(exam){
 }
 
 
-window.renderWordExam=function(exam){
+window.renderWordExam=function(exam,changed=null){
   const word=exam?.format==='word';
   document.getElementById('liveExamModal').classList.toggle('has-word',word);
   if(!word)return;
-  if(exam.wordItems?.length)renderEssaySection(exam);
+  if(!changed&&exam.wordItems?.length)renderEssaySection(exam);
   for(const item of exam.wordItems||[]){
     if(item.type==='essay')continue;
     const part={mc:'mcq',tf:'tf',short:'sa'}[item.type];
-    const row=document.getElementById(examQuestionTargetId(part,item.no));
+    const rowId=examQuestionTargetId(part,item.no);
+    if(changed&&!changed.has(rowId))continue;
+    const row=document.getElementById(rowId);
     if(!row)continue;
     row.classList.add('word-question');
     const body=make('div','word-content');content(body,item.body);

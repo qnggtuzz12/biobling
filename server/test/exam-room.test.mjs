@@ -205,3 +205,33 @@ test('draft grace period starts on exit, stays valid while reading and cannot re
   assert.equal(h.c.readExamDraft(exam),null);
   assert.equal(h.storage.has(key),false);
 });
+
+test('live review redraws only the changed question',()=>{
+  const h=harness();
+  h.c.isLiveReviewMode=h.c.isLiveSpectatorMode=true;
+  h.c.renderLiveExamAnswerSheet();
+  const row=h.el('exam-question-mcq-1'),other=h.el('exam-question-mcq-2');
+  h.c.studentLiveAnswers.mcq[1]='A';
+  h.c.renderLiveExamAnswerSheet(new Set([row.id]));
+  assert.notEqual(h.el(row.id),row);
+  assert.equal(h.el(other.id),other);
+});
+test('offline timeout locks the answers and retries the same attempt after two seconds',async()=>{
+  const h=harness(),source=parseHTML(html).document;
+  for(const id of ['examGradingProgress','examResultScoreModal'])h.document.body.insertAdjacentHTML('beforeend',source.getElementById(id).outerHTML);
+  const progress=h.el('examGradingProgress'),ids=[];
+  progress.showModal=()=>{progress.open=true;};progress.close=()=>{progress.open=false;};
+  h.c.renderLiveExamAnswerSheet();
+  h.c.examServerOffset=0;h.c.activeDraftExpiresAt=Date.now()-1;
+  h.c.BioBling.submit=async(id,answers,expired)=>{
+    ids.push([id,expired]);if(ids.length===1)throw Error('Offline');
+    return {id,answers,score:7,maxScore:10};
+  };
+  h.run(html.slice(html.indexOf('    async function submitLiveExam()'),html.indexOf('    function exitExamToHome()')));
+  await h.c.submitLiveExam();
+  assert.equal(h.el('exam-question-sa-1').querySelector('input').disabled,true);
+  const retry=[...h.timers.values()].find(t=>t.ms===2000);
+  assert.ok(retry);retry.cb();await new Promise(r=>setImmediate(r));
+  assert.deepEqual(ids,[['attempt-1',true],['attempt-1',true]]);
+  assert.equal(h.el('resultScoreNumber').textContent,'7');
+});

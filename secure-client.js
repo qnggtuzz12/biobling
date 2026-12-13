@@ -2,6 +2,7 @@
 window.BioBling = (() => {
   let auth, profile, data = {}, timer, loading, epoch=0, draftTimer, draftPromise=Promise.resolve(), loginPromise;
   let persistenceReady=false, persistenceError, expiryTimer, snapshotReceivedAt=0;
+  let submissionVersion=0,draftVersion=0;
   let revisions={};const requests=new Set();
   let hiddenVersion=0;const hiddenPending=new Map();
   const SESSION_MAX_AGE_MS=30*24*60*60*1000;
@@ -70,7 +71,7 @@ window.BioBling = (() => {
   }
   async function refresh(options={}){
     if(loading)return options.after?loading.then(()=>refresh()):loading;if(!auth?.currentUser)return;
-    const currentEpoch=epoch,hiddenAtStart=hiddenVersion;
+    const currentEpoch=epoch,hiddenAtStart=hiddenVersion,submissionsAtStart=submissionVersion;
     const request=(async()=>{try{
       if(profile?.status!=='approved'){
         const session=await call('/session');if(currentEpoch!==epoch)return;
@@ -78,6 +79,11 @@ window.BioBling = (() => {
       }
       const result=await call('/snapshot',{active:!document.hidden,delta:true,revisions});if(currentEpoch!==epoch)return;
       const {next,changed}=unpackSnapshot(result);
+      if(submissionsAtStart!==submissionVersion){
+        next.submissions=data.submissions||[];
+        changed?.delete('submissions');
+        delete revisions.submissions;
+      }
       if(hiddenAtStart!==hiddenVersion)next.hiddenExamCodes=data.hiddenExamCodes||[];
       const hiddenSet=new Set(next.hiddenExamCodes||[]);for(const [code,hidden] of hiddenPending){if(hidden)hiddenSet.add(code);else hiddenSet.delete(code);}next.hiddenExamCodes=[...hiddenSet];
       const profileChanged=JSON.stringify(profile)!==JSON.stringify(next.profile);
@@ -158,10 +164,35 @@ window.BioBling = (() => {
       }finally{loginPromise=null;}
     },
     async logout(){try{if(profile?.status==='approved')await call('/presence',{state:'offline'});}catch{}await auth.signOut();clear();},
-    queueDraft(attemptId,answers){
-      clearTimeout(draftTimer);const snapshot=clone(answers),draftEpoch=epoch;
-      draftTimer=setTimeout(()=>{draftPromise=draftPromise.catch(()=>{}).then(()=>{if(draftEpoch!==epoch)return;return call('/attempt/draft',{attemptId,answers:snapshot});}).then(()=>{if(draftEpoch===epoch)BioBling.onDraftSaved?.();}).catch(e=>BioBling.onDraftError?.(e));},800);
+    queueDraft(attemptId,answers,urgent=false){
+      clearTimeout(draftTimer);
+      const snapshot=clone(answers),draftEpoch=epoch,version=++draftVersion;
+      const current=()=>draftEpoch===epoch&&version===draftVersion;
+      const save=()=>{
+        draftPromise=draftPromise.then(async()=>{
+          if(!current())return;
+          await call('/attempt/draft',{attemptId,answers:snapshot});
+          if(current())BioBling.onDraftSaved?.(attemptId);
+        }).catch(error=>{if(current())BioBling.onDraftError?.(error,attemptId);});
+      };
+      if(urgent)save();
+      else draftTimer=setTimeout(save,400);
     },
-    async submit(attemptId,answers){clearTimeout(draftTimer);const snapshot=clone(answers),submitEpoch=epoch;await draftPromise;if(submitEpoch!==epoch)throw Error('Phiên đăng nhập đã thay đổi.');const r=await mutate('/attempt/submit',{attemptId,answers:snapshot});return r.result;}
+    async submit(attemptId,answers,expired=false){
+      clearTimeout(draftTimer);
+      const snapshot=clone(answers),submitEpoch=epoch;
+      // Late submissions use only drafts accepted before the deadline. Let that write finish.
+      if(expired)await draftPromise;
+      if(submitEpoch!==epoch)throw Error('Phiên đăng nhập đã thay đổi.');
+      draftVersion++;
+      const {result,livePending}=await call('/attempt/submit',{attemptId,answers:snapshot});
+      if(result&&submitEpoch===epoch){
+        submissionVersion++;
+        if(livePending)call('/live',{attemptId,examCode:result.examCode,data:{status:'submitted'}}).catch(()=>{});
+        // The receipt is authoritative. Update the rest of the dashboard in the background.
+        refresh({after:true}).catch(()=>{});
+      }
+      return result;
+    }
   };
 })();

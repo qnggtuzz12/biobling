@@ -117,3 +117,29 @@ test('waking the tab during bootstrap shares the same request instead of downloa
  const boot=h.observe();await tick();const refresh=h.api.refresh();h.events.visibilitychange();await tick();assert.equal(calls,1);
  finish({ok:true,json:async()=>({profile:{uid:'student',status:'approved'}})});await Promise.all([boot,refresh]);assert.equal(calls,1);
 });
+
+test('a slow draft and dashboard refresh do not block a manual submission receipt',async()=>{
+  const h=harness();await h.observe();
+  const original=h.context.fetch,saved=[];let release,refresh,received;
+  h.api.onDraftSaved=id=>saved.push(id);
+  h.context.fetch=async(url,opts)=>{
+    if(url.endsWith('/attempt/draft'))await new Promise(r=>{release=r;});
+    if(url.endsWith('/snapshot'))await new Promise(r=>{refresh=r;});
+    if(url.endsWith('/attempt/submit'))return {ok:true,json:async()=>({result:JSON.parse(opts.body)})};
+    return original(url,opts);
+  };
+  h.api.queueDraft('one',{mcq:{1:'A'}},true);await tick();
+  const submit=h.api.submit('one',{mcq:{1:'B'}}).then(r=>{received=r;});await tick();
+  assert.equal(received?.answers.mcq[1],'B');
+  release();refresh();await submit;await tick();
+  assert.deepEqual(saved,[]);
+});
+test('at timeout only the latest queued draft is flushed before submit',async()=>{
+  const h=harness();await h.observe();
+  h.api.queueDraft('one',{sa:{1:'1'}},true);
+  h.api.queueDraft('one',{sa:{1:'12'}},true);
+  await h.api.submit('one',{},true);
+  const paths=h.requests.map(u=>new URL(u).pathname);
+  assert.deepEqual(paths.filter(p=>p.startsWith('/attempt/')),['/attempt/draft','/attempt/submit']);
+  assert.equal(h.requestBodies[paths.indexOf('/attempt/draft')].answers.sa[1],'12');
+});
