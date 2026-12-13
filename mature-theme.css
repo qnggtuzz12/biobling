@@ -425,8 +425,19 @@ body #examFloat strong { color:var(--green-dark); font-variant-numeric:tabular-n
 #liveExamModal .question-map-item.marked { background:#fde68a; border-color:#d0a52c; color:#624711; }
 #liveExamModal .question-map-item:hover { border-color:var(--green-dark); }
 .question-map-target { outline:2px solid var(--green); outline-offset:2px; scroll-margin:12px; }
-.exam-section-title { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 10px; margin-bottom:8px; background:#eef4ef; border:1px solid #dce6de; border-radius:7px; color:var(--green-dark); font-size:12px; font-weight:650; }
-.exam-section-title>span:last-child { font-size:10.5px; font-weight:500; white-space:nowrap; }
+.exam-section-title { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:9px 10px; margin-bottom:8px; background:#eef4ef; border:1px solid #dce6de; border-radius:7px; color:var(--green-dark); font-size:12px; font-weight:650; }
+.exam-section-points {
+  display:flex; align-items:center; flex-wrap:wrap; gap:4px 0; min-width:0;
+  font-size:11.5px; font-weight:500; font-variant-numeric:tabular-nums;
+}
+.exam-section-points>* {white-space:nowrap}
+.exam-section-points>*+*::before {content:"·"; margin:0 7px; opacity:.75}
+.exam-section-points strong {font-weight:700}
+@media(max-width:600px) {
+  .exam-section-title {row-gap:4px}
+  .exam-section-points {flex-basis:100%}
+  .exam-section-points>*+*::before {margin:0 4px}
+}
 #liveExamModal.is-taking .exam-answer-row { background:#fff!important; border-color:#dce5df!important; border-radius:8px!important; padding:9px 10px!important; }
 #liveExamModal.is-taking .exam-answer-row.is-marked { border-color:#d8b34e!important; }
 .exam-question-label { gap:6px; }
@@ -577,7 +588,7 @@ body #examFloat strong { color:var(--green-dark); font-variant-numeric:tabular-n
   background:var(--green-dark);color:white;border:0;border-radius:var(--paper-edge);
   padding:10px var(--paper-pad);margin-bottom:12px;font-size:14px;line-height:1.45;
 }
-#liveExamModal.has-word .exam-section-title>span:last-child{font-size:12px;font-variant-numeric:tabular-nums}
+#liveExamModal.has-word .exam-section-points{font-size:clamp(12px,1vw,14px)}
 #liveExamModal.has-word .exam-section-title+div{grid-template-columns:minmax(0,1fr);gap:14px!important}
 #liveExamModal.has-word .word-question{
   display:block!important;padding:12px var(--paper-pad) 16px!important;margin:0;min-width:0;

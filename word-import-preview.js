@@ -201,8 +201,7 @@ function renderEssaySection(exam){
   const items=exam.wordItems.filter(q=>q.type==='essay');
   if(!items.length)return;
   const list=document.getElementById('liveAnswerSheetList');
-  const heading=make('div','exam-section-title');
-  heading.append(make('span','','Tự luận'),make('span','',items.length+' câu · '+exam.essayMax+' điểm'));
+  const heading=makeExamSectionTitle(exam,'essay','Tự luận',items.length);
   const section=make('div','essay-section');
   section.append(make('div','essay-note',exam.practiceOnly?'Em làm phần tự luận trên giấy để tự luyện nhé. Bài luyện tập không tính điểm.':essayNote));
   for(const item of items){

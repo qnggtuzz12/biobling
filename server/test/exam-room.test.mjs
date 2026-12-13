@@ -151,3 +151,31 @@ test('a resumed timer uses the original server deadline and submits once', () =>
   assert.equal(tick,null);
   assert.equal(submissions,1);
 });
+
+test('section headers show the maximum and per-question points without revealing answers',()=>{
+  const h=harness();
+  const titles=()=>{
+    h.c.renderLiveExamAnswerSheet();
+    return Array.from(h.el('liveAnswerSheetList').querySelectorAll('.exam-section-points'),n=>Array.from(n.children,x=>x.textContent));
+  };
+  const keys=n=>Object.fromEntries(Array.from({length:n},(_,i)=>[i+1,'']));
+  const exam=h.c.activeExam;
+  exam.mcqKeys=keys(15);
+  exam.scoring={mcq:0.25,tfPoints:[0.1,0.25,0.5,1.2],sa:0.4};
+  assert.deepEqual(titles(),[
+    ['15 câu','3,75 điểm cả phần','0,25 điểm/câu'],
+    ['1 câu','1,2 điểm cả phần','Tối đa 1,2 điểm/câu'],
+    ['1 câu','0,4 điểm cả phần','0,4 điểm/câu']
+  ]);
+  exam.scoring.mcq=0;
+  assert.equal(titles()[0][2],'0 điểm/câu');
+  delete exam.scoring;
+  assert.equal(titles()[2][2],'1 điểm/câu');
+  exam.mcqKeys=keys(18);exam.tfKeys=keys(4);exam.saKeys=keys(6);
+  assert.deepEqual(titles()[2],['6 câu','1,5 điểm cả phần','0,25 điểm/câu']);
+  exam.practiceOnly=true;
+  assert.deepEqual(titles(),[['18 câu'],['4 câu'],['6 câu']]);
+  const essay=h.c.makeExamSectionTitle({essayMax:3},'essay','Tự luận',2);
+  assert.match(essay.textContent,/3 điểm cả phần/);
+  assert.doesNotMatch(essay.textContent,/điểm\/câu/);
+});

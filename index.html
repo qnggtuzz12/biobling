@@ -5261,6 +5261,7 @@
         feedback: submission.feedback || null,
         corrections: submission.corrections || null,
         ...(submission.questionStructure || {}),
+        scoring: submission.questionStructure ? submission.questionStructure.scoring : exam.scoring,
         mcqKeys: JSON.parse(JSON.stringify(masterMcq)),
         tfKeys: JSON.parse(JSON.stringify(masterTf)),
         saKeys: JSON.parse(JSON.stringify(masterSa)),
@@ -6682,7 +6683,7 @@
       // 1. MCQ
       if (Object.keys(mcqKeys).length > 0) {
         const wrap1 = document.createElement('div');
-        wrap1.innerHTML = `<div class="exam-section-title"><span>Phần I · Trắc nghiệm</span><span>${Object.keys(mcqKeys).length} câu</span></div>`;
+        wrap1.appendChild(makeExamSectionTitle(activeExam,'mcq','Phần I · Trắc nghiệm',Object.keys(mcqKeys).length));
         const list1 = document.createElement('div');
         list1.style.display = "grid";
         list1.style.gap = "6px";
@@ -6752,7 +6753,7 @@
       // 2. ĐÚNG SAI
       if (Object.keys(tfKeys).length > 0) {
         const wrap2 = document.createElement('div');
-        wrap2.innerHTML = `<div class="exam-section-title"><span>Phần II · Đúng / Sai</span><span>${Object.keys(tfKeys).length} câu</span></div>`;
+        wrap2.appendChild(makeExamSectionTitle(activeExam,'tf','Phần II · Đúng / Sai',Object.keys(tfKeys).length));
         const list2 = document.createElement('div');
         list2.style.display = "grid";
         list2.style.gap = "8px";
@@ -6827,7 +6828,7 @@
       // 3. TRẢ LỜI NGẮN
       if (Object.keys(saKeys).length > 0) {
         const wrap3 = document.createElement('div');
-        wrap3.innerHTML = `<div class="exam-section-title"><span>Phần III · Trả lời ngắn</span><span>${Object.keys(saKeys).length} câu</span></div>`;
+        wrap3.appendChild(makeExamSectionTitle(activeExam,'sa','Phần III · Trả lời ngắn',Object.keys(saKeys).length));
         const list3 = document.createElement('div');
         list3.style.display = "grid";
         list3.style.gap = "6px";
@@ -6917,6 +6918,33 @@
       }
 
       updateLiveProgress();
+    }
+
+    function makeExamSectionTitle(exam,part,title,count) {
+      const heading=document.createElement('div');
+      heading.className='exam-section-title';
+      const label=document.createElement('span'),info=document.createElement('span');
+      label.textContent=title;
+      info.className='exam-section-points';
+      heading.append(label,info);
+      const add=(text,strong=false)=>{
+        const item=document.createElement(strong?'strong':'span');
+        item.textContent=text;
+        info.appendChild(item);
+      };
+      add(count+' câu');
+      if(exam.practiceOnly)return heading;
+      const score=exam.scoring;
+      // Older papers without an explicit scale follow the server's original 18/4/6 rule.
+      const standard=!score&&Object.keys(exam.mcqKeys||{}).length===18&&
+        Object.keys(exam.tfKeys||{}).length===4&&Object.keys(exam.saKeys||{}).length===6;
+      const each=part==='mcq'?(score?.mcq??0.25):part==='tf'?(score?.tfPoints?.[3]??1):
+        part==='sa'?(score?.sa??(standard?0.25:1)):null;
+      const total=part==='essay'?exam.essayMax:each*count;
+      const points=value=>value.toLocaleString('vi-VN',{maximumFractionDigits:2});
+      if(Number.isFinite(total))add(points(total)+' điểm cả phần',true);
+      if(each!==null)add((part==='tf'?'Tối đa ':'')+points(each)+' điểm/câu');
+      return heading;
     }
 
     function pickLiveOption(q, opt) {
