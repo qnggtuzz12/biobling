@@ -13,11 +13,20 @@ html=html.replace(/data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]{1000,})/g,
 // Preserve source order and classic-script semantics while caching unchanged code.
 html=html.replace(/<style>([\s\S]*?)<\/style>/g,(_,css)=>`<link rel="stylesheet" href="${emitAsset(css,'css')}">`);
 html=html.replace(/<script>([\s\S]*?)<\/script>/g,(_,js)=>`<script src="${emitAsset(js,'js')}"></script>`);
-for(const file of ['word-import-preview.js','mature-theme.css','secure-client.js','social-client.js','member-profile.js','profile-themes.js']){
+for(const file of ['word-import-preview.js','mature-theme.css','secure-client.js','social-client.js','member-profile.js','profile-themes.js','document-reader.js']){
  const url=emitAsset(fs.readFileSync(path.join(__dirname,file)),path.extname(file).slice(1));
  html=html.replaceAll(`"${file}"`,`"${url}"`);
 }
 // Load page-level actions after the shared catalog form and classic handlers.
+// These modules are requested only for publishing or explicitly downloading a PDF.
+const reader=path.join(out,'reader');
+fs.mkdirSync(reader,{recursive:true});
+const pdfDir=path.join(__dirname,'node_modules/pdfjs-dist');
+for(const name of ['pdf.min.mjs','pdf.worker.min.mjs'])fs.copyFileSync(path.join(pdfDir,'build',name),path.join(reader,name));
+for(const dir of ['cmaps','standard_fonts','wasm'])fs.cpSync(path.join(pdfDir,dir),path.join(reader,dir),{recursive:true});
+fs.copyFileSync(path.join(pdfDir,'LICENSE'),path.join(reader,'pdfjs-LICENSE.txt'));
+fs.copyFileSync(path.join(__dirname,'node_modules/pdf-lib/dist/pdf-lib.esm.min.js'),path.join(reader,'pdf-lib.js'));
+fs.copyFileSync(path.join(__dirname,'node_modules/pdf-lib/LICENSE.md'),path.join(reader,'pdf-lib-LICENSE.txt'));
 const mediaActions=emitAsset(fs.readFileSync(path.join(__dirname,'media-shortcuts.js')),'js');
 html=html.replace('</body>',`<script src="${mediaActions}"></script></body>`);
 fs.writeFileSync(path.join(out,'index.html'),html);

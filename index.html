@@ -3214,7 +3214,7 @@
                     <label>Loại học liệu:</label>
                     <select id="mediaTypeSelect" required>
                       <option value="drive_video">🎬 Video bài giảng Sinh học (Google Drive)</option>
-                      <option value="drive_doc">📄 Tài liệu / Đề cương (Word, PPTX, PDF)</option>
+                      <option value="drive_doc">📄 Tài liệu (Google hoặc PDF)</option>
                     </select>
                   </div>
                   <div class="field" style="margin:0;">
@@ -3238,14 +3238,14 @@
                 <!-- Bước 3 -->
                 <div class="upload-step-card">
                   <div class="upload-step-badge">
-                    <span class="step-num">3</span> Nội Dung & Đường Dẫn Drive
+                    <span class="step-num">3</span> Nội dung học liệu
                   </div>
                   <div class="field" style="margin:0;">
                     <label>Tiêu đề học liệu:</label>
                     <input type="text" id="mediaTitle" required placeholder="VD: Bài giảng Nhân đôi ADN & Phiên mã...">
                   </div>
                   <div class="field" style="margin:0;">
-                    <label>Đường dẫn Google Drive / Docs:</label>
+                    <label for="mediaUrl">Liên kết Google Drive / Docs / Slides</label>
                     <div style="display:flex;gap:6px;">
                       <input type="url" id="mediaUrl" required placeholder="https://drive.google.com/file/d/..." oninput="updateUploadUrlPreviewHint()" style="flex:1;">
                       <button type="button" class="secondary" style="padding:0 11px;font-size:11.5px;white-space:nowrap;" onclick="previewDraftMediaUrl()" title="Kiểm tra xem thử link trước khi đăng">
@@ -3254,6 +3254,23 @@
                     </div>
                     <small id="mediaUrlCheckHint" style="font-size:10.5px;color:#647f70;">Dán link chia sẻ từ Google Drive hoặc Google Docs.</small>
                   </div>
+                  <div class="doc-access" hidden>
+            <label for="mediaAccess">Quyền của học viên</label>
+            <select id="mediaAccess" class="doc-choice" aria-describedby="mediaAccessHint">
+              <option value="view">Chỉ xem trên BioBling</option>
+              <option value="download">Xem trên BioBling và tải PDF</option>
+              <option value="legacy" hidden>Liên kết gốc · có thể mở ngoài</option>
+            </select>
+            <small id="mediaAccessHint" class="doc-hint"></small>
+            <div class="doc-source">
+              <label for="mediaPdf">Hoặc chọn PDF trên máy</label>
+              <input id="mediaPdf" class="doc-local" type="file" accept=".pdf,application/pdf">
+              <label class="doc-pick" for="mediaPdf">Chọn tệp PDF</label>
+              <button type="button" class="doc-remove" hidden>Bỏ tệp đã chọn</button>
+              <small class="doc-limits">Tối đa 15 MB và 120 trang. Dùng PDF nếu tệp Google ở chế độ riêng tư.</small>
+            </div>
+            <div class="doc-saving" role="status" hidden></div>
+          </div>
                   <div class="field" style="margin:0;">
                     <label>Ghi chú / Hướng dẫn học tập:</label>
                     <input type="text" id="mediaNote" placeholder="VD: Xem kỹ sơ đồ từ phút 15 và hoàn thành BTVN...">
@@ -4013,10 +4030,30 @@
           <a id="btnDocViewerNewTab" href="#" target="_blank" rel="noopener noreferrer" class="secondary" style="font-size:11px;padding:6px 12px;border-radius:8px;">
             Mở cửa sổ mới ↗
           </a>
-          <button style="border:0;background:#f1f2ed;color:#557463;width:32px;height:32px;border-radius:8px;font-size:16px;font-weight:700;" onclick="closeDocViewer()">✕</button>
+          <button type="button" aria-label="Đóng tài liệu" style="border:0;background:#f1f2ed;color:#557463;width:32px;height:32px;border-radius:8px;font-size:16px;font-weight:700;" onclick="closeDocViewer()">✕</button>
         </div>
       </div>
       <div id="docProgress" hidden role="status"><progress aria-label="Đang tải tài liệu"></progress><span></span></div>
+      <section id="bbReader" hidden aria-label="Trình đọc tài liệu">
+        <div class="reader-bar">
+          <div class="reader-cluster">
+            <button type="button" id="readerPrev" aria-label="Trang trước">‹</button>
+            <label for="readerPage">Trang</label>
+            <input id="readerPage" type="number" min="1" inputmode="numeric" aria-label="Số trang">
+            <span id="readerTotal"></span>
+            <button type="button" id="readerNext" aria-label="Trang sau">›</button>
+          </div>
+          <div class="reader-cluster">
+            <button type="button" id="readerMinus" aria-label="Thu nhỏ">−</button>
+            <button type="button" id="readerFit" title="Vừa chiều rộng">100%</button>
+            <button type="button" id="readerPlus" aria-label="Phóng to">+</button>
+          </div>
+          <span id="readerViewOnly">Chỉ xem</span>
+          <button type="button" id="readerDownload" hidden>Tải PDF</button>
+        </div>
+        <div id="readerStatus" role="status" hidden></div>
+        <div id="readerStage" tabindex="0" aria-label="Nội dung tài liệu"></div>
+      </section>
       <iframe id="docViewerIframe" style="flex:1;width:100%;border:none;background:#fff;" src=""></iframe>
     </div>
   </div>
@@ -4088,7 +4125,25 @@
         </div>
         <div class="field"><label>Hiển thị ở các lớp</label><div id="editMediaClassPicker" class="multi-class-picker"></div></div>
         <div class="field"><label>Buổi học của từng lớp</label><div id="editMediaSessionAllocation" class="session-allocation"></div></div>
-        <div class="field"><label>Đường dẫn học liệu (Google Drive / Docs)</label><input id="editMediaUrl" type="url" required></div>
+        <div class="field"><label for="editMediaUrl">Liên kết Google Drive / Docs / Slides</label><input id="editMediaUrl" type="url" required></div>
+        <div class="doc-access" hidden>
+            <label for="editMediaAccess">Quyền của học viên</label>
+            <select id="editMediaAccess" class="doc-choice" aria-describedby="editMediaAccessHint">
+              <option value="view">Chỉ xem trên BioBling</option>
+              <option value="download">Xem trên BioBling và tải PDF</option>
+              <option value="legacy" hidden>Liên kết gốc · có thể mở ngoài</option>
+            </select>
+            <small id="editMediaAccessHint" class="doc-hint"></small>
+            <div class="doc-source">
+              <label for="editMediaPdf">Hoặc chọn PDF trên máy</label>
+              <input id="editMediaPdf" class="doc-local" type="file" accept=".pdf,application/pdf">
+              <label class="doc-pick" for="editMediaPdf">Chọn tệp PDF</label>
+              <label class="doc-reimport" hidden><input type="checkbox"> Lấy lại nội dung từ Google</label>
+              <button type="button" class="doc-remove" hidden>Bỏ tệp đã chọn</button>
+              <small class="doc-limits">Tối đa 15 MB và 120 trang. Dùng PDF nếu tệp Google ở chế độ riêng tư.</small>
+            </div>
+            <div class="doc-saving" role="status" hidden></div>
+          </div>
         <div class="field"><label>Ghi chú / Yêu cầu</label><textarea id="editMediaNote" rows="2" placeholder="Có thể bổ sung hướng dẫn làm bài"></textarea></div>
         <div class="field"><label>Hạn hoàn thành (không bắt buộc)</label><input type="datetime-local" id="editMediaDeadline"></div>
         <div class="form-actions"><button type="button" class="secondary" onclick="closeEditMediaModal()">Hủy</button><button id="btnSaveEditedMedia" type="submit" class="primary">Lưu thay đổi</button></div>
@@ -4353,7 +4408,7 @@
       const catalog=rowsById(mediaDatabase);
       if(openMediaId){
         const item=catalog.get(openMediaId);
-        if(!item||!canUserAccessMedia(item)||safeWebUrl(item.url)!==document.getElementById('btnDocViewerNewTab').getAttribute('href'))closeDocViewer();
+        if(!item||!canUserAccessMedia(item)||!DocumentReader.matches(item))closeDocViewer();
       }
       if(commentVideoId){
         const item=catalog.get(commentVideoId);
@@ -7696,11 +7751,13 @@
       if(!button||!currentUser)return;
       const item=rowsById(mediaDatabase).get(button.dataset.openMedia);
       if(!item||!canUserAccessMedia(item))return showToast('Học liệu không còn khả dụng.');
+      if(item.documentKey)return DocumentReader.open(item);
       openDocViewer(item.url,item.title,String(item.id));
     });
     function openDocViewer(rawUrl, title, mediaId=null) {
       rawUrl = safeWebUrl(rawUrl);
       if (!rawUrl) return showToast("Chưa có đường dẫn tài liệu để hiển thị.");
+      window.DocumentReader?.close();
       const modal = document.getElementById('docViewerModal');
       const iframe = document.getElementById('docViewerIframe');
       setElText('docViewerTitle', title || "Xem Tài Liệu");
@@ -7731,6 +7788,7 @@
     }
 
     function closeDocViewer() {
+      window.DocumentReader?.close();
       openMediaId=null;
       document.getElementById('btnDocViewerNewTab')?.removeAttribute('href');
       const modal = document.getElementById('docViewerModal');
@@ -9123,7 +9181,7 @@
       }
       container.innerHTML = filtered.map(doc => `<div class="card"><div class="card-top"><div class="file-icon icon-violet"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i></div><span class="tag session-badge">${escapeHTML(sessionTitleForMedia(doc, selectedClassId))}</span></div>
         <h3>${escapeHTML(doc.title)}</h3><p>${escapeHTML(doc.note || 'Tài liệu học tập chuẩn.')}</p>
-        ${getDeadlineBadgeHTML(doc.deadline)}<div class="card-foot"><span class="tag status-class">Word / PPTX / PDF</span>
+        ${getDeadlineBadgeHTML(doc.deadline)}<div class="card-foot"><span class="tag status-class">${doc.documentKey?(doc.allowDownload?'Tải PDF':'Chỉ xem'):'Word / PPTX / PDF'}</span>
         <button class="primary" style="padding:6px 12px;font-size:11.5px;" data-open-media="${escapeHTML(doc.id)}">👁️ Xem tài liệu</button></div></div>`).join('');
     }
 
@@ -9605,6 +9663,7 @@
                 <div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-bottom:4px;">
                   <span class="tag ${isVid ? 'status-done' : 'status-class'}" style="font-size:9.5px;">${isVid ? 'Video bài giảng' : 'Tài liệu / Đề cương'}</span>
                   <span class="tag session-badge" style="font-size:9.5px;">📅 ${escapeHTML(mediaSessionLabelForAdmin(m))}</span>
+                  ${isVid?'':'<span class="tag status-class">'+(m.documentKey?(m.allowDownload?'Cho tải PDF':'Chỉ xem'):'Liên kết gốc')+'</span>'}
                   <span class="tag status-class" style="font-size:9.5px;">🏫 ${escapeHTML(getAssignedClassNames(m))}</span>
                 </div>
                 <b style="font-size:13.5px;color:#173d2e;overflow-wrap:anywhere;display:block;">${escapeHTML(m.title)}</b>
@@ -9654,15 +9713,17 @@
 
     async function handleUploadMedia(e) {
       e.preventDefault();
+      if (!requireAdmin()||e.target.querySelector('[type=submit]').disabled) return;
+      const protectedDoc=DocumentReader.enabled(e.target);
       const classSessionIds = validateSessionAllocation('mediaClassPicker','mediaSessionAllocation');
       if (!classSessionIds) return;
       const classIds = Object.keys(classSessionIds);
       const sessionId = classSessionIds[classIds[0]];
       const title = document.getElementById('mediaTitle').value.trim();
       const url = safeWebUrl(document.getElementById('mediaUrl').value);
-      if (!url) return safeAlert('Đường dẫn học liệu phải là HTTPS hợp lệ.');
+      if (!url && !protectedDoc) return safeAlert('Đường dẫn học liệu phải là HTTPS hợp lệ.');
       if (!classIds.length) return safeAlert('Chọn ít nhất một lớp cho học liệu.');
-      if (!title || !url) return safeAlert('Vui lòng nhập tiêu đề và đường dẫn học liệu.');
+      if (!title) return safeAlert('Vui lòng nhập tiêu đề học liệu.');
       const sesObj = sessionDatabase.find(s => s.id === sessionId);
       const newMedia = {
         id: 'med_' + Date.now() + '_' + Math.random().toString(36).slice(2,7),
@@ -9677,18 +9738,20 @@
       const button = e.target.querySelector('[type=submit]');
       button.disabled = true;
       try {
-        await commitRtdbList('media', rows => [newMedia, ...rows]);
+        if(protectedDoc)await DocumentReader.save(e.target,newMedia);
+        else await commitRtdbList('media', rows => [newMedia, ...rows]);
         e.target.reset();
         renderClassPicker('mediaClassPicker',[]);
         document.getElementById('mediaSessionAllocation').dataset.sessionMap = '{}';
         renderSessionAllocation('mediaClassPicker','mediaSessionAllocation');
         showToast('Đã đăng học liệu cho ' + getAssignedClassNames(newMedia));
         renderAdminClassDashboard();
-      } catch(err) { presentStorageError(err); }
+      } catch(err) { if(protectedDoc)DocumentReader.report(e.target,err);else presentStorageError(err); }
       finally { button.disabled = false; }
     }
 
     function openEditMediaModal(id) {
+      if(!requireAdmin())return;
       const item = mediaDatabase.find(m=>m.id===id);
       if (!item) return safeAlert('Học liệu không còn tồn tại.');
       document.getElementById('editMediaId').value = item.id;
@@ -9702,6 +9765,7 @@
       document.getElementById('editMediaUrl').value = item.url || '';
       document.getElementById('editMediaNote').value = item.note || '';
       document.getElementById('editMediaDeadline').value = toDateTimeLocalValue(item.deadline);
+      DocumentReader.setup(document.getElementById('editMediaForm'),item);
       renderClassPicker('editMediaClassPicker', assigned);
       document.getElementById('editMediaSessionAllocation').dataset.sessionMap = '{}';
       document.getElementById('editMediaModal').classList.add('open');
@@ -9711,6 +9775,8 @@
 
     async function saveEditedMedia(e) {
       e.preventDefault();
+      if(!requireAdmin()||document.getElementById('btnSaveEditedMedia').disabled)return;
+      const protectedDoc=DocumentReader.enabled(e.target);
       const id = document.getElementById('editMediaId').value;
       const classSessionIds = validateSessionAllocation('editMediaClassPicker','editMediaSessionAllocation');
       if (!classSessionIds) return;
@@ -9728,21 +9794,24 @@
         deadline: document.getElementById('editMediaDeadline').value || '',
         updatedAt: new Date().toISOString()
       };
-      if (!patch.title || !patch.url) return safeAlert('Tiêu đề và đường dẫn không thể để trống.');
+      if (!patch.title || (!protectedDoc&&!patch.url)) return safeAlert('Tiêu đề và đường dẫn không thể để trống.');
       const btn = document.getElementById('btnSaveEditedMedia');
       btn.disabled = true;
       try {
-        let found = false;
-        await commitRtdbList('media', rows => rows.map(item=>{
-          if (item.id !== id) return item;
-          found = true;
-          return {...item,...patch};
-        }));
-        if (!found) throw new Error('Không còn tìm thấy học liệu trên Firebase.');
+        if(protectedDoc)await DocumentReader.save(e.target,{...patch,id});
+        else {
+          let found = false;
+          await commitRtdbList('media', rows => rows.map(item=>{
+            if (item.id !== id) return item;
+            found = true;
+            return {...item,...patch};
+          }));
+          if (!found) throw new Error('Không còn tìm thấy học liệu trên Firebase.');
+        }
         closeEditMediaModal();
         showToast('Đã cập nhật học liệu!');
         renderAdminClassDashboard();
-      } catch(err) { presentStorageError(err); }
+      } catch(err) { if(protectedDoc)DocumentReader.report(e.target,err);else presentStorageError(err); }
       finally { btn.disabled = false; }
     }
 
@@ -10216,5 +10285,6 @@
   </script>
 <script src="member-profile.js"></script>
 <script src="social-client.js"></script>
+<script src="document-reader.js"></script>
 </body>
 </html>

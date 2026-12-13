@@ -42,14 +42,16 @@ async function accessToken(env) {
 }
 export class Store {
   constructor(env){this.env=env;}
-  async request(path,method='GET',body,etag) {
+  async request(path,method='GET',body,etag,silent=false) {
     const token=await accessToken(this.env);
-    const r=await fetch(`${this.env.FIREBASE_DATABASE}/secure${path?'/'+path:''}.json`,{method,headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json',...(method==='GET'?{'X-Firebase-ETag':'true'}:{}),...(etag?{'if-match':etag}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
+    const r=await fetch(`${this.env.FIREBASE_DATABASE}/secure${path?'/'+path:''}.json${silent?'?print=silent':''}`,{method,headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json',...(method==='GET'?{'X-Firebase-ETag':'true'}:{}),...(etag?{'if-match':etag}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
     if(r.status===412)throw new HttpError(409,'Dữ liệu đã thay đổi, hãy tải lại và thử lại.');
     if(!r.ok)throw new HttpError(503,'Không thể đồng bộ dữ liệu.');
+    if(silent)return;
     return {value:normalizeFirebase(await r.json()),etag:r.headers.get('etag')};
   }
   async get(path){return (await this.request(path)).value;}
+  async putSilent(path,data){await this.request(path,'PUT',data,undefined,true);}
   async put(path,data,etag){return (await this.request(path,'PUT',data,etag)).value;}
   async patch(path,data){return (await this.request(path,'PATCH',data)).value;}
   async transaction(path,fn){

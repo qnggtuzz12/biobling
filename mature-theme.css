@@ -838,3 +838,53 @@ body:has(#liveSignalStatus:not(:empty)) #toast{bottom:76px}
 @media(prefers-reduced-motion:reduce){
   #liveProctorModal [data-live-open][aria-busy=true]::after,#liveSignalStatus:not(:empty)::before{animation:none}
 }
+
+/* Document publishing and the student reader */
+.doc-access[hidden],.doc-access [hidden],#bbReader[hidden],#bbReader [hidden],#docViewerModal [hidden],button[onclick="previewDraftMediaUrl()"][hidden],#mediaUrlCheckHint[hidden]{display:none!important}
+.doc-access{display:grid;min-width:0;gap:7px;padding:13px;border:1px solid #d2e4d8;border-radius:12px;background:#f5f9f6;color:#173d2e}
+#editMediaForm .doc-access{margin:0 0 14px}
+.doc-access label{font-weight:650;font-size:13px;margin:0;line-height:1.4}
+.doc-access .doc-choice{width:100%;min-width:0;margin:0;padding:9px 28px 9px 10px;border:1px solid #bbd0c3;border-radius:8px;font:inherit;font-size:13px;color:#153c2b;background-color:white;text-overflow:ellipsis}
+.doc-access small,.doc-saving{display:block;font-size:12px;line-height:1.5;color:#476456;overflow-wrap:anywhere}
+.doc-source{display:grid;gap:6px;padding-top:10px;border-top:1px solid #d6e4da;margin-top:3px;min-width:0}
+.doc-access input.doc-local{position:absolute;clip-path:inset(50%);width:1px;height:1px;padding:0}
+.doc-access .doc-pick{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%;box-sizing:border-box;text-align:center}
+.doc-access .doc-reimport{display:flex;gap:8px;align-items:center;font-size:12px;cursor:pointer}
+.doc-access .doc-reimport input{width:16px;min-height:0;margin:0;accent-color:#176742}
+.doc-access .doc-local:focus-visible+.doc-pick{outline:2px solid #22784e;outline-offset:2px}
+.doc-access .doc-pick,.doc-access .doc-remove{font-size:12px;cursor:pointer;border:1px solid #ceddd2;border-radius:7px;padding:7px 9px;background:white;color:#20593d;margin-right:6px}
+.doc-access .doc-remove{font-size:12px;justify-self:start;padding:3px;border:0;text-decoration:underline;background:transparent}
+.doc-saving{font-weight:650;color:#176742}
+.doc-saving.is-error{color:#a23929}
+#bbReader{display:flex;flex-direction:column;flex:1;min-height:0;background:#e6ede8}
+#bbReader .reader-bar,#bbReader .reader-cluster{display:flex;align-items:center;gap:8px}
+#bbReader .reader-bar{padding:8px 18px;flex-wrap:wrap;background:#fff;border-bottom:1px solid #d6e4da;color:#365345;font:inherit;font-size:13px}
+#bbReader .reader-cluster+.reader-cluster{padding-left:12px;margin-left:4px;border-left:1px solid #d6e4da}
+#bbReader button,#bbReader input{box-sizing:border-box;display:inline-flex;justify-content:center;align-items:center;border:1px solid #d6e4da;border-radius:8px;background:#fff;color:#214d36;padding:0 9px;height:36px;min-width:36px;line-height:1;font:inherit;margin:0;box-shadow:none;cursor:pointer}
+#bbReader #readerPage{text-align:center;width:52px;appearance:textfield;cursor:text;padding:2px;font-variant-numeric:tabular-nums}
+#readerPage::-webkit-inner-spin-button,#readerPage::-webkit-outer-spin-button{-webkit-appearance:none}
+#bbReader button:not(#readerFit,#readerDownload){font-size:20px}
+#bbReader button:disabled{opacity:.45;cursor:default}
+#bbReader button:hover:enabled{background:#f0f7f1}
+#bbReader #readerDownload,#readerViewOnly{margin-left:auto;font-weight:650}
+#bbReader #readerDownload{color:white;background:#1c6443;padding-inline:16px;border-color:#1c6443}
+#bbReader #readerDownload:enabled:hover{background:#12412b}
+#readerStatus{padding:12px;text-align:center;color:#264c36;font-size:14px}
+#readerStage{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px;scrollbar-gutter:stable both-edges}
+#readerStage:focus-visible{outline:2px solid #337b56;outline-offset:-3px}
+#readerStage img{display:block;max-width:none;width:calc(min(100%,1040px) * var(--page-scale,1));height:auto;margin:0 auto;box-shadow:0 1px 9px #142a1e22;background:#fff}
+@media(max-width:650px){
+ .doc-viewer-box:has(#bbReader:not([hidden])){width:100vw;height:100dvh;border-radius:0}
+ #docViewerModal .doc-viewer-header{padding:9px 12px}
+ #docViewerModal:has(#bbReader:not([hidden])) h3{max-width:calc(100% - 44px)}
+ #bbReader .reader-bar{padding:8px;gap:6px;font-size:12px;justify-content:space-between}
+ #bbReader .reader-cluster{gap:5px}
+ #bbReader .reader-cluster+.reader-cluster{padding:0;margin:0;border:none}
+ #bbReader .reader-cluster label{position:absolute;clip-path:inset(50%);width:1px;overflow:hidden}
+ #bbReader button{min-width:34px;padding-inline:7px}
+ #bbReader #readerPage{width:41px;font-size:16px}
+ #readerStage{padding:6px 0;scrollbar-gutter:auto}
+ #readerViewOnly{display:none}
+ #bbReader #readerDownload{margin:0;padding-inline:10px}
+}
+@media print{body:has(#bbReader:not([hidden])) #readerStage{display:none!important}}

@@ -91,7 +91,7 @@
       if (input?.id) label.htmlFor = input.id;
     }
     for (const option of type.options) {
-      option.textContent = option.value === 'drive_video' ? 'Video bài giảng (Drive)' : 'Tài liệu (Word, PPTX, PDF)';
+      option.textContent = option.value === 'drive_video' ? 'Video bài giảng (Drive)' : 'Tài liệu (Google hoặc PDF)';
     }
     function labelForm() {
       const target = pages.find(p => p.type === type.value);
@@ -100,6 +100,7 @@
       byId('mediaTitle').placeholder = type.value === 'drive_video' ? 'Ví dụ: Bài giảng di truyền học' : 'Ví dụ: Đề ôn tập học kì I';
     }
     type.value = page.type;
+    DocumentReader.setup(form);
     type.onchange = labelForm;
     labelForm();
     const allocation = byId('mediaSessionAllocation');
@@ -119,7 +120,7 @@
     updateUploadUrlPreviewHint();
     editor.cancel = () => {
       if (editor.busy) return;
-      if (['mediaTitle','mediaUrl','mediaNote','mediaDeadline'].some(id => byId(id).value.trim()) &&
+      if (['mediaTitle','mediaUrl','mediaNote','mediaDeadline','mediaPdf'].some(id => byId(id).value.trim()) &&
           !safeConfirm('Bỏ nội dung chưa đăng?')) return;
       restore(editor, true);
     };

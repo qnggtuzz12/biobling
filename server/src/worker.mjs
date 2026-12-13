@@ -1,3 +1,4 @@
+import {documents,documentForStudent,validateMedia,guardCatalog,discardRemoved} from './documents.mjs';
 import {saveWord,readWord,withPaper} from './word.mjs';
 import {Store,verifyIdentity} from './firebase.mjs';
 import {social} from './social.mjs';
@@ -65,7 +66,7 @@ function validateCatalog(kind, rows){
     requireValue(object(r));id(String(r.id));requireValue(!ids.has(String(r.id)));ids.add(String(r.id));
     if(kind==='classes')text(r.name,150,true);else text(r.title,300,true);
     requireValue(JSON.stringify(r).length<=15000);
-    if(kind==='media')httpsUrl(r.url);
+    if(kind==='media')validateMedia(r);
     for(const k of ['classId','sessionId'])if(r[k])id(r[k]);
     if(r.classIds){requireValue(Array.isArray(r.classIds)&&r.classIds.length<=100);r.classIds.forEach(id);}
     for(const [k,v] of Object.entries(r))requireValue(!['__proto__','constructor','prototype','password'].includes(k) && (typeof v==='string'?v.length<=10000:true));
@@ -111,7 +112,7 @@ async function snapshot(store,user,active=false,accounts){
   const userNames=new Set(users.map(u=>u.username));
   const liveRows=elevated?Object.values(live||{}).flatMap(x=>Object.values(x||{})):Object.values(live||{});
   return {hiddenExamCodes:Object.entries(hidden||{}).filter(([,value])=>value===true).map(([code])=>code),profile:safeUser(user,true),classes:list(catalog?.classes).filter(c=>elevated||mine.includes(String(c.id))),
-    sessions:list(catalog?.sessions).filter(s=>canAccess(user,s)),media:list(catalog?.media).filter(m=>canAccess(user,m)),users,
+    sessions:list(catalog?.sessions).filter(s=>canAccess(user,s)),media:list(catalog?.media).filter(m=>canAccess(user,m)).map(m=>elevated?m:documentForStudent(m)),users,
     exams:Object.values(exams||{}).filter(e=>!e.archived && visibleToUser(e.code) && canAccess(user,e,true)).map(e=>elevated?e:publicExam(e)),
     submissions:[...submissions.filter(a=>a.result&&visibleToUser(a.examCode)).map(a=>elevated?{...a.result,gradingKeys:{mcq:a.examSnapshot.mcqKeys||{},tf:a.examSnapshot.tfKeys||{},sa:a.examSnapshot.saKeys||{}}}:studentSubmission(a.result,a.examSnapshot)),...Object.values(legacy||{}).filter(s=>elevated||(String(s.userId)===String(user.id)&&visibleToUser(s.examCode))).map(s=>elevated?{...s,...(legacyKeys?.[s.id]?{gradingKeys:legacyKeys[s.id]}:{})}:studentSubmission(s,legacyKeys?.[s.id]?{...s,mcqKeys:legacyKeys[s.id].mcq,tfKeys:legacyKeys[s.id].tf,saKeys:legacyKeys[s.id].sa}:null))],
     live_exams:Object.fromEntries(liveRows.filter(row=>row&&visibleToUser(row.examCode)).map(s=>[s.sessionKey,s])),status:Object.fromEntries(Object.entries(status||{}).filter(([k])=>userNames.has(k)).map(([k,s])=>[k.toLowerCase(),{state:s?.state==='online'&&Number.isFinite(s.lastChanged)&&Date.now()-s.lastChanged>=0&&Date.now()-s.lastChanged<90000?'online':'offline',lastChanged:s?.lastChanged||0}])),serverTime:Date.now()};
@@ -136,6 +137,7 @@ export async function dispatch(path,body,identity,env,store){
     const result=await snapshot(store,user,body.active===true,accounts);
     return body.delta===true?snapshotDelta(result,body.revisions):result;
   }
+  if(path.startsWith('/documents/'))return documents(path,body,user,store,validateCatalog);
   if(path.startsWith('/social/'))return social(path,body,user,accounts,store);
   if(path==='/comments/list'||path==='/comments/add'){
     const mediaId=id(String(body.mediaId));
@@ -187,7 +189,10 @@ export async function dispatch(path,body,identity,env,store){
     requireAdmin(user);requireValue(['classes','sessions','media'].includes(body.kind));
     const rows=validateCatalog(body.kind,body.rows);
     const current=await store.request(`catalog/${body.kind}`);requireValue(body.etag===current.etag,'Dữ liệu đã được thay đổi. Hãy tải lại.',409);
-    await store.put(`catalog/${body.kind}`,rows,current.etag);return {ok:true};
+    if(body.kind==='media')guardCatalog(rows,current.value);
+    await store.put(`catalog/${body.kind}`,rows,current.etag);
+    if(body.kind==='media')await discardRemoved(store,current.value,rows);
+    return {ok:true};
   }
   if(path==='/catalog/read') {requireAdmin(user);requireValue(['classes','sessions','media'].includes(body.kind));return store.request(`catalog/${body.kind}`);}
   // Publication is shared by all teachers. Personal folding remains a separate preference.
@@ -360,17 +365,20 @@ export function createHandler({identityVerifier=verifyIdentity,storeFactory=env=
     try{
       requireValue(!origin||allowed.includes(origin),'Nguồn yêu cầu không được phép.',403);
       if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
-      if(new URL(request.url).pathname==='/health')return reply({service:'BioBling',wordExams:true,essayGrading:true,customScoring:true,examPublication:true,maintenance:env.RELEASE_ENABLED!=='true'});
+      if(new URL(request.url).pathname==='/health')return reply({service:'BioBling',wordExams:true,essayGrading:true,customScoring:true,examPublication:true,documentReader:true,maintenance:env.RELEASE_ENABLED!=='true'});
       requireValue(request.method==='POST','Phương thức không hợp lệ.',405);
       const token=request.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1];
       const identity=await identityVerifier(token,env.FIREBASE_PROJECT);
       requireValue(env.RELEASE_ENABLED==='true'||identity.uid===env.OWNER_UID,'Hệ thống đang bảo trì.',503);
       if(env.API_RATE_LIMITER){const limit=await env.API_RATE_LIMITER.limit({key:identity.uid});requireValue(limit.success,'Bạn thao tác quá nhanh. Vui lòng thử lại sau một phút.',429);}
-      const limit=new URL(request.url).pathname==='/exam/word/save'?2400000:400000;
+      const path=new URL(request.url).pathname;
+      const store=storeFactory(env);
+      if(path==='/documents/publish')requireAdmin(uidUser(await store.get('accounts'),identity.uid));
+      const limit=path==='/documents/publish'?10100000:path==='/exam/word/save'?2400000:400000;
       const reader=request.body?.getReader();let raw='',size=0;const decoder=new TextDecoder();
       if(reader)for(;;){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit){await reader.cancel();throw new HttpError(413,'Dữ liệu quá lớn.');}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();
       let body;try{body=JSON.parse(raw);}catch{throw new HttpError(400,'Dữ liệu không hợp lệ.');}requireValue(object(body));
-      const result=await dispatch(new URL(request.url).pathname,body,identity,env,storeFactory(env));return reply(result);
+      const result=await dispatch(path,body,identity,env,store);return reply(result);
     }catch(e){return reply({error:e instanceof HttpError?e.message:'Không thể xử lý yêu cầu. Vui lòng thử lại.'},e instanceof HttpError?e.status:500);}
   };
 }
