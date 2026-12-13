@@ -2555,30 +2555,6 @@
     <div class="landing-container">
       <!-- Hero giới thiệu trung tâm & tương tác nhanh -->
       <div class="landing-hero">
-        <div class="landing-dna" aria-hidden="true">
-          <svg viewBox="0 0 520 380" fill="none" focusable="false">
-            <defs>
-              <radialGradient id="bb-leaf" cx=".3" cy=".27" r=".74">
-                <stop stop-color="#fff"/><stop offset=".36" stop-color="#d7fc97"/><stop offset="1" stop-color="#43d9a1"/>
-              </radialGradient>
-              <radialGradient id="bb-sky" cx=".3" cy=".27" r=".74">
-                <stop stop-color="#fff"/><stop offset=".36" stop-color="#adefff"/><stop offset="1" stop-color="#8299f5"/>
-              </radialGradient>
-              <radialGradient id="bb-glow"><stop stop-color="#58eed9" stop-opacity=".18"/><stop offset="1" stop-color="#58eed9" stop-opacity="0"/></radialGradient>
-            </defs>
-            <ellipse cx="260" cy="190" rx="255" ry="187" fill="url(#bb-glow)"/>
-            <g stroke="#adf7d9" stroke-opacity=".2" transform="rotate(-18 260 190)">
-              <ellipse cx="260" cy="190" rx="246" ry="112"/>
-              <ellipse cx="260" cy="190" rx="220" ry="135" stroke-dasharray="2 7"/>
-              <circle cx="14" cy="190" r="4" fill="#ccffa9"/><circle cx="506" cy="190" r="3" fill="#bcdbff"/>
-            </g>
-            <g fill="#cbfdea" opacity=".72">
-              <circle cx="156" cy="58" r="2"/><circle cx="445" cy="249" r="2.8"/><circle cx="281" cy="343" r="2.2"/>
-              <path d="M99 112l2 8 8 2-8 2-2 8-2-8-8-2 8-2zM388 279l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/>
-            </g>
-            <g class="dna-strands" stroke-linecap="round"></g>
-          </svg>
-        </div>
         <span class="landing-pill-badge">
           <i class="fa-solid fa-dna"></i> BIOBLING · HỌC SINH HỌC CÙNG TÚ & ĐỨC ANH
         </span>
@@ -8015,37 +7991,6 @@
         '.biobling-study-grid article', '.biobling-footer-grid > div', '.footer-bottom'
       ].join(','));
 
-      // Project the double helix only once. The browser moves the finished artwork as a unit.
-      function drawHelix(){
-        const svg=hero.querySelector('.landing-dna svg');
-        if(svg.dataset.ready)return;
-        const parts=[],points=[];
-        const line=(p,q,w,color,alpha)=>
-          '<line x1="'+p.x.toFixed(1)+'" y1="'+p.y.toFixed(1)+'" '+
-          'x2="'+q.x.toFixed(1)+'" y2="'+q.y.toFixed(1)+'" stroke="'+color+'" '+
-          'stroke-width="'+w+'" opacity="'+alpha.toFixed(2)+'"/>';
-        const n=42;
-        for(let i=0;i<=n;i++){
-          const t=i/n,angle=t*4.5*Math.PI-.62;
-          const a=(t-.5)*438, r=60+9*Math.sin(t*Math.PI);
-          const fade=Math.min(1,.12+Math.min(t,1-t)*6);
-          const pair=[-1,1].map(side=>{
-            const offset=side*r*Math.cos(angle),z=side*Math.sin(angle);
-            return {x:260+.83*a+.558*offset,y:190-.558*a+.83*offset,z,side,fade};
-          });
-          const [u,v]=pair;
-          const mid={x:(u.x+v.x)/2,y:(u.y+v.y)/2};
-          parts.push(line(u,mid,3.2,'#b3ffc7',.58*fade),line(mid,v,3.2,'#90ceff',.58*fade));
-          if(i)pair.forEach((p,j)=>parts.push(line(points[points.length-2+j],p,3.6,j?'#8bdbff':'#aafbb6',(.65+.27*p.z)*fade)));
-          points.push(...pair);
-        }
-        points.sort((p,q)=>p.z-q.z);
-        for(const p of points){
-          parts.push('<circle cx="'+p.x.toFixed(1)+'" cy="'+p.y.toFixed(1)+'" r="'+(6.3+2*p.z).toFixed(1)+'" opacity="'+((.79+.21*p.z)*p.fade).toFixed(2)+'" fill="url(#bb-'+(p.side>0?'sky':'leaf')+')"/>');
-        }
-        svg.querySelector('.dna-strands').innerHTML=parts.join('');
-        svg.dataset.ready='true';
-      }
       function disconnect(){
         observer?.disconnect();
         observer=null;
@@ -8096,7 +8041,6 @@
         start(){
           if(active)return;
           active=true;
-          drawHelix();
           for(const el of targets)el.classList.add('bb-rise');
           sync();
         },

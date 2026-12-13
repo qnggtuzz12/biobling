@@ -125,10 +125,6 @@ body.landing-visible { overflow:hidden!important; }
 /* Landing motion stays inside the public scroll container. */
 #authOverlay { overflow-x:hidden; }
 #authOverlay .landing-topbar { backdrop-filter:none; background:#0d2b1f; }
-#authOverlay .landing-dna {
-  position:absolute; width:45%; right:0; top:0; pointer-events:none; user-select:none;
-}
-#authOverlay .landing-dna svg { width:100%; display:block; }
 #authOverlay .landing-phrases { display:grid; align-items:center; line-height:1.55; }
 #authOverlay .landing-phrases span { grid-area:1/1; padding-left:24px; }
 #authOverlay .landing-phrases span:not(:first-child) { opacity:0; }
@@ -137,32 +133,19 @@ body.landing-visible { overflow:hidden!important; }
   box-shadow:0 0 0 4px #bbf58e20; margin:0 13px 0 4px; grid-area:1/1;
 }
 #meetMentors { scroll-margin-top:105px; }
-@media(min-width:801px) {
-  #authOverlay .landing-hero > :is(.kinetic-typewriter-line,p,.landing-quick-cta) { max-width:min(53%,64ch); }
-}
-@media(max-width:800px) {
-  #authOverlay .landing-dna { width:min(27%,142px); top:50px; }
-  #authOverlay .landing-hero h1 { margin:24px 0; }
-}
 @media(max-width:560px) {
-  #authOverlay .landing-dna { width:min(29%,120px); top:48px; }
   #authOverlay .landing-corner-actions { gap:6px; }
   #authOverlay .landing-corner-actions > * { padding:10px clamp(8px,3vw,14px); gap:4px; font-size:12px; }
   #authOverlay .landing-topbar { gap:8px; }
   #meetMentors,#teachingTitle,#landingContact { scroll-margin-top:134px; }
 }
 @media(max-width:365px) {
-  #authOverlay .landing-dna { display:none; }
   #authOverlay .landing-corner-actions i { display:none; }
   #authOverlay .landing-corner-actions > * { padding-inline:7px; }
 }
 @keyframes bb-appear {
   from { opacity:0; transform:translateY(var(--rise,18px)); }
   to { opacity:1; transform:none; }
-}
-@keyframes bb-drift {
-  from { transform:translateY(3px) rotate(-1deg); }
-  to { transform:translateY(-7px) rotate(1.5deg); }
 }
 @keyframes bb-phrase {
   0%,22% { opacity:1; transform:none; }
@@ -178,19 +161,17 @@ body.landing-visible { overflow:hidden!important; }
   }
   #authOverlay.motion-on .bb-rise:focus-within { opacity:1; animation:none; }
   #authOverlay .landing-hero h1 { --wait:55ms; --rise:22px; }
-  #authOverlay .landing-dna { --wait:90ms; --rise:12px; }
   #authOverlay .kinetic-typewriter-line { --wait:100ms; }
   #authOverlay .landing-hero p { --wait:145ms; }
   #authOverlay .landing-quick-cta { --wait:185ms; }
   #authOverlay .landing-bottom-line { --wait:215ms; }
   #authOverlay .mentor-grade-box { --rise:10px; --wait:45ms; }
-  #authOverlay.motion-on .landing-dna svg { animation:bb-drift 5.5s ease-in-out infinite alternate; }
   #authOverlay.motion-on .landing-phrases span { animation:bb-phrase 18s ease-in-out infinite; }
   #authOverlay.motion-on .landing-phrases span:nth-child(2) { animation-delay:-13.5s; }
   #authOverlay.motion-on .landing-phrases span:nth-child(3) { animation-delay:-9s; }
   #authOverlay.motion-on .landing-phrases span:nth-child(4) { animation-delay:-4.5s; }
-  #authOverlay:not(.hero-in-view) :is(.landing-dna svg,.landing-phrases span),
-  #authOverlay:has(#authPopupModal.open) :is(.landing-dna svg,.landing-phrases span) { animation-play-state:paused!important; }
+  #authOverlay:not(.hero-in-view) .landing-phrases span,
+  #authOverlay:has(#authPopupModal.open) .landing-phrases span { animation-play-state:paused!important; }
   @supports (animation-timeline:scroll()) {
     #authOverlay.motion-on .landing-topbar::after {
       content:''; position:absolute; inset:auto 0 -1px; height:2px; pointer-events:none;
