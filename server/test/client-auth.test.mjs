@@ -143,3 +143,52 @@ test('at timeout only the latest queued draft is flushed before submit',async()=
   assert.deepEqual(paths.filter(p=>p.startsWith('/attempt/')),['/attempt/draft','/attempt/submit']);
   assert.equal(h.requestBodies[paths.indexOf('/attempt/draft')].answers.sa[1],'12');
 });
+
+test('logout clears data immediately and completes even when presence stalls',async()=>{
+  const h=harness();await h.observe();
+  let users;h.api.ref('users').on('value',s=>{users=s.val();});
+  h.context.fetch=async(url,options)=>new Promise((_,reject)=>{
+    options.signal.addEventListener('abort',()=>reject(Error('Aborted')));
+  });
+  const first=h.api.logout();assert.equal(first,h.api.logout());
+  assert.equal(h.api.profile,null);assert.equal(users,null);
+  await tick();
+  const timeout=[...h.timers.values()].find(t=>t.delay===650);
+  assert.ok(timeout);timeout.cb();await first;await tick();
+  assert.equal(h.signouts,1);assert.equal(h.timers.size,0);
+});
+test('denied snapshot drops cached classes before a failing account recheck',async()=>{
+  const h=harness();await h.observe();let rows;
+  h.api.ref('classes').on('value',s=>{rows=s.val();});
+  h.context.fetch=async()=>({ok:true,json:async()=>({delta:true,classes:[{id:'c1'}],revisions:{classes:'r1'}})});
+  await h.api.refresh();assert.equal(rows.length,1);
+  let last;
+  h.context.fetch=async url=>{
+    if(url.endsWith('/snapshot'))return {status:403,ok:false,json:async()=>{throw Error('No JSON')}};
+    last=rows;throw Error('Offline');
+  };
+  await h.api.refresh();
+  assert.equal(last,null);assert.equal(h.api.profile,null);
+  let request;
+  h.context.fetch=async(url,opts)=>{
+    if(url.endsWith('/snapshot'))request=JSON.parse(opts.body);
+    return {ok:true,json:async()=>({profile:{uid:'student',status:'approved'},classes:[{id:'c2'}]})};
+  };
+  await h.api.refresh();assert.deepEqual(request.revisions,{});assert.equal(rows[0].id,'c2');
+});
+test('API calls keep their initial destination, reject redirects and omit browser credentials',async()=>{
+  const h=harness();await h.observe();let seen;
+  h.context.BIOBLING_API_URL='https://other.example.workers.dev';
+  h.context.fetch=async(url,opts)=>{seen={url,opts};return {ok:true,json:async()=>({})};};
+  await h.api.call('/session');
+  assert.equal(seen.url,'https://biobling-api.example.workers.dev/session');
+  assert.equal(seen.opts.redirect,'error');assert.equal(seen.opts.credentials,'omit');
+  assert.equal(seen.opts.referrerPolicy,'no-referrer');assert.equal(seen.opts.cache,'no-store');
+});
+test('a profile for another account cannot populate the current workspace',async()=>{
+  const h=harness();await h.observe();let rows;
+  h.api.ref('media').on('value',s=>{rows=s.val();});
+  h.context.fetch=async()=>({ok:true,json:async()=>({profile:{uid:'other',status:'approved'},media:[{id:'other'}]})});
+  await h.api.refresh();assert.equal(h.api.profile,null);assert.equal(rows,null);
+  await h.observe();assert.equal(h.api.profile,null);assert.equal(rows,null);
+});

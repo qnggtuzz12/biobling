@@ -12,7 +12,7 @@ html=html.replace(/data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]{1000,})/g,
 });
 // Preserve source order and classic-script semantics while caching unchanged code.
 html=html.replace(/<style>([\s\S]*?)<\/style>/g,(_,css)=>`<link rel="stylesheet" href="${emitAsset(css,'css')}">`);
-html=html.replace(/<script>([\s\S]*?)<\/script>/g,(tag,js)=>js.length>1000?`<script src="${emitAsset(js,'js')}"></script>`:tag);
+html=html.replace(/<script>([\s\S]*?)<\/script>/g,(_,js)=>`<script src="${emitAsset(js,'js')}"></script>`);
 for(const file of ['word-import-preview.js','mature-theme.css','secure-client.js','social-client.js','member-profile.js','profile-themes.js']){
  const url=emitAsset(fs.readFileSync(path.join(__dirname,file)),path.extname(file).slice(1));
  html=html.replaceAll(`"${file}"`,`"${url}"`);

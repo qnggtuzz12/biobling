@@ -2,7 +2,7 @@
 window.BioBling = (() => {
   let auth, profile, data = {}, timer, loading, epoch=0, draftTimer, draftPromise=Promise.resolve(), loginPromise;
   let persistenceReady=false, persistenceError, expiryTimer, snapshotReceivedAt=0;
-  let submissionVersion=0,draftVersion=0;
+  let submissionVersion=0,draftVersion=0,logoutPromise=null,logoutUser=null;
   let revisions={};const requests=new Set();
   let hiddenVersion=0;const hiddenPending=new Map();
   const SESSION_MAX_AGE_MS=30*24*60*60*1000;
@@ -40,8 +40,10 @@ window.BioBling = (() => {
   }
   const listeners=new Map();
   const clone=x=>JSON.parse(JSON.stringify(x??null));
-  function apiBase(){const value=window.BIOBLING_API_URL;if(!/^https:\/\/[a-z0-9.-]+\.workers\.dev$/.test(value||''))throw Error('Hệ thống đang bảo trì.');return value;}
+  const configuredApi=window.BIOBLING_API_URL;
+  function apiBase(){const value=configuredApi;if(!/^https:\/\/[a-z0-9.-]+\.workers\.dev$/.test(value||''))throw Error('Hệ thống đang bảo trì.');return value;}
   async function call(path,body={},options={}) {
+    if(logoutPromise&&logoutUser===auth?.currentUser)throw Error('Đang đăng xuất.');
     if(!auth?.currentUser)throw Error('Hãy đăng nhập để tiếp tục.');
     const user=auth.currentUser,currentEpoch=epoch,token=await sessionToken(user);
     if(currentEpoch!==epoch||auth.currentUser!==user)throw Error('Phiên đăng nhập đã thay đổi.');
@@ -49,8 +51,13 @@ window.BioBling = (() => {
     requests.add(controller);options.signal?.addEventListener('abort',abort,{once:true});if(options.signal?.aborted)abort();
     const timeout=setTimeout(()=>{timedOut=true;controller.abort();},path==='/exam/regrade'?60000:20000);
     try{
-      const response=await fetch(apiBase()+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body),cache:'no-store',signal:controller.signal});
-      const result=await response.json();
+      const response=await fetch(apiBase()+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body),cache:'no-store',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
+      let result;
+      try{result=await response.json();}
+      catch(error){
+        if(controller.signal.aborted||response.ok)throw error;
+        result={};
+      }
       if(currentEpoch!==epoch||auth.currentUser!==user)throw Error('Phiên đăng nhập đã thay đổi.');
       if(!response.ok){const e=Error(result.error||'Không thể kết nối máy chủ.');e.status=response.status;if(e.status===401){await expireSession(user,'Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập Google lại.');e.reported=true;}throw e;}return result;
     }catch(error){if(timedOut)throw Error('Kết nối chậm hoặc bị gián đoạn. Vui lòng thử lại.');throw error;}
@@ -63,21 +70,36 @@ window.BioBling = (() => {
       for(const listener of set){if(force||listener.previous!==fingerprint){listener.previous=fingerprint;listener.cb({val:()=>clone(value)});}}
     }
   }
-  function clear(){hiddenVersion++;hiddenPending.clear();data={};revisions={};profile=null;epoch++;loading=null;draftPromise=Promise.resolve();for(const request of requests)request.abort();requests.clear();clearTimeout(timer);clearTimeout(expiryTimer);clearTimeout(draftTimer);notify(true);BioBling.onProfile?.(null);}
+  function clear(){
+    hiddenVersion++;hiddenPending.clear();snapshotReceivedAt=0;
+    data={};revisions={};profile=null;epoch++;loading=null;draftPromise=Promise.resolve();
+    for(const request of requests)request.abort();
+    requests.clear();clearTimeout(timer);clearTimeout(expiryTimer);clearTimeout(draftTimer);
+    BioBling.onProfile?.(null);notify(true);
+  }
   function unpackSnapshot(result){
     const {delta,revisions:nextRevisions,...values}=result;
     revisions=nextRevisions||{};
     return {next:delta?{...data,...values}:values,changed:delta?new Set(Object.keys(values)):null};
   }
   async function refresh(options={}){
-    if(loading)return options.after?loading.then(()=>refresh()):loading;if(!auth?.currentUser)return;
+    if(!auth?.currentUser||logoutPromise)return;
+    if(loading){
+      const waitingEpoch=epoch;
+      return options.after?loading.then(()=>waitingEpoch===epoch?refresh():undefined):loading;
+    }
     const currentEpoch=epoch,hiddenAtStart=hiddenVersion,submissionsAtStart=submissionVersion;
     const request=(async()=>{try{
       if(profile?.status!=='approved'){
         const session=await call('/session');if(currentEpoch!==epoch)return;
-        profile=session.profile;BioBling.onProfile?.(profile);if(profile?.status!=='approved')return;
+        if(session.profile?.status!=='approved'){
+          profile=session.profile;BioBling.onProfile?.(profile);return;
+        }
       }
       const result=await call('/snapshot',{active:!document.hidden,delta:true,revisions});if(currentEpoch!==epoch)return;
+      if(result.profile&&result.profile.uid!==auth.currentUser?.uid){
+        clear();schedule();throw Error('Tài khoản đã thay đổi. Vui lòng đăng nhập lại.');
+      }
       const {next,changed}=unpackSnapshot(result);
       if(submissionsAtStart!==submissionVersion){
         next.submissions=data.submissions||[];
@@ -90,7 +112,19 @@ window.BioBling = (() => {
       profile=next.profile;data=next;snapshotReceivedAt=Date.now();if(profileChanged)BioBling.onProfile?.(profile);notify(false,null,changed);
     }catch(e){
       if(e.reported||currentEpoch!==epoch)return;
-      if(e.status===403){try{const s=await call('/session');if(currentEpoch===epoch){profile=s.profile;data={};notify(true);BioBling.onProfile?.(profile);}}catch(error){if(!error.reported)BioBling.onError?.(error);}}
+      if(e.status===403){
+        // Hide stale data immediately even if the second request goes offline.
+        clear();
+        const deniedEpoch=epoch;
+        try{
+          const s=await call('/session');
+          if(deniedEpoch===epoch&&s.profile?.status!=='approved'){
+            profile=s.profile;BioBling.onProfile?.(profile);
+          }
+        }catch(error){
+          if(!error.reported&&deniedEpoch===epoch)BioBling.onError?.(error);
+        }finally{if(deniedEpoch===epoch)schedule();}
+      }
       else BioBling.onError?.(e);
     }finally{if(loading===request)loading=null;}})();loading=request;return request;
   }
@@ -104,7 +138,8 @@ window.BioBling = (() => {
       onDisconnect(){return {set:async()=>{}};},
       async set(value){
         if(p==='users'){
-          const changed=value.filter(u=>JSON.stringify(u)!==JSON.stringify((data.users||[]).find(old=>old.id===u.id)));
+          const previous=new Map((data.users||[]).map(u=>[u.id,u]));
+          const changed=value.filter(u=>JSON.stringify(u)!==JSON.stringify(previous.get(u.id)));
           return mutate(profile?.role==='admin'?'/users':'/profile',profile?.role==='admin'?{users:changed}:value.find(u=>u.id===profile.id)||{});
         }
         if(p.startsWith('status/'))return call('/presence',{state:value.state});
@@ -127,7 +162,7 @@ window.BioBling = (() => {
     };
   }
   const db={collection(name){return {
-    onSnapshot(cb){return ref(name).on('value',snap=>{const rows=snap.val()||[];cb({forEach:fn=>rows.forEach(row=>fn({id:row.id||row.code,data:()=>clone(row)}))});});},
+    onSnapshot(cb){return ref(name).on('value',snap=>{const rows=snap.val()||[];cb({forEach:fn=>rows.forEach(row=>fn({id:row.id||row.code,data:()=>row}))});});},
     doc(code){return {
       async set(value,options){
         if(name!=='exams')throw Error('Điểm được tính và lưu trên máy chủ.');
@@ -151,9 +186,10 @@ window.BioBling = (() => {
     init(){auth=firebase.auth();preparePersistence();auth.onAuthStateChanged(async user=>{
       clear();if(!user){BioBling.onReady?.();return;}
       const currentEpoch=epoch;
-      const bootstrap=(async()=>{try{const s=await call('/bootstrap',{active:!document.hidden,delta:true});if(currentEpoch!==epoch)return;data=unpackSnapshot(s).next;profile=data.profile;snapshotReceivedAt=Date.now();BioBling.onProfile?.(profile);notify(true);schedule();}catch(e){if(!e.reported&&currentEpoch===epoch)BioBling.onError?.(e);}finally{if(loading===bootstrap)loading=null;if(currentEpoch===epoch)BioBling.onReady?.();}})();loading=bootstrap;await bootstrap;
+      const bootstrap=(async()=>{try{const s=await call('/bootstrap',{active:!document.hidden,delta:true});if(currentEpoch!==epoch)return;if(s.profile?.uid!==user.uid)throw Error('Phiên đăng nhập không khớp.');data=unpackSnapshot(s).next;profile=data.profile;snapshotReceivedAt=Date.now();BioBling.onProfile?.(profile);notify(true);schedule();}catch(e){if(!e.reported&&currentEpoch===epoch)BioBling.onError?.(e);}finally{if(loading===bootstrap)loading=null;if(currentEpoch===epoch)BioBling.onReady?.();}})();loading=bootstrap;await bootstrap;
     });document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});},
     async login(){
+      if(logoutPromise)throw {userMessage:'Đang đăng xuất. Hãy chờ giây lát rồi thử lại.'};
       if(loginPromise)return loginPromise;
       if(!persistenceReady){if(persistenceError){const error=persistenceError;preparePersistence();throw error;}throw {userMessage:'Đang chuẩn bị đăng nhập. Bạn bấm lại sau giây lát nhé.'};}
       // Open directly in the click handler: no persistence await before the popup.
@@ -163,7 +199,22 @@ window.BioBling = (() => {
         throw e;
       }finally{loginPromise=null;}
     },
-    async logout(){try{if(profile?.status==='approved')await call('/presence',{state:'offline'});}catch{}await auth.signOut();clear();},
+    logout(){
+      if(logoutPromise)return logoutPromise;
+      const user=auth.currentUser,approved=profile?.status==='approved';
+      logoutUser=user;
+      clear();
+      // Presence is best effort. It must not keep the UI unlocked or hold up sign-out.
+      const offline=approved?call('/presence',{state:'offline'}).catch(()=>{}):Promise.resolve();
+      let timeout;
+      logoutPromise=(async()=>{
+        try{
+          await Promise.race([offline,new Promise(resolve=>{timeout=setTimeout(resolve,650);})]);
+          if(user===auth.currentUser)await auth.signOut();
+        }finally{clearTimeout(timeout);logoutPromise=null;logoutUser=null;}
+      })();
+      return logoutPromise;
+    },
     queueDraft(attemptId,answers,urgent=false){
       clearTimeout(draftTimer);
       const snapshot=clone(answers),draftEpoch=epoch,version=++draftVersion;

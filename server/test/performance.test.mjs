@@ -73,3 +73,32 @@ test('public motion reveals on intersection, respects pause and cleans up across
  window.IntersectionObserver=undefined;motion.start();
  assert.ok(!overlay.classList.contains('motion-on'));
 });
+
+test('built HTML uses external scripts only and the browser policy allows no inline script elements',()=>{
+ const html=readFileSync(new URL('dist/index.html',root),'utf8');
+ for(const tag of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)){
+   assert.match(tag[1],/\bsrc="/);
+   assert.equal(tag[2].trim(),'');
+ }
+ const settings=JSON.parse(readFileSync(new URL('vercel.json',root),'utf8'));
+ const csp=settings.headers[0].headers.find(x=>x.key==='Content-Security-Policy').value;
+ const scripts=csp.split(';').map(s=>s.trim()).find(s=>s.startsWith('script-src '));
+ assert.doesNotMatch(scripts,/unsafe-inline|unsafe-eval|unpkg/);
+ assert.match(csp,/base-uri 'none'/);assert.match(csp,/frame-ancestors 'none'/);
+});
+test('local notes remain separate when two accounts use one browser',async()=>{
+ const {parseHTML}=await import('linkedom');
+ const {document}=parseHTML('<html><body><div id="notesContainer"></div><textarea id="newNoteContent"></textarea></body></html>');
+ const store=new Map([['old','[{"id":"legacy","content":"unassigned"}]']]);
+ const ctx=vm.createContext({document,currentUser:{uid:'one'},NOTES_STORAGE_KEY:'old',
+  safeStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},safeParseJSON:(s,d)=>s?JSON.parse(s):d,
+  escapeHTML:x=>x,showToast(){}});
+ vm.runInContext(source.slice(source.indexOf('    let notesDatabase='),source.indexOf('    /* ================= STATE PHÒNG')),ctx);
+ vm.runInContext(source.slice(source.indexOf('    function renderNotesView()'),source.indexOf('    const APP_THEME_STORAGE_KEY')),ctx);
+ ctx.loadPrivateNotes();document.getElementById('newNoteContent').value='Private note';ctx.addNewNote();
+ ctx.currentUser={uid:'two'};ctx.loadPrivateNotes();ctx.renderNotesView();
+ assert.doesNotMatch(document.body.textContent,/Private note|unassigned/);
+ ctx.currentUser={uid:'one'};ctx.loadPrivateNotes();ctx.renderNotesView();
+ assert.match(document.getElementById('notesContainer').textContent,/Private note/);
+ assert.match(store.get('old'),/unassigned/);
+});

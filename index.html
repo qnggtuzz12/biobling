@@ -502,6 +502,10 @@
     
     .page { display: none; }
     .page.active { display: block; animation: fadeIn .2s ease-out; }
+    @supports (content-visibility:auto) {
+      #docCardsContainer .card { content-visibility:auto; contain-intrinsic-block-size:auto 185px; }
+      #videoPlaylistContainer .playlist-item { content-visibility:auto; contain-intrinsic-block-size:auto 65px; }
+    }
     @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
     
     .page-header {
@@ -3286,7 +3290,7 @@
                 </select>
                 <div class="exam-search-box" style="min-width:180px;flex:1;">
                   <i class="fa-solid fa-magnifying-glass"></i>
-                  <input type="search" id="adminMediaSearchInput" placeholder="Tìm theo tên học liệu, buổi học..." oninput="renderUploadedMediaTable()">
+                  <input type="search" id="adminMediaSearchInput" placeholder="Tìm theo tên học liệu, buổi học..." oninput="queueMediaSearch()">
                 </div>
               </div>
 
@@ -4146,7 +4150,6 @@
 <script src="https://www.gstatic.com/firebasejs/13.4.0/firebase-auth-compat.js"></script>
 <script src="secure-config.js"></script>
 <script src="secure-client.js"></script>
-<script src="https://unpkg.com/lucide@1.74.0/dist/umd/lucide.js"></script>
     <script>
     /* ================= SAFE STORAGE & DIALOG HELPERS (TƯƠNG THÍCH CANVAS & MỌI TRÌNH DUYỆT) ================= */
     const _memoryStore = {};
@@ -4248,14 +4251,21 @@
     const ACTIVE_PAGE_STORAGE_KEY = "atelier_active_page_v9";
     let userDatabase = [];
     let usersReady = false;
-    safeStorage.removeItem(AUTH_STORAGE_KEY);
+    // Remove obsolete catalog caches from both browser stores, including upgraded installations.
+    for(const key of [AUTH_STORAGE_KEY,CLASSES_STORAGE_KEY,SESSIONS_STORAGE_KEY,MEDIA_STORAGE_KEY])safeStorage.removeItem(key);
     let classDatabase = [];
     let sessionDatabase = [];
     let mediaDatabase = [];
     let currentUser = null;
-    let notesDatabase = safeParseJSON(safeStorage.getItem(NOTES_STORAGE_KEY), [
-      { id: "note_1", content: "Nguyên tắc bổ sung trong phân tử ADN: A-T (2 liên kết hydro), G-X (3 liên kết hydro).", time: "10:15 - 01/10/2026" }
-    ]);
+    let notesDatabase=[];
+    function notesKey(){
+      return currentUser?.uid ? NOTES_STORAGE_KEY+'_'+encodeURIComponent(currentUser.uid) : null;
+    }
+    function loadPrivateNotes(){
+      // The old shared key has no author information. Never assign it to a guessed owner.
+      const key=notesKey(),rows=key?safeParseJSON(safeStorage.getItem(key),[]):[];
+      notesDatabase=Array.isArray(rows)?rows.filter(n=>typeof n?.id==='string'&&typeof n.content==='string'):[];
+    }
 
     /* ================= STATE PHÒNG KHẢO THÍ ================= */
     let examsList = [];
@@ -4296,62 +4306,65 @@
     function hasValidLegacySession(user) { return !!(user && BioBling.auth?.currentUser && user.uid===BioBling.auth.currentUser.uid && user.status==='approved'); }
 
     /* ================= REALTIME & FIRESTORE LISTENERS ================= */
-    rtdb.ref('/classes').on('value', (snapshot) => {
-      const data = snapshot.val();
-      if (data) {
-        classDatabase = Array.isArray(data) ? data : Object.values(data);
-        safeStorage.setItem(CLASSES_STORAGE_KEY, JSON.stringify(classDatabase));
-      } else {
-        classDatabase = [];
-        safeStorage.setItem(CLASSES_STORAGE_KEY, '[]');
-      }
-      populateExamClassSelectOptions();
-      if (document.getElementById('classManagerModal').classList.contains('open')) openClassManagerModal();
-      if (document.getElementById('sessionManagerModal').classList.contains('open')) openSessionManagerModal(lastSessionManagerClassId);
-      if (document.querySelector('.page.active')?.id === 'class_admin') renderAdminClassDashboard();
-      if (document.querySelector('.page.active')?.id === 'videos') initVideosView();
-      if (document.querySelector('.page.active')?.id === 'documents') initDocumentsView();
-      if (document.querySelector('.page.active')?.id === 'exams') initExamsView();
-    });
-
-    rtdb.ref('/sessions').on('value', (snapshot) => {
-      const data = snapshot.val();
-      if (data) {
-        sessionDatabase = Array.isArray(data) ? data : Object.values(data);
-        safeStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(sessionDatabase));
-      } else {
-        sessionDatabase = [];
-        safeStorage.setItem(SESSIONS_STORAGE_KEY, '[]');
-      }
-      if (document.getElementById('sessionManagerModal').classList.contains('open')) openSessionManagerModal(lastSessionManagerClassId);
-      if (document.querySelector('.page.active')?.id === 'class_admin') renderAdminClassDashboard();
-      reconcileVisibleSessionAllocations();
-    });
-
-    rtdb.ref('/media').on('value', (snapshot) => {
-      const data = snapshot.val();
-      if (data) {
-        mediaDatabase = Array.isArray(data) ? data : Object.values(data);
-        safeStorage.setItem(MEDIA_STORAGE_KEY, JSON.stringify(mediaDatabase));
-      } else {
-        // Không tạo lại học liệu đã bị xóa hết bởi người quản trị khác.
-        mediaDatabase = [];
-        safeStorage.setItem(MEDIA_STORAGE_KEY, '[]');
-      }
-      if (document.querySelector('.page.active')?.id === 'class_admin') renderAdminClassDashboard();
-      if (document.querySelector('.page.active')?.id === 'documents') initDocumentsView();
-      if (document.querySelector('.page.active')?.id === 'videos') initVideosView();
-      if (document.querySelector('.page.active')?.id === 'dashboard') initDashboardView();
-    });
-
-    rtdb.ref('/users').on('value', snapshot => {
-      userDatabase = snapshot.val() || [];
-      const fresh=userDatabase.find(u=>u.uid===BioBling.auth?.currentUser?.uid);
-      if(fresh && fresh.status==='approved') { currentUser=fresh;updateUserUI(); }
+    let accountStarting=false;
+    const queuedViews=new Set();
+    function requestView(...pages){
+      if(!currentUser||accountStarting)return;
       const page=document.querySelector('.page.active')?.id;
-      if(page==='my_class')renderClassMembersView(currentClassViewId);
-      if(page==='create_admin')renderSuperAdminView();
-      if(page==='class_admin')renderAdminClassDashboard();
+      if(!pages.includes(page)||queuedViews.has(page))return;
+      queuedViews.add(page);
+      queueMicrotask(()=>{
+        if(!queuedViews.delete(page)||!currentUser||accountStarting||document.querySelector('.page.active')?.id!==page)return;
+        if(page==='class_admin'&&currentUser.role==='admin')renderAdminClassDashboard();
+        if(page==='create_admin'&&isSuperAdmin())renderSuperAdminView();
+        if(page==='my_class')initMyClassView();
+        if(page==='videos')initVideosView();
+        if(page==='documents')initDocumentsView();
+        if(page==='exams')initExamsView();
+        if(page==='dashboard')initDashboardView();
+      });
+    }
+    function catalogRows(snapshot){
+      const rows=snapshot.val();
+      return Array.isArray(rows)?rows:Object.values(rows||{});
+    }
+    rtdb.ref('/classes').on('value',snapshot=>{
+      classDatabase=catalogRows(snapshot);
+      if(!currentUser||accountStarting)return;
+      updateUserUI();
+      populateExamClassSelectOptions();
+      if(document.getElementById('classManagerModal').classList.contains('open'))openClassManagerModal();
+      if(document.getElementById('sessionManagerModal').classList.contains('open'))openSessionManagerModal(lastSessionManagerClassId);
+      requestView('class_admin','videos','documents','dashboard','exams','my_class');
+    });
+
+    rtdb.ref('/sessions').on('value',snapshot=>{
+      sessionDatabase=catalogRows(snapshot);
+      if(!currentUser||accountStarting)return;
+      if(document.getElementById('sessionManagerModal').classList.contains('open'))openSessionManagerModal(lastSessionManagerClassId);
+      reconcileVisibleSessionAllocations();
+      requestView('class_admin','videos','documents','dashboard');
+    });
+
+    rtdb.ref('/media').on('value',snapshot=>{
+      mediaDatabase=catalogRows(snapshot);
+      if(!currentUser||accountStarting)return;
+      // A hidden tab may still have the old player, or a document may be open in a modal.
+      const catalog=rowsById(mediaDatabase);
+      if(openMediaId){
+        const item=catalog.get(openMediaId);
+        if(!item||!canUserAccessMedia(item)||safeWebUrl(item.url)!==document.getElementById('btnDocViewerNewTab').getAttribute('href'))closeDocViewer();
+      }
+      if(commentVideoId){
+        const item=catalog.get(commentVideoId);
+        if(item?.type!=='drive_video'||!canUserAccessMedia(item)||safeWebUrl(item.url)!==document.getElementById('btnOpenExternalVideo').getAttribute('href'))clearVideoPlayer();
+      }
+      requestView('class_admin','documents','videos','dashboard');
+    });
+
+    rtdb.ref('/users').on('value',snapshot=>{
+      userDatabase=snapshot.val()||[];
+      requestView('my_class','create_admin','class_admin');
     });
 
     let onlineStateFingerprint='';
@@ -4372,10 +4385,7 @@
       snapshot.forEach(doc => {
         studentSubmissions.push({ id: doc.id, ...doc.data() });
       });
-      const activePage = document.querySelector('.page.active');
-      if (activePage && activePage.id === 'exams') {
-        renderExamsList();
-      }
+      requestView('exams');
       if(currentUser && document.getElementById('examResultScoreModal')?.classList.contains('open')){
         const latest=studentSubmissions.find(s=>s.id===currentResultSubmissionId&&s.userId===currentUser.id);
         if(latest?.essayMax)displayExamResult(latest);
@@ -4396,10 +4406,7 @@
         examsList.push(doc.data());
       });
       populateExamClassSelectOptions();
-      const activePage = document.querySelector('.page.active');
-      if (activePage && activePage.id === 'exams') {
-        renderExamsList();
-      }
+      requestView('exams');
     });
 
 
@@ -4424,6 +4431,16 @@
     function escapeHTML(str) { return String(str??'').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]); }
     
     // Tương thích dữ liệu cũ classId/targetClassId và dữ liệu mới classIds/targetClassIds.
+    // A new snapshot replaces entire arrays. Index each one once without retaining old snapshots.
+    const rowIndexes=new WeakMap();
+    function rowsById(rows){
+      let index=rowIndexes.get(rows);
+      if(!index){
+        index=new Map(rows.filter(Boolean).map(row=>[String(row.id),row]));
+        rowIndexes.set(rows,index);
+      }
+      return index;
+    }
     function getAssignedClassIds(item, isExam = false) {
       const saved = item && (isExam ? item.targetClassIds : item.classIds);
       if (Array.isArray(saved) && saved.length) return saved.map(String);
@@ -4437,7 +4454,7 @@
     function getAssignedClassNames(item, isExam = false) {
       const ids = getAssignedClassIds(item, isExam);
       if (ids.includes('all')) return 'Tất cả các lớp';
-      return ids.map(id => (classDatabase.find(c => c.id === id) || {}).name || '(Lớp đã xóa)').join(', ');
+      return ids.map(id => (rowsById(classDatabase).get(String(id)) || {}).name || '(Lớp đã xóa)').join(', ');
     }
     // Một menu dùng chung đặt trên <body> để không bị modal có overflow cắt mất.
     // Trạng thái chọn nằm trong phần tử gốc, nên dữ liệu lưu Firebase V4 không thay đổi.
@@ -4636,7 +4653,7 @@
     function getUserEnrolledClassIds(user) {
       if (!user) return [];
       if (user.role === 'admin') return classDatabase.map(c => String(c.id));
-      const validIds = new Set(classDatabase.map(c => String(c.id)));
+      const validIds = rowsById(classDatabase);
       const raw = [];
       if (Array.isArray(user.classIds)) raw.push(...user.classIds);
       if (user.classId && user.classId !== 'all') raw.push(user.classId);
@@ -4651,7 +4668,7 @@
 
     function setUserEnrolledClassIds(user, classIds) {
       if (!user) return;
-      const validIds = new Set(classDatabase.map(c => String(c.id)));
+      const validIds = rowsById(classDatabase);
       const clean = [...new Set((Array.isArray(classIds) ? classIds : []).filter(Boolean).map(String))].filter(id => validIds.has(id));
       user.classIds = clean;
       user.classId = clean[0] || "";
@@ -4697,20 +4714,24 @@
       toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
     }
 
+    let pageScrolled=false;
+    window.addEventListener('scroll',()=>{pageScrolled=window.scrollY>0;},{passive:true});
     function navigateTo(pageId) {
       closeClassPicker();
-      if (!document.getElementById(pageId)) pageId = 'dashboard';
+      if (!document.getElementById(pageId)?.classList.contains('page')) pageId = 'dashboard';
       if (pageId === 'class_admin' && (!currentUser || currentUser.role !== 'admin')) pageId = 'dashboard';
       if (pageId === 'create_admin' && !isSuperAdmin()) pageId = 'dashboard';
+      // Scroll before switching panels to avoid forcing layout of a long incoming list.
+      if(pageScrolled)window.scrollTo({top:0,behavior:'instant'});
       safeStorage.setItem(ACTIVE_PAGE_STORAGE_KEY, pageId);
-      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.page.active').forEach(p=>{if(p.id!==pageId)p.classList.remove('active');});
       const targetPage = document.getElementById(pageId);
       if (targetPage) targetPage.classList.add('active');
       
       document.querySelectorAll('.nav button').forEach(b => {
         b.classList.toggle('active', b.getAttribute('data-page') === pageId);
       });
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+
       
       const crumbMap = {
         dashboard: "Tổng quan cá nhân",
@@ -7660,21 +7681,24 @@
     function convertToDrivePreviewUrl(rawUrl) {
       rawUrl = safeWebUrl(rawUrl);
       if (!rawUrl) return '';
-      let url = rawUrl.trim();
-      const matchFileId = url.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
-      if (matchFileId) return `https://drive.google.com/file/d/${matchFileId[1]}/preview`;
-      const matchParamId = url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
-      if (matchParamId) return `https://drive.google.com/file/d/${matchParamId[1]}/preview`;
-      if (url.includes('docs.google.com')) {
-        if (url.includes('/edit')) return url.replace(/\/edit.*/, '/preview');
-        if (url.includes('/view')) return url.replace(/\/view.*/, '/preview');
-        return url;
+      const parsed=new URL(rawUrl),url=parsed.href;
+      if(parsed.hostname==='drive.google.com'){
+        const file=parsed.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]+)/)?.[1]||parsed.searchParams.get('id');
+        if(file&&/^[a-zA-Z0-9_-]+$/.test(file))return 'https://drive.google.com/file/d/'+file+'/preview';
       }
+      if(parsed.hostname==='docs.google.com')return url.replace(/\/(?:edit|view)(?:[?#].*)?$/,'/preview');
       return `https://docs.google.com/viewer?embedded=true&url=${encodeURIComponent(url)}`;
     }
 
-    let docProgressTimer;
-    function openDocViewer(rawUrl, title) {
+    let docProgressTimer,openMediaId=null;
+    document.addEventListener('click',event=>{
+      const button=event.target.closest('[data-open-media]');
+      if(!button||!currentUser)return;
+      const item=rowsById(mediaDatabase).get(button.dataset.openMedia);
+      if(!item||!canUserAccessMedia(item))return showToast('Học liệu không còn khả dụng.');
+      openDocViewer(item.url,item.title,String(item.id));
+    });
+    function openDocViewer(rawUrl, title, mediaId=null) {
       rawUrl = safeWebUrl(rawUrl);
       if (!rawUrl) return showToast("Chưa có đường dẫn tài liệu để hiển thị.");
       const modal = document.getElementById('docViewerModal');
@@ -7683,6 +7707,7 @@
       const newTabBtn = document.getElementById('btnDocViewerNewTab');
       if (newTabBtn) newTabBtn.href = rawUrl;
 
+      openMediaId=mediaId;
       const previewUrl = convertToDrivePreviewUrl(rawUrl);
       modal.classList.add('open');
       document.body.style.overflow = 'hidden';
@@ -7706,6 +7731,8 @@
     }
 
     function closeDocViewer() {
+      openMediaId=null;
+      document.getElementById('btnDocViewerNewTab')?.removeAttribute('href');
       const modal = document.getElementById('docViewerModal');
       const iframe = document.getElementById('docViewerIframe');
       clearTimeout(docProgressTimer);
@@ -7723,21 +7750,29 @@
     const CROP_VIEW_SIZE = 280;
     const CROP_CIRCLE_RADIUS = 105; // Đường kính vùng tròn 210px
 
+    let avatarRead=0;
     function handleAvatarFileSelect(e) {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        cropImgObj = new Image();
-        cropImgObj.onload = () => {
-          document.getElementById('cropImage').src = cropImgObj.src;
+      const file=e.target.files?.[0];
+      if(!file||!currentUser)return;
+      e.target.value='';
+      const request=++avatarRead;
+      const reader=new FileReader();
+      const failed=()=>{if(request===avatarRead)showToast('Không đọc được ảnh. Hãy thử một ảnh khác.');};
+      reader.onerror=failed;
+      reader.onload=()=>{
+        if(request!==avatarRead)return;
+        const image=new Image();
+        image.onerror=failed;
+        image.onload=()=>{
+          if(request!==avatarRead)return;
+          cropImgObj=image;
+          document.getElementById('cropImage').src=image.src;
           resetCropPosition();
           document.getElementById('avatarCropModal').classList.add('open');
         };
-        cropImgObj.src = ev.target.result;
+        image.src=reader.result;
       };
       reader.readAsDataURL(file);
-      e.target.value = '';
     }
 
     function resetCropPosition() {
@@ -7844,32 +7879,32 @@
       updateCropTransform();
     });
 
-    function saveAvatarDataUrlImmediately(dataUrl) {
-      const previewBox = document.getElementById('settingAvatarPreview');
-      if (previewBox) {
-        if (dataUrl) {
-          previewBox.innerHTML = `<img src="${dataUrl}">`;
-          previewBox.setAttribute('data-temp-avatar', dataUrl);
-        } else {
-          previewBox.removeAttribute('data-temp-avatar');
-          previewBox.textContent = (currentUser?.fullName || currentUser?.username || 'U').charAt(0).toUpperCase();
-        }
-      }
-      if (currentUser) {
-        currentUser.avatar = dataUrl || "";
-        const idx = userDatabase.findIndex(u => u && (String(u.id) === String(currentUser.id) || String(u.username || '').toLowerCase() === String(currentUser.username || '').toLowerCase()));
-        if (idx > -1) {
-          userDatabase[idx].avatar = currentUser.avatar;
-          safeStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(userDatabase));
-          try { rtdb.ref('/users').set(userDatabase); } catch (err) {}
-        }
-        safeStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(currentUser));
-        updateUserUI();
-        updateLiveStudentIdCard();
-      }
+    let avatarWrite=null;
+    async function saveAvatarDataUrlImmediately(dataUrl){
+      if(!currentUser)return false;
+      if(avatarWrite){showToast('Đang lưu ảnh đại diện.');return false;}
+      const write={avatar:dataUrl||''};
+      avatarWrite=write;
+      showToast('Đang lưu ảnh đại diện…');
+      try{
+        await BioBling.mutate('/profile',write);
+        if(avatarWrite!==write||!currentUser)return false;
+        currentUser.avatar=write.avatar;
+        const preview=document.getElementById('settingAvatarPreview');
+        preview.removeAttribute('data-temp-avatar');
+        if(dataUrl){
+          const img=document.createElement('img');img.src=safeAvatarUrl(dataUrl);preview.replaceChildren(img);
+        }else preview.textContent=(currentUser.fullName||currentUser.username||'U').charAt(0).toUpperCase();
+        updateUserUI();updateLiveStudentIdCard();
+        showToast(dataUrl?'Đã lưu ảnh đại diện.':'Đã đặt lại ảnh đại diện.');
+        return true;
+      }catch(error){
+        if(avatarWrite===write)presentStorageError(error);
+        return false;
+      }finally{if(avatarWrite===write)avatarWrite=null;}
     }
 
-    function applyAvatarCrop() {
+    async function applyAvatarCrop() {
       const outCanvas = document.getElementById('cropCanvas');
       const ctx = outCanvas.getContext('2d');
       const outSize = 300;
@@ -7893,9 +7928,7 @@
       ctx.restore();
 
       const dataUrl = outCanvas.toDataURL('image/jpeg', 0.88);
-      saveAvatarDataUrlImmediately(dataUrl);
-      closeCropModal();
-      showToast("Đã cắt và lưu ảnh đại diện mới thành công!");
+      if(await saveAvatarDataUrlImmediately(dataUrl))closeCropModal();
     }
 
     function setAvatarPickerOpen(open) {
@@ -7921,12 +7954,10 @@
       saveAvatarDataUrlImmediately(dataUrl);
       setAvatarPickerOpen(false);
       document.getElementById('avatarPickerButton').focus();
-      showToast('Đã chọn avatar. Bấm Lưu hồ sơ để đồng bộ.');
     }
 
     function resetAvatarToDefault() {
       saveAvatarDataUrlImmediately("");
-      showToast("Đã đặt lại ảnh đại diện mặc định theo tên!");
     }
 
     function openAuthPopup(tab = 'login') {
@@ -8122,20 +8153,18 @@
     }
 
     async function executeConfirmedLogout() {
-      closeLogoutModal();persistExamDraft(true);await BioBling.logout();safeStorage.removeItem(SESSION_STORAGE_KEY);safeStorage.removeItem(ACTIVE_PAGE_STORAGE_KEY);showToast('Đã đăng xuất khỏi thiết bị này.');
+      closeLogoutModal();persistExamDraft(true);
+      safeStorage.removeItem(SESSION_STORAGE_KEY);safeStorage.removeItem(ACTIVE_PAGE_STORAGE_KEY);
+      try{
+        await BioBling.logout();
+        showToast('Đã đăng xuất.');
+      }catch{
+        showAuthNotice('Chưa xác nhận được đăng xuất. Hãy tải lại và kiểm tra tài khoản trước khi rời máy.');
+      }
     }
 
     function updateUserUI() {
       if (!currentUser) return;
-
-      const freshUser = userDatabase.find(u => u && (
-        String(u.id) === String(currentUser.id) ||
-        String(u.username || '').toLowerCase() === String(currentUser.username || '').toLowerCase()
-      ));
-      if (freshUser) {
-        currentUser = freshUser;
-        safeStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(currentUser));
-      }
 
       const name = currentUser.fullName || currentUser.username;
       setElText('userNameDisplay', name);
@@ -8218,7 +8247,7 @@
 
     function getUserStudyData() {
       if (!currentUser) return { dates: {}, streak: 1, lastStudyDate: "" };
-      const allLogs = JSON.parse(safeStorage.getItem(STUDY_LOG_KEY)) || {};
+      const allLogs = safeParseJSON(safeStorage.getItem(STUDY_LOG_KEY),null) || {};
       const userKey = `user_${currentUser.id}`;
       if (!allLogs[userKey]) {
         allLogs[userKey] = { dates: {}, streak: 1, lastStudyDate: getTodayKey() };
@@ -8229,7 +8258,7 @@
 
     function saveUserStudyData(userData) {
       if (!currentUser) return;
-      const allLogs = JSON.parse(safeStorage.getItem(STUDY_LOG_KEY)) || {};
+      const allLogs = safeParseJSON(safeStorage.getItem(STUDY_LOG_KEY),null) || {};
       allLogs[`user_${currentUser.id}`] = userData;
       safeStorage.setItem(STUDY_LOG_KEY, JSON.stringify(allLogs));
     }
@@ -8252,7 +8281,7 @@
     }
 
     setInterval(() => {
-      if (!currentUser) return;
+      if (!currentUser || document.hidden) return;
       const userData = getUserStudyData();
       const today = getTodayKey();
       userData.dates[today] = (userData.dates[today] || 0) + 1;
@@ -8768,61 +8797,39 @@
       document.getElementById('assignMemberModal').classList.remove('open');
     }
 
-    function quickAddUserToClass(userId, classId) {
-      if (!requireAdmin()) return;
-      const user = userDatabase.find(u => u && u.id === userId);
-      if (!user || !classId) return;
-      const currentIds = getUserEnrolledClassIds(user);
-      if (!currentIds.includes(String(classId))) {
-        currentIds.push(String(classId));
-        setUserEnrolledClassIds(user, currentIds);
-        safeStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(userDatabase));
-        try { rtdb.ref('/users').set(userDatabase); } catch (e) {}
-        const targetClass = classDatabase.find(c => String(c.id) === String(classId));
-        showToast(`Đã thêm @${user.username} vào lớp ${targetClass ? targetClass.name : ''}`);
-        renderClassMembersView(currentClassViewId);
-      }
+    const membershipWrites=new Map();
+    async function changeMembership(userId,classId,add){
+      if(!requireAdmin())return;
+      const user=userDatabase.find(u=>u.id===userId);
+      if(!user||user.role==='admin')return;
+      const target=rowsById(classDatabase).get(String(classId));
+      if(!target)return showToast('Hãy chọn lớp cần cập nhật.');
+      if(membershipWrites.has(userId))return showToast('Đang cập nhật lớp cho học viên này.');
+      const cid=String(target.id),ids=getUserEnrolledClassIds(user);
+      if(add===ids.includes(cid))return;
+      if(!add&&!safeConfirm('Bạn có chắc muốn gỡ @'+user.username+' khỏi '+target.name+' không?'))return;
+      const {id,uid,role,status}=user;
+      const update={id,uid,role,status};
+      setUserEnrolledClassIds(update,add?[...ids,cid]:ids.filter(value=>value!==cid));
+      membershipWrites.set(userId,update);
+      showToast('Đang cập nhật lớp…');
+      try{
+        await BioBling.mutate('/users',{users:[update]});
+        if(membershipWrites.get(userId)!==update)return;
+        showToast((add?'Đã thêm @':'Đã gỡ @')+user.username+(add?' vào ':' khỏi ')+target.name+'.');
+        if(document.getElementById('assignMemberModal').classList.contains('open'))renderAssignCandidatesList();
+      }catch(error){
+        if(membershipWrites.get(userId)===update)presentStorageError(error);
+      }finally{if(membershipWrites.get(userId)===update)membershipWrites.delete(userId);}
     }
-
-    function addCandidateToClass(userId) {
-      if (!requireAdmin()) return;
-      const user = userDatabase.find(u => u && u.id === userId);
-      if (!user || !targetClassForAdd) return;
-
-      const currentIds = getUserEnrolledClassIds(user);
-      if (!currentIds.includes(String(targetClassForAdd))) {
-        currentIds.push(String(targetClassForAdd));
-        setUserEnrolledClassIds(user, currentIds);
-      }
-      safeStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(userDatabase));
-      try { rtdb.ref('/users').set(userDatabase); } catch (e) {}
-
-      const targetClass = classDatabase.find(c => c.id === targetClassForAdd);
-      showToast(`Đã thêm @${user.username} vào lớp ${targetClass ? targetClass.name : ''}`);
-      renderAssignCandidatesList();
-      renderClassMembersView(targetClassForAdd);
+    function quickAddUserToClass(userId,classId){
+      return changeMembership(userId,classId,true);
     }
-
-    function removeUserFromClass(userId, classIdToRemove = null) {
-      if (!requireAdmin()) return;
-      const user = userDatabase.find(u => u && u.id === userId);
-      if (!user) return;
-      const targetCid = classIdToRemove || (currentClassViewId !== 'all_users' && currentClassViewId !== 'unassigned' ? currentClassViewId : '');
-      const clsObj = classDatabase.find(c => String(c.id) === String(targetCid));
-      const clsLabel = clsObj ? clsObj.name : 'lớp hiện tại';
-
-      if (safeConfirm(`Bạn có chắc muốn gỡ @${user.username} khỏi ${clsLabel} không?`)) {
-        if (targetCid) {
-          const nextIds = getUserEnrolledClassIds(user).filter(id => id !== String(targetCid));
-          setUserEnrolledClassIds(user, nextIds);
-        } else {
-          setUserEnrolledClassIds(user, []);
-        }
-        safeStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(userDatabase));
-        try { rtdb.ref('/users').set(userDatabase); } catch (e) {}
-        showToast(`Đã gỡ @${user.username} khỏi ${clsLabel}.`);
-        renderClassMembersView(currentClassViewId);
-      }
+    function addCandidateToClass(userId){
+      return changeMembership(userId,targetClassForAdd,true);
+    }
+    function removeUserFromClass(userId,classIdToRemove=null){
+      return changeMembership(userId,classIdToRemove||currentClassViewId,false);
     }
 
     // V9: Chọn lớp trước -> chỉ hiện buổi học và video/tài liệu của đúng lớp đã chọn.
@@ -8831,9 +8838,41 @@
     let currentVidFilter = 'all';
     let currentDocFilter = 'all';
 
-    function countMediaForClass(classId, mediaType) {
-      if (!classId) return 0;
-      return mediaDatabase.filter(m => m.type === mediaType && isForClass(m, classId)).length;
+    const mediaCounts=new WeakMap();
+    function countMediaForClass(classId,mediaType){
+      if(!classId)return 0;
+      let all=mediaCounts.get(mediaDatabase);
+      if(!all){
+        all=new Map();
+        for(const item of mediaDatabase){
+          if(!item)continue;
+          const ids=new Set(getAssignedClassIds(item));
+          for(const cid of ids.has('all')?['all']:ids){
+            const counts=all.get(cid)||{drive_doc:0,drive_video:0,total:0};
+            if(item.type==='drive_doc'||item.type==='drive_video')counts[item.type]++;
+            counts.total++;all.set(cid,counts);
+          }
+        }
+        mediaCounts.set(mediaDatabase,all);
+      }
+      const type=mediaType||'total';
+      return (all.get('all')?.[type]||0)+(all.get(String(classId))?.[type]||0);
+    }
+    const mediaViews=new WeakMap();
+    function reuseMediaView(el,...filters){
+      const key=[mediaDatabase,sessionDatabase,classDatabase,currentUser?.uid,currentUser?.id,currentUser?.role,
+        JSON.stringify(getUserEnrolledClassIds(currentUser)),...filters];
+      const now=Date.now();
+      const previous=mediaViews.get(el);
+      if(previous?.key.every((value,i)=>value===key[i])&&now<previous.expires)return true;
+      const view={key,expires:Infinity};
+      mediaViews.set(el,view);
+      for(const item of mediaDatabase){
+        if(!item?.deadline)continue;
+        const when=Date.parse(item.deadline);
+        if(when>=now)view.expires=Math.min(view.expires,when+1);
+      }
+      return false;
     }
 
     function renderMediaClassToolbar(toolbarId, selectedClassId, mediaType) {
@@ -8860,7 +8899,7 @@
       bar.innerHTML = accessible.map(c => {
         const cid = String(c.id);
         const active = cid === String(selectedClassId);
-        const cnt = countMediaForClass(cid, mediaType);
+        const cnt = currentUser?.role==='admin'?countMediaForClass(cid,mediaType):0;
         return `<button type="button" class="class-chip-btn ${active ? 'active' : ''}" onclick="${fnName}('${escapeHTML(cid)}')">
           <span>🏫 ${escapeHTML(c.name)}</span>
           ${currentUser?.role === 'admin' ? `<span class="chip-count">${cnt} ${unitLabel}</span>` : ''}
@@ -8915,12 +8954,26 @@
       }).join('');
     }
 
-    let commentVideoId=null,commentLoadVersion=0;
+    let commentVideoId=null,commentLoadVersion=0,commentSendVersion=0,lastCommentsRead=0;
+    function clearVideoPlayer(){
+      commentLoadVersion++;commentSendVersion++;commentVideoId=null;lastCommentsRead=0;
+      document.getElementById('driveVideoContainer').replaceChildren();
+      document.getElementById('videoCommentList').replaceChildren();
+      document.getElementById('videoCommentText').value='';
+      document.getElementById('videoCommentSend').disabled=false;
+      document.getElementById('videoComments').style.display='none';
+      document.getElementById('btnOpenExternalVideo').removeAttribute('href');
+      document.getElementById('btnOpenExternalVideo').style.display='none';
+      for(const id of ['videoCommentStatus','currentVideoTitle','currentVideoNote','currentVideoSessionBadge'])setElText(id,'');
+      mediaViews.delete(document.getElementById('videoPlaylistContainer'));
+      document.getElementById('videoPlaylistContainer').replaceChildren();
+      window.loadDriveVideoPlayer=null;
+    }
     const videoCommentDrafts=new Map();
     async function loadVideoComments(){
       const mediaId=commentVideoId,version=++commentLoadVersion;if(!mediaId)return;
       const status=document.getElementById('videoCommentStatus');status.textContent='Đang tải bình luận…';
-      try{const result=await BioBling.call('/comments/list',{mediaId});if(version!==commentLoadVersion||mediaId!==commentVideoId)return;renderVideoComments(result.comments);status.textContent='';}
+      try{const result=await BioBling.call('/comments/list',{mediaId});if(version!==commentLoadVersion||mediaId!==commentVideoId)return;renderVideoComments(result.comments);lastCommentsRead=Date.now();status.textContent='';}
       catch(e){if(version===commentLoadVersion)status.textContent=e.message;}
     }
     function renderVideoComments(comments){
@@ -8928,14 +8981,23 @@
     }
     async function sendVideoComment(event){
       event.preventDefault();const mediaId=commentVideoId,input=document.getElementById('videoCommentText'),content=input.value.trim(),button=document.getElementById('videoCommentSend');
-      if(!mediaId||!content||button.disabled)return;button.disabled=true;
+      if(!mediaId||!content||button.disabled)return;
+      const version=++commentSendVersion;button.disabled=true;
       const status=document.getElementById('videoCommentStatus');status.textContent='Đang gửi…';
-      const prior=videoCommentDrafts.get(mediaId);const commentId=prior?.content===content?prior.commentId:crypto.randomUUID();videoCommentDrafts.set(mediaId,{content,commentId});
-      try{await BioBling.call('/comments/add',{mediaId,content,commentId});videoCommentDrafts.delete(mediaId);if(commentVideoId===mediaId){if(input.value.trim()===content)input.value='';await loadVideoComments();}}
-      catch(e){if(commentVideoId===mediaId)status.textContent=e.message;}finally{button.disabled=false;}
+      const prior=videoCommentDrafts.get(mediaId);const commentId=prior?.content===content&&prior.commentId?prior.commentId:crypto.randomUUID();videoCommentDrafts.set(mediaId,{content,commentId});
+      try{
+        await BioBling.call('/comments/add',{mediaId,content,commentId});
+        if(version!==commentSendVersion)return;
+        if(videoCommentDrafts.get(mediaId)?.commentId===commentId)videoCommentDrafts.delete(mediaId);
+        if(commentVideoId===mediaId){
+          if(input.value.trim()===content)input.value='';
+          await loadVideoComments();
+        }
+      }catch(e){
+        if(version===commentSendVersion&&commentVideoId===mediaId)status.textContent=e.message;
+      }finally{if(version===commentSendVersion)button.disabled=false;}
     }
     function initVideosView() {
-      document.getElementById('videoComments').style.display='none';
       const playlist = document.getElementById('videoPlaylistContainer');
       const player = document.getElementById('driveVideoContainer');
       const emptyPrompt = document.getElementById('videoClassEmptyPrompt');
@@ -8943,6 +9005,7 @@
 
       const accessibleClasses = getUserAccessibleClasses();
       if (!accessibleClasses.length && currentUser?.role !== 'admin') {
+        clearVideoPlayer();
         document.getElementById('videoClassToolbar').innerHTML = '<div class="notice" style="width:100%;">Bạn chưa được thêm vào lớp học nào.</div>';
         document.getElementById('videoSessionToolbar').innerHTML = '';
         if (emptyPrompt) emptyPrompt.style.display = 'none';
@@ -8955,6 +9018,7 @@
 
       const selectedClassId = renderMediaClassToolbar('videoClassToolbar', currentVidClassFilter, 'drive_video');
       if (!selectedClassId) {
+        clearVideoPlayer();
         document.getElementById('videoSessionToolbar').innerHTML = '';
         if (emptyPrompt) emptyPrompt.style.display = 'block';
         if (playerLayout) playerLayout.style.display = 'none';
@@ -8967,9 +9031,10 @@
 
       const vids = mediaDatabase.filter(m => m.type === 'drive_video' && canUserAccessMedia(m) && isForClass(m, selectedClassId));
       renderMediaSessionToolbar('videoSessionToolbar', vids, currentVidFilter, 'video', selectedClassId);
-      const filtered = vids.filter(v => mediaInSelectedSession(v, currentVidFilter, selectedClassId));
+      const filtered = vids.filter(v => mediaInSelectedSession(v, currentVidFilter, selectedClassId)&&safeWebUrl(v.url));
 
       if (!filtered.length) {
+        clearVideoPlayer();
         player.innerHTML = '<div style="padding:40px 20px;color:#fff;text-align:center;">Lớp / buổi học này hiện chưa có video bài giảng.</div>';
         playlist.innerHTML = '<div class="notice">Chưa có video nào trong lớp này.</div>';
         setElText('currentVideoTitle', 'Chưa có video');
@@ -8981,26 +9046,50 @@
 
       const loadVid = (v) => {
         if (!v) return;
-        if(commentVideoId!==String(v.id)){commentVideoId=String(v.id);document.getElementById('videoCommentText').value=videoCommentDrafts.get(commentVideoId)?.content||'';document.getElementById('videoCommentList').innerHTML='';}
-        document.getElementById('videoComments').style.display='block';loadVideoComments();
+        const url=safeWebUrl(v.url);
+        if(!url){
+          clearVideoPlayer();player.textContent='Liên kết video không hợp lệ.';
+          return;
+        }
+        const changed=commentVideoId!==String(v.id);
+        if(changed){
+          if(commentVideoId){
+            const written=document.getElementById('videoCommentText').value;
+            if(written.trim()!==videoCommentDrafts.get(commentVideoId)?.content)videoCommentDrafts.set(commentVideoId,{content:written});
+          }
+          commentVideoId=String(v.id);
+          document.getElementById('videoCommentText').value=videoCommentDrafts.get(commentVideoId)?.content||'';
+          document.getElementById('videoCommentList').replaceChildren();
+        }
+        if(changed||Date.now()-lastCommentsRead>15000)loadVideoComments();
+        document.getElementById('videoComments').style.display='block';
         setElText('currentVideoTitle', v.title);
         setElText('currentVideoNote', `${v.note || 'Video bài giảng chính thức.'}${v.deadline ? ` • Hạn: ${formatDeadline(v.deadline)}` : ''}`);
         setElText('currentVideoSessionBadge', sessionTitleForMedia(v, selectedClassId));
-        document.getElementById('btnOpenExternalVideo').href = v.url;
+        document.getElementById('btnOpenExternalVideo').href = url;
         document.getElementById('btnOpenExternalVideo').style.display = 'inline-flex';
-        const videoSrc=convertToDrivePreviewUrl(v.url);
-        if(player.querySelector('iframe')?.getAttribute('src')!==videoSrc)player.innerHTML = `<iframe src="${videoSrc}" allowfullscreen></iframe>`;
+        const videoSrc=convertToDrivePreviewUrl(url);
+        if(player.querySelector('iframe')?.getAttribute('src')!==videoSrc){
+          const frame=document.createElement('iframe');
+          frame.title=v.title||'Video bài giảng';frame.allowFullscreen=true;
+          frame.src=videoSrc;player.replaceChildren(frame);
+        }
       };
       loadVid(filtered.find(v=>String(v.id)===commentVideoId)||filtered[0]);
-      playlist.innerHTML = filtered.map(v => `<div class="playlist-item" style="padding:12px;border:1px solid #e7eee9;background:#fbfdfb;border-radius:12px;cursor:pointer;" onclick="loadDriveVideoPlayer('${escapeHTML(v.id)}')">
+      if(reuseMediaView(playlist,currentVidClassFilter,currentVidFilter)&&playlist.querySelector('.playlist-item'))return;
+      playlist.innerHTML = filtered.map(v => `<div class="playlist-item" style="padding:12px;border:1px solid #e7eee9;background:#fbfdfb;border-radius:12px;cursor:pointer;" data-video-id="${escapeHTML(v.id)}" onclick="loadDriveVideoPlayer(this.dataset.videoId)">
         <div><span class="tag session-badge" style="font-size:9.5px;">${escapeHTML(sessionTitleForMedia(v, selectedClassId))}</span></div>
         <b style="font-size:13px;display:block;margin-top:4px;color:#183d2e;">${escapeHTML(v.title)}</b>
         ${v.deadline ? `<div style="font-size:10px;color:#b45309;margin-top:5px;">⏰ ${escapeHTML(formatDeadline(v.deadline))}</div>` : ''}</div>`).join('');
-      window.loadDriveVideoPlayer = (id) => loadVid(filtered.find(v => v.id === id));
+      window.loadDriveVideoPlayer=id=>{
+        const item=rowsById(mediaDatabase).get(String(id));
+        if(currentUser&&item&&filtered.includes(item)&&canUserAccessMedia(item))loadVid(item);
+      };
     }
 
     function initDocumentsView() {
       const container = document.getElementById('docCardsContainer');
+      if(reuseMediaView(container,currentDocClassFilter,currentDocFilter))return;
       const accessibleClasses = getUserAccessibleClasses();
       if (!accessibleClasses.length && currentUser?.role !== 'admin') {
         document.getElementById('docClassToolbar').innerHTML = '<div class="notice" style="width:100%;">Bạn chưa được thêm vào lớp học nào.</div>';
@@ -9024,6 +9113,8 @@
 
       const docs = mediaDatabase.filter(m => m.type === 'drive_doc' && canUserAccessMedia(m) && isForClass(m, selectedClassId));
       renderMediaSessionToolbar('docSessionToolbar', docs, currentDocFilter, 'doc', selectedClassId);
+      // The toolbar may auto-select the only class or reset a removed session.
+      mediaViews.get(container).key.splice(-2,2,currentDocClassFilter,currentDocFilter);
       const filtered = docs.filter(m => mediaInSelectedSession(m, currentDocFilter, selectedClassId));
 
       if (!filtered.length) {
@@ -9033,7 +9124,7 @@
       container.innerHTML = filtered.map(doc => `<div class="card"><div class="card-top"><div class="file-icon icon-violet"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i></div><span class="tag session-badge">${escapeHTML(sessionTitleForMedia(doc, selectedClassId))}</span></div>
         <h3>${escapeHTML(doc.title)}</h3><p>${escapeHTML(doc.note || 'Tài liệu học tập chuẩn.')}</p>
         ${getDeadlineBadgeHTML(doc.deadline)}<div class="card-foot"><span class="tag status-class">Word / PPTX / PDF</span>
-        <button class="primary" style="padding:6px 12px;font-size:11.5px;" onclick="openDocViewer('${escapeHTML(doc.url)}', '${escapeHTML(doc.title)}')">👁️ Xem tài liệu</button></div></div>`).join('');
+        <button class="primary" style="padding:6px 12px;font-size:11.5px;" data-open-media="${escapeHTML(doc.id)}">👁️ Xem tài liệu</button></div></div>`).join('');
     }
 
     // V6: Danh sách buổi thuộc một lớp, không dùng chung sessionId giữa các lớp.
@@ -9049,7 +9140,7 @@
       const mapped = media && media.classSessionIds && media.classSessionIds[classId];
       if (mapped) return String(mapped);
       const old = media && media.sessionId;
-      const ses = sessionDatabase.find(s => s.id === old);
+      const ses = old && rowsById(sessionDatabase).get(String(old));
       // Chỉ cho dùng sessionId cũ nếu buổi chưa phân lớp hoặc thuộc đúng lớp này.
       return ses && (!ses.classId || ses.classId === classId) ? String(old) : '';
     }
@@ -9058,7 +9149,7 @@
       const ids = getAssignedClassIds(media);
       const target = cid || (ids.includes('all') ? classDatabase[0]?.id : ids[0]);
       const sid = target ? mediaClassSessionId(media,target) : media.sessionId;
-      const match = sessionDatabase.find(s=>s.id===sid);
+      const match = sid && rowsById(sessionDatabase).get(String(sid));
       return (match && match.title) || media.sessionName || 'Chưa gán buổi';
     }
     function mediaSessionLabelForAdmin(media) {
@@ -9402,10 +9493,17 @@
         return;
       }
 
+      const totals=new Map();
+      for(const item of mediaDatabase){
+        if(!isForClass(item,activeClass.id))continue;
+        const sid=mediaClassSessionId(item,activeClass.id);
+        if(!sid)continue;
+        if(!totals.has(sid))totals.set(sid,{drive_video:0,drive_doc:0});
+        if(item.type==='drive_video'||item.type==='drive_doc')totals.get(sid)[item.type]++;
+      }
       sessionListEl.innerHTML = sessions.map((s, idx) => {
-        const mediaInSes = mediaDatabase.filter(m => isForClass(m, activeClass.id) && mediaClassSessionId(m, activeClass.id) === s.id);
-        const vCnt = mediaInSes.filter(m => m.type === 'drive_video').length;
-        const dCnt = mediaInSes.filter(m => m.type === 'drive_doc').length;
+        const counts=totals.get(String(s.id));
+        const vCnt=counts?.drive_video||0,dCnt=counts?.drive_doc||0;
         return `
           <div class="session-roadmap-item">
             <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
@@ -9427,6 +9525,39 @@
       }).join('');
     }
 
+    let mediaSearchTimer,mediaPager;
+    // Only mount the next batch when it approaches the scrollable panel.
+    // The search and filters still run against the complete catalog.
+    function mountAdminMedia(list,items,render){
+      let offset=0;
+      const more=document.createElement('button');
+      more.type='button';more.className='secondary';
+      list.replaceChildren(more);
+      function append(){
+        if(!more.isConnected||currentUser?.role!=='admin')return;
+        const next=Math.min(offset+32,items.length);
+        more.insertAdjacentHTML('beforebegin',items.slice(offset,next).map(render).join(''));
+        offset=next;
+        if(offset===items.length){
+          mediaPager?.disconnect();mediaPager=null;more.remove();
+        }else more.textContent='Xem thêm học liệu ('+offset+'/'+items.length+')';
+      }
+      more.onclick=append;
+      append();
+      if(more.isConnected&&window.IntersectionObserver){
+        mediaPager=new IntersectionObserver(entries=>{
+          if(entries.some(e=>e.isIntersecting))append();
+        },{root:list,rootMargin:'0px 0px 360px 0px'});
+        mediaPager.observe(more);
+      }
+    }
+
+    function queueMediaSearch(){
+      clearTimeout(mediaSearchTimer);
+      mediaSearchTimer=setTimeout(()=>{
+        if(currentUser?.role==='admin'&&document.querySelector('.page.active')?.id==='class_admin')renderUploadedMediaTable();
+      },120);
+    }
     function renderUploadedMediaTable() {
       const list = document.getElementById('adminUploadedMediaList');
       const filterClsSel = document.getElementById('adminMediaFilterClass');
@@ -9435,7 +9566,7 @@
       if (filterClsSel) {
         const prev = filterClsSel.value || 'all';
         filterClsSel.innerHTML = `<option value="all">🏫 Tất cả các lớp (${mediaDatabase.length})</option>` +
-          classDatabase.map(c => `<option value="${escapeHTML(c.id)}">🏫 ${escapeHTML(c.name)} (${mediaDatabase.filter(m => isForClass(m, c.id)).length})</option>`).join('');
+          classDatabase.map(c => `<option value="${escapeHTML(c.id)}">🏫 ${escapeHTML(c.name)} (${countMediaForClass(c.id)})</option>`).join('');
         filterClsSel.value = [...filterClsSel.options].some(o => o.value === prev) ? prev : 'all';
       }
 
@@ -9443,6 +9574,9 @@
       const typeFilter = document.getElementById('adminMediaFilterType')?.value || 'all';
       const q = (document.getElementById('adminMediaSearchInput')?.value || '').trim().toLowerCase();
 
+      if(reuseMediaView(list,clsFilter,typeFilter,q))return;
+      mediaPager?.disconnect();mediaPager=null;
+      if(list.childElementCount)list.scrollTop=0;
       const filtered = mediaDatabase.filter(m => {
         if (!m) return false;
         if (clsFilter !== 'all' && !isForClass(m, clsFilter)) return false;
@@ -9459,7 +9593,7 @@
         return;
       }
 
-      list.innerHTML = filtered.map(m => {
+      mountAdminMedia(list,filtered,m => {
         const isVid = m.type === 'drive_video';
         return `
           <div class="media-admin-row">
@@ -9479,16 +9613,16 @@
               </div>
             </div>
             <div class="media-admin-actions">
-              <button type="button" onclick="openDocViewer('${escapeHTML(m.url)}', '${escapeHTML(m.title)}')" class="secondary" style="padding:6px 10px;font-size:11px;color:#0369a1;border-color:#bae6fd;background:#f0f9ff;" title="Xem trước học liệu">
+              <button type="button" data-open-media="${escapeHTML(m.id)}" class="secondary" style="padding:6px 10px;font-size:11px;color:#0369a1;border-color:#bae6fd;background:#f0f9ff;" title="Xem trước học liệu">
                 👁️ Xem
               </button>
-              <button type="button" onclick="openEditMediaModal('${escapeHTML(m.id)}')" class="secondary" style="padding:6px 11px;font-size:11px;" title="Chỉnh sửa học liệu đã đăng">
+              <button type="button" data-media-id="${escapeHTML(m.id)}" onclick="openEditMediaModal(this.dataset.mediaId)" class="secondary" style="padding:6px 11px;font-size:11px;" title="Chỉnh sửa học liệu đã đăng">
                 ✏️ Sửa
               </button>
-              <button type="button" onclick="handleDeleteMedia('${escapeHTML(m.id)}')" class="del-btn" title="Xóa học liệu">🗑️</button>
+              <button type="button" data-media-id="${escapeHTML(m.id)}" onclick="handleDeleteMedia(this.dataset.mediaId)" class="del-btn" title="Xóa học liệu">🗑️</button>
             </div>
           </div>`;
-      }).join('');
+      });
     }
 
     function renderAdminClassDashboard() {
@@ -9819,12 +9953,13 @@
             <div style="font-size:13.5px;color:#183e2e;line-height:1.6;white-space:pre-wrap;">${escapeHTML(n.content)}</div>
             <span style="font-size:11px;color:#859a8c;margin-top:6px;display:block;">🕒 ${escapeHTML(n.time)}</span>
           </div>
-          <button onclick="deleteNote('${n.id}')" class="del-btn" title="Xóa ghi chú">🗑️</button>
+          <button data-note-id="${escapeHTML(n.id)}" onclick="deleteNote(this.dataset.noteId)" class="del-btn" title="Xóa ghi chú">🗑️</button>
         </div>
       `).join('');
     }
 
     function addNewNote() {
+      const key=notesKey();if(!key)return;
       const val = document.getElementById('newNoteContent').value.trim();
       if(!val) return safeAlert("Vui lòng nhập nội dung ghi chú!");
       notesDatabase.unshift({
@@ -9832,15 +9967,16 @@
         content: val,
         time: new Date().toLocaleTimeString('vi-VN', {hour:'2-digit', minute:'2-digit'}) + " - " + new Date().toLocaleDateString('vi-VN')
       });
-      safeStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(notesDatabase));
+      safeStorage.setItem(key, JSON.stringify(notesDatabase));
       document.getElementById('newNoteContent').value = "";
       renderNotesView();
       showToast("Đã lưu ghi chú!");
     }
 
     function deleteNote(id) {
+      const key=notesKey();if(!key)return;
       notesDatabase = notesDatabase.filter(n => n.id !== id);
-      safeStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(notesDatabase));
+      safeStorage.setItem(key, JSON.stringify(notesDatabase));
       renderNotesView();
     }
 
@@ -9983,20 +10119,58 @@
 
     async function handleUpdateProfile(e) {
       e.preventDefault();if(!currentUser)return;
-      const avatar=document.getElementById('settingAvatarPreview').getAttribute('data-temp-avatar')||currentUser.avatar||'';
-      try{await BioBling.mutate('/profile',{fullName:document.getElementById('settingFullName').value.trim(),bio:document.getElementById('settingBio').value.trim(),studyLevel:getStudentStudyLevel(),vipTheme:safeStorage.getItem(APP_THEME_STORAGE_KEY)||currentUser.vipTheme||'emerald',avatar});showToast('Đã lưu hồ sơ.');}catch(err){presentStorageError(err);}
+      if(avatarWrite)return showToast('Ảnh đại diện đang được lưu. Hãy đợi một lát.');
+      try{await BioBling.mutate('/profile',{fullName:document.getElementById('settingFullName').value.trim(),bio:document.getElementById('settingBio').value.trim(),studyLevel:getStudentStudyLevel(),vipTheme:safeStorage.getItem(APP_THEME_STORAGE_KEY)||currentUser.vipTheme||'emerald'});showToast('Đã lưu hồ sơ.');}catch(err){presentStorageError(err);}
     }
     
     function handleChangePassword(e) { e.preventDefault();safeAlert('BioBling dùng đăng nhập Google. Bạn quản lý mật khẩu trong tài khoản Google.'); }
 
+    function clearPrivateWorkspace(){
+      queuedViews.clear();mediaPager?.disconnect();mediaPager=null;
+      membershipWrites.clear();avatarWrite=null;avatarRead++;cropImgObj=new Image();
+      clearTimeout(memberSearchTimer);clearTimeout(examSearchTimer);clearTimeout(mediaSearchTimer);
+      clearVideoPlayer();closeDocViewer();closeClassPicker();
+      for(const modal of document.querySelectorAll('.modal-wrap.open'))modal.classList.remove('open');
+      for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
+      for(const form of document.querySelectorAll('.page form,.modal-wrap form'))form.reset();
+      document.dispatchEvent(new Event('biobling-session-reset'));
+      videoCommentDrafts.clear();notesDatabase=[];pendingExamToStart=null;historyExamCode=null;
+      currentDocClassFilter=currentVidClassFilter=currentClassViewId=currentExamClassFilter=selectedCurriculumClassId='';
+      currentVidFilter=currentDocFilter=currentMemberStatusFilter='all';
+      currentMemberSearchQuery=currentExamSearchQuery='';levelSyncAfter=0;
+      studentLiveAnswers={mcq:{},tf:{},sa:{}};
+      for(const id of ['newNoteContent','settingFullName','settingBio','memberSearchInput','superStudentAccountSearch','adminMediaSearchInput','examSearchInput','inpSpectatorSignalText']){
+        const input=document.getElementById(id);if(input)input.value='';
+      }
+      for(const id of ['notesContainer','classMembersGrid','videoPlaylistContainer','docCardsContainer','adminQuickUsersList',
+        'dashboardAssignmentsContainer','examsCardsContainer','liveAnswerSheetList','examAttemptHistoryBody','assignCandidateList',
+        'adminClassExplorerList','adminSessionRoadmapList','adminUploadedMediaList','adminListSuperView','superStudentAccountsTableWrap',
+        'selAdminScoreboardExam','adminScoreboardSummary','adminScoreboardTableWrapper','accountSummary','idCardAvatarBox',
+        'idCardNameLabel','idCardBioLabel','idCardClassLabel','idCardCodeLabel','docViewerTitle','examQuestionGroups',
+        'videoClassToolbar','videoSessionToolbar','docClassToolbar','docSessionToolbar','dashCurrentClassName','classListContainer',
+        'examClassButtonsBar','memberClassButtonsBar','adminSelectClassView','resultBreakdownText','resultScoreNumber',
+        'approvalUsersList','newAdminUser','topbarAvatar','userAvatarSmall','settingAvatarPreview','userNameDisplay','userRoleDisplay']){
+        document.getElementById(id)?.replaceChildren();
+      }
+      document.getElementById('cropImage')?.removeAttribute('src');
+      for(const id of ['cropLiveCanvas','cropCanvas']){
+        const canvas=document.getElementById(id);if(canvas)canvas.width=canvas.width;
+      }
+      document.getElementById('settingAvatarPreview')?.removeAttribute('data-temp-avatar');
+      document.getElementById('btnDocViewerNewTab')?.removeAttribute('href');
+      mediaViews.delete(document.getElementById('docCardsContainer'));
+      mediaViews.delete(document.getElementById('adminUploadedMediaList'));
+      document.body.style.overflow='';
+    }
+
     window.addEventListener('DOMContentLoaded', () => {
-      if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
       const savedTheme = safeStorage.getItem(APP_THEME_STORAGE_KEY);
       if (savedTheme) applyAppAccentTheme(savedTheme, true);
       const logoutAll=document.getElementById('chkLogoutAllDevices');if(logoutAll)logoutAll.closest('label')?.remove();
       BioBling.onProfile=(p)=>{
         const was=currentUser;usersReady=true;currentUser=p?.status==='approved'?p:null;
-        if(was&&was.id!==currentUser?.id){
+        if(was&&(was.id!==currentUser?.id||was.uid!==currentUser?.uid||was.role!==currentUser?.role)){
+          clearPrivateWorkspace();
           // Never retry a timed submission or send presence under the next account.
           if(activeExam){
             examSubmitting=false;
@@ -10013,8 +10187,25 @@
           document.getElementById('liveExamModal')?.classList.remove('open');document.body.style.overflow='';
           userDatabase=[];classDatabase=[];sessionDatabase=[];mediaDatabase=[];examsList=[];studentSubmissions=[];
           for(const key of [AUTH_STORAGE_KEY,SESSION_STORAGE_KEY,CLASSES_STORAGE_KEY,SESSIONS_STORAGE_KEY,MEDIA_STORAGE_KEY])safeStorage.removeItem(key);
-          checkAuthSession();if(p)showAuthNotice(p.status==='pending'?'Đã đăng nhập Google. Tài khoản đang chờ giảng viên duyệt hoặc liên kết hồ sơ cũ.':'Tài khoản hiện bị tạm khóa. Hãy liên hệ giảng viên.',false);
-        }else {if(!was||was.id!==currentUser.id){applyAppAccentTheme(currentUser.vipTheme||'emerald',true);checkAuthSession();syncStudyLevel();}else updateUserUI();}
+          accountStarting=false;checkAuthSession();if(p)showAuthNotice(p.status==='pending'?'Đã đăng nhập Google. Tài khoản đang chờ giảng viên duyệt hoặc liên kết hồ sơ cũ.':'Tài khoản hiện bị tạm khóa. Hãy liên hệ giảng viên.',false);
+        }else if(!was||was.id!==currentUser.id||was.uid!==currentUser.uid||was.role!==currentUser.role){
+          const uid=currentUser.uid;
+          accountStarting=true;
+          loadPrivateNotes();
+          applyAppAccentTheme(currentUser.vipTheme||'emerald',true);
+          // Populate all arrays first, then paint the requested page once.
+          queueMicrotask(()=>{
+            if(!accountStarting||currentUser?.uid!==uid)return;
+            accountStarting=false;
+            checkAuthSession();syncStudyLevel();
+          });
+        }else{
+          updateUserUI();
+          if(JSON.stringify([was.classId,was.classIds])!==JSON.stringify([p.classId,p.classIds])){
+            clearVideoPlayer();closeDocViewer();
+            requestView('dashboard','videos','documents','exams','my_class');
+          }
+        }
       };
       BioBling.onError=e=>showAuthNotice(e.code?.startsWith('auth/')?BioBling.loginError(e).message:e.message,false);
       BioBling.onDraftSaved=attempt=>{if(attempt!==activeDraftAttemptId||examSubmitting||examDraftCompleted)return;showExamDraftStatus('Đã lưu trên thiết bị và máy chủ');syncStudentLiveExamStateToRtdb();};

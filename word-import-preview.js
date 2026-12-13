@@ -712,6 +712,9 @@ button.gene-write:hover{background:#e6f2eb}
 <footer><div id="message" role="status" tabindex="-1">Chọn tệp Word để bắt đầu.</div><button id="tryBtn" disabled>${icon('play')}Làm thử</button><button id="publish" class="primary" disabled>${icon('send')}<span id="publishLabel">Đăng đề</span></button></footer>
 `;scroll.append(template.content);
   shell.append(bar,scroll,scroll.querySelector('footer'));dialog.append(shell);surface.append(dialog);
+  document.addEventListener('biobling-session-reset',()=>{
+    if(dialog.open)dialog.close();
+  });
   closeButton.onclick=()=>dialog.close();
   dialog.addEventListener('close',()=>{const back=surface.getElementById('back');if(dialog.classList.contains('preview-taking'))back.click();trigger.focus();});
   (function(){'use strict';

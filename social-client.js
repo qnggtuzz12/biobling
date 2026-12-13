@@ -269,7 +269,19 @@ window.addEventListener('DOMContentLoaded',()=>{
   window.addEventListener('online',()=>{if(chatVisible()){startMessagePolling();run(reload);}});
 
   window.updateExamWidget=()=>{const date=currentUser?safeStorage.getItem(TARGET_EXAM_DATE_KEY+'_'+currentUser.id):null,box=el('examFloat');box.hidden=!date||!currentUser;if(box.hidden)return;if(countdownPositionUser!==currentUser.id){countdownPositionUser=currentUser.id;requestAnimationFrame(restoreCountdownPosition);}const target=new Date(date+'T00:00:00'),diff=target-Date.now();box.innerHTML=diff>0?`🎯 Kỳ thi mục tiêu<strong>${Math.floor(diff/86400000)} ngày · ${Math.floor(diff/3600000)%24} giờ</strong>${Math.floor(diff/60000)%60} phút · ${Math.floor(diff/1000)%60} giây`:`🎯 ${target.toDateString()===new Date().toDateString()?'Hôm nay là ngày thi. Chúc bạn thi tốt!':'Đã đến mốc thi mục tiêu.'}`;};
-  function syncSession(){if(lastUid!==currentUser?.id){lastUid=currentUser?.id;sessionGeneration++;pollingGeneration++;unreadVersion++;unreadRooms=new Set();unreadRequest=null;readRequests.clear();readAcknowledged.clear();paintUnread();state=null;window.memberProfilePeers=[];directoryFingerprint='';directoryPromise=null;roomId=null;activeRoom=null;busy=false;roomCaches.clear();messageRequests.clear();clearTimeout(messageTimer);drafts.clear();el('communityMembers').hidden=true;el('communityMembersToggle').hidden=true;el('communityModal').classList.remove('open');el('communityMessages').replaceChildren();el('communityPeers').replaceChildren();el('communityRooms').replaceChildren();el('communityInput').value='';}}
+  document.addEventListener('biobling-session-reset',()=>syncSession(true));
+  function syncSession(force=false){
+    if(force||lastUid!==currentUser?.id){
+      el('communityLaunch').hidden=!currentUser;
+      el('communityLaunch').textContent='💬 Bạn bè & trò chuyện';
+      el('communityTitle').textContent='Trò chuyện';
+      el('communityMembersList').replaceChildren();membersFingerprint='';
+      el('communityGroupName').value='';el('communityGroupForm').hidden=true;
+      el('examFloat').hidden=true;el('examFloat').replaceChildren();
+      status('');directoryUpdatedAt=0;
+      lastUid=currentUser?.id;sessionGeneration++;pollingGeneration++;unreadVersion++;unreadRooms=new Set();unreadRequest=null;readRequests.clear();readAcknowledged.clear();paintUnread();state=null;window.memberProfilePeers=[];directoryFingerprint='';directoryPromise=null;roomId=null;activeRoom=null;busy=false;roomCaches.clear();messageRequests.clear();clearTimeout(messageTimer);drafts.clear();el('communityMembers').hidden=true;el('communityMembersToggle').hidden=true;el('communityModal').classList.remove('open');el('communityMessages').replaceChildren();el('communityPeers').replaceChildren();el('communityRooms').replaceChildren();el('communityInput').value='';
+    }
+  }
   setInterval(()=>{el('communityLaunch').hidden=!currentUser;const changed=lastUid!==currentUser?.id;syncSession();if(changed)refreshUnread();if(!document.hidden)updateExamWidget();},1000);
   setInterval(()=>{if(chatVisible())run(reload);},30000);
   setInterval(()=>{if(currentUser&&!document.hidden)refreshUnread();},8000);
