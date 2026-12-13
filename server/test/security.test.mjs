@@ -519,3 +519,79 @@ test('custom exam scales validate, survive storage and are locked to each attemp
   assert.equal(grade(answers,{...saved,practiceOnly:true}).score,null);
   assert.equal(grade(answers,exam).score,3.5);
 });
+
+for(const word of [true,false])test('student visibility controls '+(word?'Word papers':'linked papers')+' across classes, attempts and history',async()=>{
+  const store=new MemoryStore();
+  const call=(path,data={},uid='teacher')=>dispatch(path,data,as(uid),env,store);
+  const data=word?wordPayload():{creating:true,exam:{...exam,code:'DOC_TEST'}};
+  const code=data.exam.code,path=word?'/exam/word/save':'/exam/save';
+  const start={code,attemptId:'attempt_1'};
+  const student=(p,d)=>call(p,d,'alice');
+  const listed=s=>s.exams.some(e=>e.code===code);
+  data.exam.studentHidden='false';
+  await assert.rejects(call(path,data),e=>e.status===400);
+  data.exam.studentHidden=true;
+  let current=(await call(path,data)).exam;
+  const publish=(hidden,revision=current.revision,uid='teacher')=>call('/exam/publication',{code,revision,studentHidden:hidden},uid);
+  assert.equal(current.studentHidden,true);
+  assert.equal(listed(await student('/bootstrap')),false);
+  assert.equal(listed(await call('/snapshot')),true);
+  await assert.rejects(student('/attempt/start',start),e=>e.status===403);
+  await assert.rejects(publish(false,current.revision,'alice'),e=>e.status===403);
+  await assert.rejects(publish('no'),e=>e.status===400);
+  const oldRevision=current.revision;
+  delete data.exam.studentHidden;
+  current=(await call(path,{...data,creating:false,revision:oldRevision})).exam;
+  assert.equal(current.studentHidden,true);
+  await assert.rejects(publish(false,oldRevision),e=>e.status===409);
+  current=(await publish(false)).exam;
+  assert.equal(listed(await call('/snapshot',{},'bob')),false);
+  const open=await student('/snapshot',{delta:true});
+  assert.equal(listed(open),true);
+  await student('/attempt/start',start);
+  await student('/attempt/draft',{...start,answers});
+  current=(await publish(true)).exam;
+  assert.equal(listed(await student('/snapshot',{delta:true,revisions:open.revisions})),false);
+  await assert.rejects(student('/attempt/start',{...start,attemptId:'another'}),e=>e.status===403);
+  const {result}=await student('/attempt/submit',{...start,answers});
+  const hidden=await student('/snapshot');
+  assert.ok(!hidden.submissions.some(s=>s.examCode===code));
+  assert.ok(!Object.values(hidden.live_exams).some(s=>s.examCode===code));
+  assert.ok((await call('/snapshot')).submissions.some(s=>s.id===start.attemptId));
+  if(word){
+    await assert.rejects(student('/exam/word/read',start),e=>e.status===403);
+    assert.equal((await call('/exam/word/read',{code})).wordItems.length,5);
+  }
+  current=(await publish(false)).exam;
+  const restored=await student('/snapshot');
+  assert.equal(listed(restored),true);
+  assert.equal(restored.submissions.find(s=>s.id===start.attemptId).score,result.score);
+  if(word)assert.equal((await student('/exam/word/read',start)).wordItems.length,5);
+  await call('/exam/archive',{code});
+  await assert.rejects(publish(false),e=>e.status===404);
+});
+
+test('sync purges only expired drafts, keeps accepted work and does not erase a newer live session',async()=>{
+  const s=new MemoryStore();
+  const call=(path,body={})=>dispatch(path,body,as('alice'),env,s);
+  for(const attemptId of ['old','submitted','latest']){
+    await call('/attempt/start',{code:'BIO_1',attemptId});
+    await call('/attempt/draft',{attemptId,answers});
+    if(attemptId==='submitted')await call('/attempt/submit',{attemptId,answers});
+    else await call('/live',{attemptId,examCode:'BIO_1'});
+  }
+  const rows=s.data.attempts.alice;
+  rows.old.absentSince=rows.submitted.absentSince=Date.now()-300000;
+  await call('/snapshot');
+  assert.ok(rows.old.cancelledAt);
+  assert.equal(rows.old.draft,undefined);
+  assert.ok(rows.submitted.result);
+  assert.ok(rows.latest.draft);
+  assert.equal(s.data.live[2].BIO_1.status,'active');
+  await assert.rejects(call('/attempt/start',{code:'BIO_1',attemptId:'old'}),e=>e.status===409);
+  rows.latest.lastSeenAt=Date.now()-300000;
+  await call('/bootstrap');
+  assert.equal(rows.latest.draft,undefined);
+  assert.equal(s.data.live[2].BIO_1.status,'cancelled');
+  assert.deepEqual(s.data.live[2].BIO_1.answers,{});
+});

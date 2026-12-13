@@ -58,6 +58,7 @@ export async function saveWord(body,user,store,validateExam){
   const essays=body.items.filter(item=>item?.type==='essay');
   requireValue(essays.length===(exam.essayNumbers?.length||0),'Số câu tự luận không khớp.');
   const current=await store.get('exams/'+exam.code);
+  if(current?.studentHidden&&exam.studentHidden===undefined)exam.studentHidden=true;
   if(body.creating===true)requireValue(!current,'Mã đề đã tồn tại. Hãy dùng mã khác.',409);
   else requireValue(body.creating===false&&current?.wordId&&!current.archived&&current.revision===body.revision,'Đề đã thay đổi. Hãy mở lại để sửa.',409);
   const classes=new Set(list(await store.get('catalog/classes')).map(c=>String(c.id)));
@@ -83,6 +84,7 @@ export async function readWord(body,user,store,accounts){
   const code=id(body.code);
   let exam;
   if(body.attemptId){
+    if(!admin(user))requireValue(!(await store.get('exams/'+code+'/studentHidden')),'Đề đang tạm ẩn.',403);
     const account=admin(user)&&body.userId!=null?Object.values(accounts).find(a=>String(a.id)===String(body.userId)):user;
     requireValue(account?.uid,'Không có quyền xem lượt thi.',403);
     const attempt=await store.get('attempts/'+account.uid+'/'+id(body.attemptId));

@@ -5960,12 +5960,39 @@
       examHiddenSaving.add(code);
       try{await BioBling.setExamHidden(code,!adminHiddenExamCodes.includes(code));}
       catch(error){safeAlert('Chưa lưu được thay đổi. Đề đã trở về vị trí trước đó. '+error.message);}
-      finally{examHiddenSaving.delete(code);document.querySelectorAll('[data-exam-hide]').forEach(btn=>{if(btn.dataset.examHide===code){btn.disabled=false;btn.textContent=adminHiddenExamCodes.includes(code)?'Hiện lại':'Tạm ẩn';}});}
+      finally{examHiddenSaving.delete(code);document.querySelectorAll('[data-exam-hide]').forEach(btn=>{if(btn.dataset.examHide===code){btn.disabled=false;btn.textContent=adminHiddenExamCodes.includes(code)?'Bỏ thu gọn':'Thu gọn';}});}
     }
+    const publicationSaving=new Set();
+    async function changeExamPublication(code){
+      if(!requireAdmin()||publicationSaving.has(code))return;
+      const exam=examsList.find(e=>e.code===code);
+      if(!exam)return;
+      const hide=!exam.studentHidden;
+      const expired=exam.deadline&&new Date(exam.deadline).getTime()<=Date.now();
+      const note=hide?'Học sinh đang làm vẫn có thể nộp bài. Bài đã nộp và điểm được giữ nguyên.':
+        expired?'Đã qua hạn nộp. Chọn Sửa để gia hạn nếu muốn học sinh làm bài.':'Học sinh sẽ thấy đề và có thể vào làm bài.';
+      if(!safeConfirm((hide?'Ẩn đề “':'Mở đề “')+exam.title+'” '+(hide?'với ':'cho ')+getAssignedClassNames(exam,true)+'?\n'+note))return;
+      publicationSaving.add(code);
+      renderExamsList();
+      try{
+        const data=await BioBling.call('/exam/publication',{code,revision:exam.revision,studentHidden:hide});
+        if(data.exam?.studentHidden!==hide)throw Error('Máy chủ chưa xác nhận trạng thái đề.');
+        if(currentUser?.role!=='admin')return;
+        const row=examsList.find(e=>e.code===code);
+        if(row?.revision===exam.revision)Object.assign(row,data.exam);
+        showToast(hide?'Đã ẩn đề với học sinh.':'Đã mở đề cho các lớp được giao.');
+      }catch(error){safeAlert(error.message);}
+      finally{
+        publicationSaving.delete(code);
+        if(currentUser?.role==='admin'){renderExamsList();BioBling.refresh({after:true}).catch(()=>{});}
+      }
+    }
+
     function renderExamsList() {
       const container = document.getElementById('examsCardsContainer');
       const secondaryToolbar = document.getElementById('examSecondaryToolbar');
-      const foldedOpen=!!container?.querySelector('details.exam-folded')?.open;
+      const foldedOpen=!!container?.querySelector('details.exam-personal')?.open;
+      const hiddenOpen=!!container?.querySelector('details.exam-unpublished')?.open;
       if (!container) return;
 
       renderExamClassButtons();
@@ -6005,6 +6032,7 @@
       const qNorm = normalizeText(currentExamSearchQuery.trim());
 
       let visible = examsList.filter(e => {
+        if(e.studentHidden&&!isAdmin)return false;
         if (!isForClass(e, currentExamClassFilter, true)) return false;
         if (currentExamTypeFilter === 'practice' && !e.practiceOnly) return false;
         if (currentExamTypeFilter === 'test' && e.practiceOnly) return false;
@@ -6030,8 +6058,12 @@
         const byExam=new Map();
         for(const sub of studentSubmissions){if(!isAdmin&&String(sub.userId)!==String(currentUser.id))continue;const key=String(sub.examCode);if(!byExam.has(key))byExam.set(key,[]);byExam.get(key).push(sub);}
         for(const rows of byExam.values())rows.sort(compareExamSubmissions);
-        const hiddenCodes=new Set(adminHiddenExamCodes),primary=[],foldedExams=[];
-        for(const e of visible)(isAdmin?hiddenCodes.has(String(e.code)):(byExam.get(String(e.code))||[]).length>0)?foldedExams.push(e):primary.push(e);
+        const hiddenCodes=new Set(adminHiddenExamCodes),primary=[],foldedExams=[],unpublished=[];
+        for(const e of visible){
+          if(isAdmin&&e.studentHidden)unpublished.push(e);
+          else if(isAdmin?hiddenCodes.has(String(e.code)):(byExam.get(String(e.code))||[]).length>0)foldedExams.push(e);
+          else primary.push(e);
+        }
         container.className = '';
         const renderTable=items=> `
           <div class="exam-compact-table-wrap">
@@ -6068,6 +6100,7 @@
                   if (isAdmin) {
                     const uniqueStudents = new Set(allExamSubs.map(s => String(s.userId))).size;
                     statusCol = `
+                      ${e.studentHidden?'<span class="tag status-pending">Chỉ giảng viên thấy</span>':''}
                       <div class="exam-submission-count"> ${uniqueStudents} HV đã nộp (${allExamSubs.length} lượt)</div>
                       <div style="font-size:11px; color:${isOverdue ? '#b91c1c' : '#64748b'}; margin-top:2px;">
                         ${isDeadlineValid ? (isOverdue ? 'Đã quá hạn: ' : 'Hạn: ') + escapeHTML(formatDeadline(e.deadline)) : 'Không giới hạn hạn nộp'}
@@ -6096,7 +6129,8 @@
 
                   if (isAdmin) {
                     actionButtons += `
-                      <button type="button" class="secondary" style="padding:6px 10px;font-size:11.5px" data-exam-hide="${escapeHTML(e.code)}" ${examHiddenSaving.has(String(e.code))?'disabled':''} onclick="toggleExamHidden(${escapeHTML(JSON.stringify(String(e.code)))},this)">${examHiddenSaving.has(String(e.code))?'Đang lưu…':hiddenCodes.has(String(e.code))?'Hiện lại':'Tạm ẩn'}</button>
+                      <button type="button" class="${e.studentHidden?'primary':'secondary'}" style="padding:6px 10px;font-size:11.5px" data-publication="${escapeHTML(e.code)}" ${publicationSaving.has(e.code)?'disabled':''} onclick="changeExamPublication(this.dataset.publication)">${publicationSaving.has(e.code)?'Đang lưu…':e.studentHidden?'Mở đề':'Ẩn với học sinh'}</button>
+                      ${e.studentHidden?'':`<button type="button" class="secondary" style="padding:6px 10px;font-size:11.5px" title="Chỉ thay đổi danh sách riêng của bạn" data-exam-hide="${escapeHTML(e.code)}" ${examHiddenSaving.has(String(e.code))?'disabled':''} onclick="toggleExamHidden(${escapeHTML(JSON.stringify(String(e.code)))},this)">${examHiddenSaving.has(String(e.code))?'Đang lưu…':hiddenCodes.has(String(e.code))?'Bỏ thu gọn':'Thu gọn'}</button>`}
                       <button type="button" onclick="openAdminScoreboardModal(${escapeHTML(JSON.stringify(String(e.code)))})" class="secondary" style="padding:6px 10px; font-size:11.5px; color:#1e40af; border-color:#bfdbfe; background:#eff6ff;">
                         <i class="fa-solid fa-chart-column"></i> Bảng điểm
                       </button>
@@ -6171,14 +6205,17 @@
             </table>
           </div>
         `;
-        container.innerHTML=primary.length?renderTable(primary):'<div class="notice">'+(isAdmin?'Các đề trong bộ lọc này đang được tạm ẩn.':'Bạn đã làm tất cả đề trong danh sách này.')+'</div>';
-        if(foldedExams.length){
-          const details=document.createElement('details');details.className='exam-folded';details.open=foldedOpen;
-          const summary=document.createElement('summary');summary.textContent=(isAdmin?'Đề tạm ẩn':'Đề đã làm')+' ('+foldedExams.length+') — Bấm để xem';details.appendChild(summary);
+        container.innerHTML=primary.length?renderTable(primary):isAdmin?'':'<div class="notice">Bạn đã làm tất cả đề trong danh sách này.</div>';
+        function group(rows,css,label,open){
+          if(!rows.length)return;
+          const details=document.createElement('details');details.className='exam-folded '+css;details.open=open;
+          const summary=document.createElement('summary');summary.textContent=label+' ('+rows.length+')';details.appendChild(summary);
           const body=document.createElement('div');details.appendChild(body);let built=false;
-          const build=()=>{if(!details.open||built)return;body.innerHTML=renderTable(foldedExams);built=true;};
+          const build=()=>{if(!details.open||built)return;body.innerHTML=renderTable(rows);built=true;};
           details.addEventListener('toggle',build);build();container.appendChild(details);
         }
+        group(unpublished,'exam-unpublished','Đề đang ẩn với học sinh',hiddenOpen);
+        group(foldedExams,'exam-personal',isAdmin?'Đã thu gọn · Chỉ riêng bạn':'Đề đã làm',foldedOpen);
         return;
       }
 
@@ -6187,6 +6224,36 @@
     function examDraftKey(exam = activeExam) {
       if (!exam || !currentUser) return null;
       return EXAM_DRAFT_PREFIX + encodeURIComponent(String(currentUser.id)) + '_' + encodeURIComponent(String(exam.code));
+    }
+    const DRAFT_GRACE_MS=5*60*1000;
+    const draftTimeouts=new Map();
+    let awaySince=null;
+    function stopDraftTimeout(key){
+      clearTimeout(draftTimeouts.get(key));
+      draftTimeouts.delete(key);
+    }
+    function trackDraftTimeout(key,draft){
+      stopDraftTimeout(key);
+      const stamp=draft.awaySince??draft.savedAt;
+      const remaining=stamp+DRAFT_GRACE_MS-Date.now();
+      if(!Number.isFinite(stamp)||remaining<=0){
+        safeStorage.removeItem(key);
+        return false;
+      }
+      draftTimeouts.set(key,setTimeout(()=>{
+        draftTimeouts.delete(key);
+        const exam={code:draft.examCode};
+        if(!currentUser||examDraftKey(exam)!==key)return;
+        // Read again: a newer attempt or another tab may have replaced the draft.
+        if(readExamDraft(exam))return;
+        const warning=document.getElementById('examWarningModal');
+        if(warning?.classList.contains('open')&&warning.dataset.draftKey===key){
+          closeExamWarningModal();
+          if(findExamByCodeSafe(exam.code))promptStartExam(exam.code);
+        }
+        if(!activeExam&&currentExamClassFilter)renderExamsList();
+      },Math.min(remaining,DRAFT_GRACE_MS)));
+      return true;
     }
     function readExamDraft(exam) {
       const key = examDraftKey(exam);
@@ -6202,6 +6269,8 @@
           try { safeStorage.removeItem(key); } catch(e){}
           return null;
         }
+        const inRoom=activeExam&&!isLiveReviewMode&&!examDraftCompleted&&activeDraftAttemptId===d.attemptId&&examDraftKey()===key;
+        if(!inRoom&&!trackDraftTimeout(key,d))return null;
         return d;
       } catch(e) { console.warn('Không đọc được bản lưu bài làm:',e); return null; }
     }
@@ -6212,12 +6281,18 @@
       const el = document.getElementById('examDraftSaveStatus');
       if (el) { el.hidden=!failed; el.textContent=failed?message:''; el.classList.toggle('error', failed); }
     }
-    function persistExamDraft() {
+    function persistExamDraft(leaving=false) {
       if (!activeExam || isLiveReviewMode || examDraftCompleted || !currentUser) return false;
       const key = examDraftKey();
       if (!key) return false;
+      if(leaving||document.hidden)awaySince??=Date.now();
+      if(awaySince!==null&&Date.now()-awaySince>=DRAFT_GRACE_MS){
+        clearExamDraft();
+        return false;
+      }
       const snapshot = {
-        version:3,
+        version:4,
+        awaySince,
         attemptId: activeDraftAttemptId,
         examCode: String(activeExam.code),
         userId: String(currentUser.id),
@@ -6229,6 +6304,8 @@
       };
       try {
         safeStorage.setItem(key, JSON.stringify(snapshot));
+        if(leaving)trackDraftTimeout(key,snapshot);
+        else stopDraftTimeout(key);
         BioBling.queueDraft(activeDraftAttemptId, studentLiveAnswers);
         showExamDraftStatus('Đã lưu trên thiết bị · đang đồng bộ…');
         return true;
@@ -6240,15 +6317,24 @@
     }
     function clearExamDraft(exam = activeExam) {
       const key = examDraftKey(exam);
-      if (key) try { safeStorage.removeItem(key); } catch(e) { console.warn(e); }
+      if (key) try { stopDraftTimeout(key);safeStorage.removeItem(key); } catch(e) { console.warn(e); }
     }
     function stopExamDraftHeartbeat() {
       clearInterval(examDraftHeartbeat);
       examDraftHeartbeat = null;
     }
-    window.addEventListener('pagehide', () => persistExamDraft());
+    window.addEventListener('pagehide', () => persistExamDraft(true));
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState==='hidden') persistExamDraft();
+      if(document.hidden){persistExamDraft(true);return;}
+      if(activeExam&&!isLiveReviewMode&&!examDraftCompleted){
+        if(awaySince!==null&&Date.now()-awaySince>=DRAFT_GRACE_MS&&!examSubmitting){
+          clearExamDraft();clearInterval(examCountdownTimer);exitExamToHome();
+          showToast('Đã rời bài 5 phút. Bản nháp đã được xóa.');
+          return;
+        }
+        awaySince=null;
+        persistExamDraft();
+      }
     });
 
     function promptStartExam(examCode, forceFresh = false) {
@@ -6288,7 +6374,7 @@
         <div style="margin-bottom:8px;">Mã đề: <span style="font-family:monospace; font-weight:bold; color:#2563eb;">${escapeHTML(exam.code)}</span></div>
         <div style="margin-bottom:8px;">${isUnlimited ? '📌 <strong>Chế độ:</strong> Đề cương thời gian vô hạn.' : `⏱️ <strong>Thời gian làm bài:</strong> ${exam.timeLimit || 50} phút.`}</div>
         ${exam.deadline ? `<div style="margin-bottom:8px;color:#c2410c;">📅 <strong>Hạn làm bài:</strong> ${escapeHTML(formatDeadline(exam.deadline))}</div>` : ''}
-        ${draft ? `<div style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:#ecfdf5;border:1px solid #6ee7b7;color:#065f46;font-size:12px;font-weight:700;">💾 Đã tìm thấy bài đang làm dở (lưu lúc ${draft.savedAt ? formatDraftClock(draft.savedAt) : 'vừa xong'}). Bạn có thể làm tiếp hoặc bấm Làm lại từ đầu.</div>` : ''}
+        ${draft ? `<div style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:#ecfdf5;border:1px solid #6ee7b7;color:#065f46;font-size:12px;font-weight:700;">💾 Đã tìm thấy bài đang làm dở (lưu lúc ${draft.savedAt ? formatDraftClock(draft.savedAt) : 'vừa xong'}). Rời bài đủ 5 phút, bản nháp sẽ tự xóa.</div>` : ''}
         <div style="color:#b91c1c; font-size:12px; font-weight:600; background:#fef2f2; border:1px solid #fee2e2; border-radius:8px; padding:8px 10px;">
           🖥️ Hệ thống sẽ mở chế độ Phòng thi Toàn màn hình. Mỗi lần nộp bài sẽ lưu thành một lượt riêng trong lịch sử.
         </div>
@@ -6306,16 +6392,20 @@
         }
       } else {
         if (btnProceed) btnProceed.innerHTML = '🚀 Bắt đầu làm bài ngay';
-        if (btnResetNew) btnResetNew.style.display = 'none';
+        if (btnResetNew) {btnResetNew.style.display = 'none';btnResetNew.onclick=null;}
       }
 
       if (btnProceed) {
         btnProceed.onclick = () => {
-          document.getElementById('examWarningModal').classList.remove('open');
-          startExamRoom({ ...exam }, false, draft);
+          closeExamWarningModal();
+          const latest=readExamDraft(exam);
+          if(!findExamByCodeSafe(examCode))return showToast('Đề không còn hiển thị.');
+          if(draft?.attemptId!==latest?.attemptId)return promptStartExam(examCode);
+          startExamRoom({ ...exam }, false, latest);
         };
       }
 
+      document.getElementById('examWarningModal').dataset.draftKey=examDraftKey(exam);
       document.getElementById('examWarningModal').classList.add('open');
     }
 
@@ -6422,7 +6512,7 @@
           const localAnswers=restoredDraft?.answers;
           const markedQuestions=restoredDraft?.attemptId===state.attemptId?restoredDraft.markedQuestions:null;
           restoredDraft={attemptId:state.attemptId,startedAt:state.startedAt,expiresAt:state.expiresAt,answers:localAnswers||state.answers,markedQuestions};
-        }catch(err){if(err.message.includes('Lượt làm đã bị hủy'))clearExamDraft(exam);safeAlert(err.message);return;}
+        }catch(err){if(err.message.includes('Lượt làm đã bị hủy')){clearExamDraft(exam);renderExamsList();}safeAlert(err.message);return;}
       }
       if (!exam) {
         safeAlert("Lỗi: Không tìm thấy dữ liệu bài thi!");
@@ -6487,6 +6577,7 @@
 
       if (!reviewOnly) {
         currentResultSubmissionId = null;
+        awaySince=null;
         activeDraftAttemptId = (restoredDraft && restoredDraft.attemptId) || makeExamAttemptId();
         const answers = restoredDraft && restoredDraft.answers;
         studentLiveAnswers = {
@@ -7104,8 +7195,9 @@
         return;
       }
       if (safeConfirm('Rời bài quá 5 phút sẽ hủy lượt làm, kể cả khi đã lưu bản nháp. Bài làm đã được tự động lưu trên thiết bị. Bạn có muốn rời phòng thi và quay lại làm tiếp sau không?\nLưu ý: đồng hồ của đề có giới hạn thời gian vẫn tiếp tục chạy.')) {
-        persistExamDraft();
+        persistExamDraft(true);
         markStudentLiveExamStatus('paused');
+        clearInterval(examPresenceTimer);
         detachStudentLiveMentorChatListener();
         stopExamDraftHeartbeat();
         clearInterval(examCountdownTimer);
@@ -7152,13 +7244,18 @@
         document.getElementById('resultBreakdownText').innerHTML='<p>Trắc nghiệm: '+result.mcqCorrect+'/'+result.mcqTotal+' câu đúng</p><p>Đúng / Sai: '+result.tfCorrectSubCount+'/'+result.tfTotalSubCount+' ý đúng</p><p>Trả lời ngắn: '+result.saCorrect+'/'+result.saTotal+' câu đúng</p>'+(result.lateSubmission?'<p>Đã hết giờ: máy chủ chấm bản nháp cuối cùng được đồng bộ đúng hạn.</p>':'');
         }
         markStudentLiveExamStatus('submitted');document.getElementById('examResultScoreModal').classList.add('open');
-      }catch(err){showExamDraftStatus('Chưa nộp được. Bản nháp trên thiết bị vẫn được giữ.',true);safeAlert(err.message);button.disabled=false;}
+      }catch(err){
+        if(err.message.includes('Lượt làm đã bị hủy')){
+          clearExamDraft();examSubmitting=false;exitExamToHome();safeAlert(err.message);return;
+        }
+        showExamDraftStatus('Chưa nộp được. Bản nháp trên thiết bị vẫn được giữ.',true);safeAlert(err.message);button.disabled=false;}
       finally{examSubmitting=false;}
     }
 
     function exitExamToHome() {
       if(examSubmitting)return showToast('Đang nộp bài, vui lòng đợi xác nhận.');
       watchedAttempt=null;
+      clearInterval(examCountdownTimer);
       cancelLiveOpening();clearInterval(examPresenceTimer);
       detachStudentLiveMentorChatListener();
       exitExamFullscreenIfActive();
@@ -7954,7 +8051,7 @@
     }
 
     async function executeConfirmedLogout() {
-      closeLogoutModal();persistExamDraft();await BioBling.logout();safeStorage.removeItem(SESSION_STORAGE_KEY);safeStorage.removeItem(ACTIVE_PAGE_STORAGE_KEY);showToast('Đã đăng xuất khỏi thiết bị này.');
+      closeLogoutModal();persistExamDraft(true);await BioBling.logout();safeStorage.removeItem(SESSION_STORAGE_KEY);safeStorage.removeItem(ACTIVE_PAGE_STORAGE_KEY);showToast('Đã đăng xuất khỏi thiết bị này.');
     }
 
     function updateUserUI() {

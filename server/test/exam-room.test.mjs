@@ -179,3 +179,29 @@ test('section headers show the maximum and per-question points without revealing
   assert.match(essay.textContent,/3 điểm cả phần/);
   assert.doesNotMatch(essay.textContent,/điểm\/câu/);
 });
+
+test('draft grace period starts on exit, stays valid while reading and cannot remove a replacement',()=>{
+  const h=harness(),exam=h.c.activeExam,key=h.c.examDraftKey(exam);
+  let now=1000000;
+  h.c.Date={now:()=>now};
+  h.c.currentExamClassFilter='';
+  h.c.persistExamDraft();
+  now+=301000;
+  assert.ok(h.c.readExamDraft(exam));
+  h.c.persistExamDraft(true);
+  h.c.activeExam=null;
+  now+=299999;
+  assert.ok(h.c.readExamDraft(exam));
+  const timeout=[...h.timers.values()].find(t=>t.ms===1);
+  now++;
+  timeout.cb();
+  assert.equal(h.storage.has(key),false);
+  assert.equal(h.c.readExamDraft(exam),null);
+  const replacement={userId:2,examCode:exam.code,attemptId:'second',savedAt:now,answers:{}};
+  h.storage.set(key,JSON.stringify(replacement));
+  timeout.cb();
+  assert.equal(h.c.readExamDraft(exam).attemptId,'second');
+  now+=300000;
+  assert.equal(h.c.readExamDraft(exam),null);
+  assert.equal(h.storage.has(key),false);
+});

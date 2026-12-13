@@ -395,6 +395,11 @@ input::placeholder,textarea::placeholder{color:#697970;opacity:1}
 .field textarea{min-height:104px;resize:vertical}
 .field input:disabled,.minutes-field:has(:disabled){background:var(--bg);color:var(--muted)}
 #classTotal,#keyProgress{color:var(--green);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+#publicationChoice{margin-top:12px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;align-items:flex-start}
+#publicationChoice input{margin-top:3px;flex-shrink:0}
+#publicationChoice strong,#publicationChoice small{display:block}
+#publicationChoice small{margin-top:3px;font-size:12px}
+#publicationChoice:has(:checked){background:var(--mint-2);border-color:#90b59f}
 #classPicker{margin-top:16px;border:1px solid var(--control);border-radius:8px}
 #pointsPanel{border:1px solid var(--line);border-radius:9px;margin-top:16px;font-size:13px;color:var(--ink)}
 #pointsPanel>summary{padding:12px;line-height:1.5;color:var(--ink)}
@@ -665,6 +670,10 @@ button.gene-write:hover{background:#e6f2eb}
   <div class="section-title"><span id="classCount"></span><button class="link" id="selectAll">Chọn tất cả</button></div>
   <div id="classes" role="group" aria-label="Lớp nhận đề"></div>
 </details>
+<label class="check" id="publicationChoice">
+  <input type="checkbox" id="studentHidden">
+  <span><strong>Tạm ẩn với học sinh</strong><small id="publicationHint"></small></span>
+</label>
 <details id="pointsPanel">
   <summary><span>Thang điểm</span><span id="pointsTotal"></span></summary>
   <div class="points-body">
@@ -1289,6 +1298,9 @@ function essaySettings(){
   return valid;
 }
 function syncSettings(){
+  const hidden=$('studentHidden').checked;
+  $('publishLabel').textContent=hidden?'Lưu và ẩn':editing?.studentHidden?'Mở đề cho lớp':editing?'Lưu thay đổi':'Đăng đề';
+  $('publicationHint').textContent=hidden?'Chỉ giảng viên thấy đề. Khi đến buổi học, chọn “Mở đề” trong mục Đề đang ẩn.':'Học sinh các lớp được giao sẽ thấy đề ngay khi lưu.';
   const essayValid=essaySettings();
   const free=$('unlimited').checked;
   $('minutes').disabled=free;
@@ -1540,7 +1552,7 @@ prepareEditor=async exam=>{
     $('copyWordKeys').hidden=true;
   }
   title.textContent=linkEdit?'Chỉnh sửa đề liên kết':exam?'Chỉnh sửa đề Word':'Thêm đề thi mới';
-  $('publishLabel').textContent=exam?'Lưu thay đổi':'Đăng đề';
+  $('studentHidden').checked=!!exam?.studentHidden;
   $('code').disabled=!!exam;$('code').value=exam?.code||'';
   $('title').value=exam?.title||'';$('minutes').value=exam?.timeLimit||45;
   $('practice').checked=!!exam?.practiceOnly;$('unlimited').checked=!!exam?.isUnlimited;
@@ -1623,7 +1635,7 @@ $('publish').onclick=async()=>{
   if(!isUnlimited&&(!Number.isInteger(time)||time<1||time>600))return invalid('minutes','Thời lượng phải từ 1 đến 600 phút.');
   if(!$('deadline').validity.valid||deadline&&!(Date.parse(deadline+':00+07:00')>Date.now()))return invalid('deadline','Hạn nộp phải ở tương lai theo giờ Việt Nam.');
   const exam={code,title:name,targetClassIds,targetClassId:targetClassIds[0],timeLimit:isUnlimited?45:time,isUnlimited,practiceOnly:$('practice').checked,deadline,
-    ...answerData,scoring};
+    ...answerData,scoring,studentHidden:$('studentHidden').checked};
   if(link){
     exam.rawDocsUrl=link;
     exam.embedUrl=convertDocsToPreview(exam.rawDocsUrl)||exam.rawDocsUrl;
@@ -1636,10 +1648,11 @@ $('publish').onclick=async()=>{
   if(new Blob([JSON.stringify(payload)]).size>(link?400000:2400000))return message('Đề quá lớn. Hãy nén ảnh hoặc dùng liên kết tài liệu.',true);
   const rooms=classDatabase.filter(c=>targetClassIds.includes(String(c.id))).map(c=>c.name);
   if(rooms.length!==targetClassIds.length)return message('Danh sách lớp đã thay đổi, hãy mở lại.',true);
-  if(!confirm((editing?'Cập nhật ':'Đăng ')+name+' ('+code+') cho '+rooms.join(', ')+'?\n'+(isUnlimited?'Vô hạn':time+' phút')+(deadline?' · Đến '+deadline.replace('T',' '):'')+(exam.practiceOnly?' · Luyện tập':' · Tính điểm')+(link?'\nHọc viên sẽ đọc tài liệu tại liên kết đã nhập.':'')+'\nĐã kiểm tra đề không chứa đáp án?'))return;
+  if(!confirm((exam.studentHidden?'Lưu và ẩn ':editing?.studentHidden?'Mở đề ':editing?'Cập nhật ':'Đăng ')+name+' ('+code+') cho '+rooms.join(', ')+'?\n'+(isUnlimited?'Vô hạn':time+' phút')+(deadline?' · Đến '+deadline.replace('T',' '):'')+(exam.practiceOnly?' · Luyện tập':' · Tính điểm')+(exam.studentHidden?'\nHọc sinh sẽ không thấy đề này trên BioBling.':link?'\nHọc viên sẽ đọc tài liệu tại liên kết đã nhập.':'')+'\nĐã kiểm tra đề không chứa đáp án?'))return;
   saving=true;$('publish').disabled=true;scroll.inert=true;closeButton.disabled=$('tryBtn').disabled=true;message('Đang lưu đề…');
   try{
     const support=await BioBling.call('/health');
+    if((exam.studentHidden||editing?.studentHidden)&&!support.examPublication)throw Error('Máy chủ chưa hỗ trợ ẩn đề. Đề chưa được lưu.');
     if(!support.customScoring){
       // Older Workers ignore unknown fields. Only publish when their scoring is identical.
       const [mc,tf,sa]=[exam.mcqKeys,exam.tfKeys,exam.saKeys].map(v=>Object.keys(v).length);
@@ -1651,9 +1664,9 @@ $('publish').onclick=async()=>{
     }
     if(exam.essayNumbers && !support.essayGrading)throw Error('Máy chủ chưa bật tính năng chấm tự luận. Đề chưa được đăng.');
     const data=await BioBling.call(link?'/exam/save':'/exam/word/save',payload);
-    if(data.exam?.code!==code||!link&&!data.exam?.wordId||exam.scoring&&!data.exam?.scoring)throw Error('Máy chủ chưa xác nhận đề. Kiểm tra danh sách trước khi thử lại.');
+    if(data.exam?.code!==code||!!data.exam.studentHidden!==exam.studentHidden||!link&&!data.exam?.wordId||exam.scoring&&!data.exam?.scoring)throw Error('Máy chủ chưa xác nhận đề. Kiểm tra danh sách trước khi thử lại.');
     dirty=false;dialog.close();
-    showToast((editing?'Đã cập nhật ':'Đã đăng ')+code+' cho '+rooms.join(', '));
+    showToast(exam.studentHidden?'Đã lưu '+code+' trong mục Đề đang ẩn.':(editing?'Đã cập nhật ':'Đã đăng ')+code+' cho '+rooms.join(', '));
     try{await BioBling.refresh({after:true});selectExamClassFilter(targetClassIds[0]);}
     catch{showToast('Đã lưu đề. Hãy tải lại danh sách để xem.');}
   }catch(e){

@@ -4,7 +4,26 @@ import {social} from './social.mjs';
 import {conditionalResult,snapshotDelta} from './conditional.mjs';
 import {HttpError,requireValue,object,list,text,id,httpsUrl,classesOf,assigned,admin,canAccess,requireAdmin,safeUser,validateKeys,scoringFor,validEssayPoints,publicExam,cleanAnswers,grade,deadlineMs,studentSubmission} from './domain.mjs';
 
-function abandoned(a,now=Date.now()) {return !a.result && (a.cancelledAt || (Number.isFinite(a.absentSince)?now-a.absentSince>=300000:Number.isFinite(a.lastSeenAt)&&now-a.lastSeenAt>=320000));}
+function abandoned(a,now=Date.now()) {return !a.result && (a.cancelledAt || (Number.isFinite(a.absentSince)?now-a.absentSince>=300000:Number.isFinite(a.lastSeenAt)&&now-a.lastSeenAt>=300000));}
+function cancelledAttempt(a,now){
+  const {draft,draftSavedAt,...record}=a;
+  return {...record,cancelledAt:a.cancelledAt||now};
+}
+async function clearCancelledLive(store,user,a){
+  await store.transaction('live/'+user.id+'/'+a.examCode,row=>row?.attemptId===a.id?
+    {...row,status:'cancelled',answers:{},answeredCount:0,updatedAt:Date.now()}:row);
+}
+// A closed browser cannot run a timer. Recheck only this user's stale drafts on sync.
+// Keep the cancelled ID so a stale client can never reopen it as a fresh attempt.
+async function expireOwnDrafts(store,user,rows){
+  const stale=Object.values(rows||{}).filter(a=>a?.uid===user.uid&&a.id&&a.examCode&&
+    (a.draft||!a.cancelledAt)&&abandoned(a)).slice(0,2);
+  for(const candidate of stale){
+    const path='attempts/'+user.uid+'/'+candidate.id;
+    const saved=await store.transaction(path,a=>a&&abandoned(a)?cancelledAttempt(a,Date.now()):a);
+    if(saved?.cancelledAt)await clearCancelledLive(store,user,saved);
+  }
+}
 const cancelledMessage='Lượt làm đã bị hủy vì rời bài quá 5 phút. Hãy bắt đầu lượt mới.';
 function owner(user,env){return admin(user) && user.uid===env.OWNER_UID;}
 function assertApproved(user){requireValue(user?.status==='approved','Tài khoản đang chờ giảng viên phê duyệt.',403);}
@@ -33,6 +52,10 @@ function validateCatalog(kind, rows){
 }
 function validateExam(input,word=false){
   requireValue(object(input));const e={};
+  if(input.studentHidden!==undefined){
+    requireValue(typeof input.studentHidden==='boolean','Trạng thái hiển thị không hợp lệ.');
+    e.studentHidden=input.studentHidden;
+  }
   if(input.scoring!==undefined)e.scoring=scoringFor(input);
   e.code=id(input.code);e.title=text(input.title,300,true);
   if(word){
@@ -58,6 +81,8 @@ async function snapshot(store,user,active=false,accounts){
   const [catalog,exams,attempts,legacy,live,status,legacyKeys,hidden]=await Promise.all([
     store.get('catalog'),store.get('exams'),store.get(elevated?'attempts':`attempts/${user.uid}`),store.get('legacySubmissions'),store.get(elevated?'live':`live/${user.id}`),presence.then(()=>store.get('status')),store.get('legacyPrivateKeys'),elevated?store.get('examHidden/'+user.uid):null
   ]);
+  await expireOwnDrafts(store,user,elevated?attempts?.[user.uid]:attempts);
+  const visibleToUser=code=>elevated||!exams?.[code]?.studentHidden;
   const submissions=elevated?Object.values(attempts||{}).flatMap(x=>Object.values(x||{})):Object.values(attempts||{});
   const mine=classesOf(user);
   const users=Object.values(accounts||{}).filter(u=>elevated||u.id===user.id||(u.status==='approved'&&classesOf(u).some(c=>mine.includes(c)))).map(u=>safeUser(u,elevated||u.id===user.id));
@@ -65,9 +90,9 @@ async function snapshot(store,user,active=false,accounts){
   const liveRows=elevated?Object.values(live||{}).flatMap(x=>Object.values(x||{})):Object.values(live||{});
   return {hiddenExamCodes:Object.entries(hidden||{}).filter(([,value])=>value===true).map(([code])=>code),profile:safeUser(user,true),classes:list(catalog?.classes).filter(c=>elevated||mine.includes(String(c.id))),
     sessions:list(catalog?.sessions).filter(s=>canAccess(user,s)),media:list(catalog?.media).filter(m=>canAccess(user,m)),users,
-    exams:Object.values(exams||{}).filter(e=>!e.archived && canAccess(user,e,true)).map(e=>elevated?e:publicExam(e)),
-    submissions:[...submissions.filter(a=>a.result).map(a=>elevated?{...a.result,gradingKeys:{mcq:a.examSnapshot.mcqKeys||{},tf:a.examSnapshot.tfKeys||{},sa:a.examSnapshot.saKeys||{}}}:studentSubmission(a.result,a.examSnapshot)),...Object.values(legacy||{}).filter(s=>elevated||String(s.userId)===String(user.id)).map(s=>elevated?{...s,...(legacyKeys?.[s.id]?{gradingKeys:legacyKeys[s.id]}:{})}:studentSubmission(s,legacyKeys?.[s.id]?{...s,mcqKeys:legacyKeys[s.id].mcq,tfKeys:legacyKeys[s.id].tf,saKeys:legacyKeys[s.id].sa}:null))],
-    live_exams:Object.fromEntries(liveRows.filter(Boolean).map(s=>[s.sessionKey,s])),status:Object.fromEntries(Object.entries(status||{}).filter(([k])=>userNames.has(k)).map(([k,s])=>[k.toLowerCase(),{state:s?.state==='online'&&Number.isFinite(s.lastChanged)&&Date.now()-s.lastChanged>=0&&Date.now()-s.lastChanged<90000?'online':'offline',lastChanged:s?.lastChanged||0}])),serverTime:Date.now()};
+    exams:Object.values(exams||{}).filter(e=>!e.archived && visibleToUser(e.code) && canAccess(user,e,true)).map(e=>elevated?e:publicExam(e)),
+    submissions:[...submissions.filter(a=>a.result&&visibleToUser(a.examCode)).map(a=>elevated?{...a.result,gradingKeys:{mcq:a.examSnapshot.mcqKeys||{},tf:a.examSnapshot.tfKeys||{},sa:a.examSnapshot.saKeys||{}}}:studentSubmission(a.result,a.examSnapshot)),...Object.values(legacy||{}).filter(s=>elevated||(String(s.userId)===String(user.id)&&visibleToUser(s.examCode))).map(s=>elevated?{...s,...(legacyKeys?.[s.id]?{gradingKeys:legacyKeys[s.id]}:{})}:studentSubmission(s,legacyKeys?.[s.id]?{...s,mcqKeys:legacyKeys[s.id].mcq,tfKeys:legacyKeys[s.id].tf,saKeys:legacyKeys[s.id].sa}:null))],
+    live_exams:Object.fromEntries(liveRows.filter(row=>row&&visibleToUser(row.examCode)).map(s=>[s.sessionKey,s])),status:Object.fromEntries(Object.entries(status||{}).filter(([k])=>userNames.has(k)).map(([k,s])=>[k.toLowerCase(),{state:s?.state==='online'&&Number.isFinite(s.lastChanged)&&Date.now()-s.lastChanged>=0&&Date.now()-s.lastChanged<90000?'online':'offline',lastChanged:s?.lastChanged||0}])),serverTime:Date.now()};
 }
 export async function dispatch(path,body,identity,env,store){
   let accounts=await store.get('accounts')||{};
@@ -143,6 +168,18 @@ export async function dispatch(path,body,identity,env,store){
     await store.put(`catalog/${body.kind}`,rows,current.etag);return {ok:true};
   }
   if(path==='/catalog/read') {requireAdmin(user);requireValue(['classes','sessions','media'].includes(body.kind));return store.request(`catalog/${body.kind}`);}
+  // Publication is shared by all teachers. Personal folding remains a separate preference.
+  if(path==='/exam/publication'){
+    requireAdmin(user);
+    const code=id(body.code);
+    requireValue(typeof body.studentHidden==='boolean');
+    const updated=await store.transaction('exams/'+code,old=>{
+      requireValue(old&&!old.archived,'Không tìm thấy đề.',404);
+      requireValue((old.revision??null)===(body.revision??null),'Đề đã thay đổi. Tải lại và kiểm tra trước khi tiếp tục.',409);
+      return {...old,studentHidden:body.studentHidden,revision:crypto.randomUUID(),updatedAt:new Date().toISOString()};
+    });
+    return {exam:updated};
+  }
   if(path==='/exam/visibility'){
     requireAdmin(user);const code=id(body.code);requireValue(typeof body.hidden==='boolean');requireValue(await store.get('exams/'+code),'Không tìm thấy đề.',404);
     await store.put('examHidden/'+identity.uid+'/'+code,body.hidden?true:null);return {ok:true};
@@ -199,20 +236,22 @@ export async function dispatch(path,body,identity,env,store){
     requireAdmin(user);const e=validateExam(body.exam);const current=await store.get(`exams/${e.code}`);
     requireValue(!current?.wordId,'Hãy mở phần Nhập đề Word để chỉnh sửa.',409);
     requireValue(body.creating?!current:!!current,body.creating?'Mã đề đã tồn tại.':'Không tìm thấy đề.',409);
-    if(current)requireValue(body.revision===current.revision,'Đề đã được người khác chỉnh sửa. Hãy tải lại.',409);
-    await store.transaction(`exams/${e.code}`,old=>{requireValue((old?.revision||null)===(current?.revision||null),'Đề đã thay đổi.',409);return e;});return {exam:e};
+    if(current?.studentHidden&&e.studentHidden===undefined)e.studentHidden=true;
+    if(current)requireValue(!current.archived&&body.revision===current.revision,'Đề đã được người khác chỉnh sửa. Hãy tải lại.',409);
+    await store.transaction(`exams/${e.code}`,old=>{requireValue(!old?.archived&&(old?.revision||null)===(current?.revision||null),'Đề đã thay đổi.',409);return e;});return {exam:e};
   }
   if(path==='/exam/archive') {requireAdmin(user);id(body.code);await store.transaction(`exams/${body.code}`,e=>{requireValue(e,'Không tìm thấy đề.',404);return {...e,archived:true};});return {ok:true};}
   if(path==='/attempt/start'){
-    const code=id(body.code),exam=await store.get(`exams/${code}`);requireValue(exam&&!exam.archived&&canAccess(user,exam,true),'Không có quyền làm đề này.',403);
+    const code=id(body.code),exam=await store.get(`exams/${code}`);requireValue(exam&&!exam.archived&&(admin(user)||!exam.studentHidden)&&canAccess(user,exam,true),'Không có quyền làm đề này.',403);
     validateKeys(exam);const now=Date.now(),deadline=deadlineMs(exam.deadline);
     const attemptId=id(body.attemptId),slot=`attempts/${identity.uid}/${attemptId}`;
     const attempt=await store.transaction(slot,old=>{
-      if(old){requireValue(old.examCode===code,'Lượt thi không khớp.',409);return abandoned(old,now)?{...old,cancelledAt:old.cancelledAt||now}:{...old,lastSeenAt:now,absentSince:null};}
+      if(old){requireValue(old.examCode===code,'Lượt thi không khớp.',409);return abandoned(old,now)?cancelledAttempt(old,now):{...old,lastSeenAt:now,absentSince:null};}
       requireValue(!deadline||now<deadline,'Đề đã hết hạn.',403);
       const timer=exam.isUnlimited?null:now+exam.timeLimit*60000;
       return {id:attemptId,uid:identity.uid,userId:user.id,examCode:code,examSnapshot:exam,startedAt:now,lastSeenAt:now,expiresAt:deadline&&timer?Math.min(timer,deadline):(deadline||timer),draft:{mcq:{},tf:{},sa:{}},draftSavedAt:now};
     });
+    if(attempt.cancelledAt)await clearCancelledLive(store,user,attempt);
     requireValue(!attempt.cancelledAt,cancelledMessage,409);
     return {attemptId,startedAt:attempt.startedAt,expiresAt:attempt.expiresAt,answers:attempt.draft||{},exam:await withPaper(store,attempt.examSnapshot,publicExam(attempt.examSnapshot)),result:attempt.result?studentSubmission(attempt.result,attempt.examSnapshot):null,serverTime:Date.now()};
   }
@@ -221,9 +260,9 @@ export async function dispatch(path,body,identity,env,store){
     const a=await store.transaction(key,old=>{
       requireValue(old&&old.uid===identity.uid,'Không tìm thấy lượt thi.',404);
       if(old.result)return old;
-      if(abandoned(old,now))return {...old,cancelledAt:old.cancelledAt||now};
+      if(abandoned(old,now))return cancelledAttempt(old,now);
       return body.visible===true?{...old,lastSeenAt:now,absentSince:null}:{...old,absentSince:old.absentSince??now};
-    });if(a.cancelledAt){await store.transaction('live/'+user.id+'/'+a.examCode,live=>live?.attemptId===a.id?{...live,status:'cancelled',updatedAt:now}:live);}
+    });if(a.cancelledAt)await clearCancelledLive(store,user,a);
     return {cancelled:!!a.cancelledAt,serverTime:now};
   }
   if(path==='/attempt/draft'||path==='/attempt/submit'){
@@ -303,7 +342,7 @@ export function createHandler({identityVerifier=verifyIdentity,storeFactory=env=
     try{
       requireValue(!origin||allowed.includes(origin),'Nguồn yêu cầu không được phép.',403);
       if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
-      if(new URL(request.url).pathname==='/health')return reply({service:'BioBling',wordExams:true,essayGrading:true,customScoring:true,maintenance:env.RELEASE_ENABLED!=='true'});
+      if(new URL(request.url).pathname==='/health')return reply({service:'BioBling',wordExams:true,essayGrading:true,customScoring:true,examPublication:true,maintenance:env.RELEASE_ENABLED!=='true'});
       requireValue(request.method==='POST','Phương thức không hợp lệ.',405);
       const token=request.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1];
       const identity=await identityVerifier(token,env.FIREBASE_PROJECT);
