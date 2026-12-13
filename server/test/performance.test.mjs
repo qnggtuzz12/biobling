@@ -38,3 +38,38 @@ test('production build retains exact script order and source while emitting vers
  assert.ok(html.includes('src="secure-config.js"'),'Runtime configuration stays uncached');
  assert.equal(html,readFileSync(new URL('dist/security-preview.html',root),'utf8'));
 });
+
+test('public motion reveals on intersection, respects pause and cleans up across sessions',async()=>{
+ const {parseHTML}=await import('linkedom');
+ const {document}=parseHTML(source);
+ const overlay=document.getElementById('authOverlay'),hero=overlay.querySelector('.landing-hero');
+ const card=overlay.querySelector('.mentor-sec-block'),instances=[],preferences=new Map();
+ const media={matches:false,addEventListener(_,fn){this.change=fn;}};
+ class Observer {
+   constructor(cb,{root}){assert.equal(root,overlay);this.cb=cb;this.items=new Set();instances.push(this);}
+   observe(el){this.items.add(el);}
+   unobserve(el){this.items.delete(el);}
+   disconnect(){this.items.clear();}
+   send(target,isIntersecting=true){this.cb([{target,isIntersecting}],this);}
+ }
+ const window={matchMedia:()=>media,IntersectionObserver:Observer};
+ const safeStorage={getItem:k=>preferences.get(k),setItem:(k,v)=>preferences.set(k,v)};
+ const code=source.slice(source.indexOf('    const landingMotion='),source.indexOf('    function checkAuthSession()'));
+ const motion=vm.runInNewContext(code+';landingMotion',{document,window,IntersectionObserver:Observer,safeStorage});
+ motion.start();motion.start();
+ assert.equal(instances.length,1);
+ const first=instances[0];
+ assert.ok(first.items.has(card));first.send(card,false);assert.ok(!card.classList.contains('bb-shown'));
+ first.send(card);assert.ok(card.classList.contains('bb-shown'));assert.ok(!first.items.has(card));
+ first.send(hero);assert.ok(overlay.classList.contains('hero-in-view'));
+ first.send(hero,false);assert.ok(!overlay.classList.contains('hero-in-view'));
+ motion.toggle();assert.equal(first.items.size,0);assert.ok(!overlay.classList.contains('motion-on'));
+ assert.equal(preferences.get('biobling_landing_motion'),'off');
+ first.send(hero);assert.ok(!overlay.classList.contains('hero-in-view'));
+ motion.toggle();assert.ok(!instances.at(-1).items.has(card));
+ media.matches=true;media.change();assert.ok(!overlay.classList.contains('motion-on'));
+ media.matches=false;media.change();assert.ok(overlay.classList.contains('motion-on'));
+ motion.stop();assert.equal(instances.at(-1).items.size,0);
+ window.IntersectionObserver=undefined;motion.start();
+ assert.ok(!overlay.classList.contains('motion-on'));
+});
