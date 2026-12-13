@@ -35,6 +35,19 @@ export function safeUser(u, ownOrAdmin = false) {
   if (ownOrAdmin) fields.push('uid','email','migrationRequired');
   return Object.fromEntries(fields.filter(k => u[k] !== undefined).map(k => [k, u[k]]));
 }
+// Existing exams have no stored scale. Keep their original short-answer rule on review and regrade.
+export function scoringFor(exam) {
+  if(exam.scoring!==undefined){
+    const s=exam.scoring;
+    const valid=n=>Number.isFinite(n)&&n>=0&&n<=1000&&Number(n.toFixed(2))===n;
+    requireValue(object(s)&&valid(s.mcq)&&valid(s.sa)&&Array.isArray(s.tfPoints)&&s.tfPoints.length===4&&
+      Array.from(s.tfPoints).every((n,i)=>valid(n)&&(!i||n>=s.tfPoints[i-1])),
+      'Điểm mỗi câu phải từ 0 đến 1000, tối đa 2 chữ số thập phân. Các mức đúng/sai phải tăng dần hoặc bằng nhau.');
+    return {mcq:s.mcq,sa:s.sa,tfPoints:[...s.tfPoints]};
+  }
+  const count=k=>Object.keys(exam[k]||{}).length;
+  return {mcq:0.25,sa:count('mcqKeys')===18&&count('tfKeys')===4&&count('saKeys')===6?0.25:1,tfPoints:[0.1,0.25,0.5,1]};
+}
 export function validateKeys(exam) {
   let count = 0;
   if(exam.essayNumbers!==undefined){
@@ -56,7 +69,7 @@ export function validateKeys(exam) {
   requireValue(count > 0 && count <= 200, 'Đề thi cần từ 1 đến 200 câu.');
 }
 export function publicExam(exam) {
-  const fields = ['code','title','timeLimit','targetClassId','targetClassIds','isUnlimited','practiceOnly','deadline','rawDocsUrl','embedUrl','updatedAt','revision','essayNumbers','essayMax'];
+  const fields = ['code','title','timeLimit','targetClassId','targetClassIds','isUnlimited','practiceOnly','deadline','rawDocsUrl','embedUrl','updatedAt','revision','essayNumbers','essayMax','scoring'];
   const out = Object.fromEntries(fields.filter(k=>exam[k] !== undefined).map(k=>[k,exam[k]]));
   // These maps contain identifiers only; never put answer values in student responses.
   for (const k of ['mcqKeys','tfKeys','saKeys']) out[k] = Object.fromEntries(Object.keys(exam[k] || {}).map(q=>[q, k==='tfKeys'?{a:'',b:'',c:'',d:''}:'']));
@@ -91,16 +104,16 @@ export function validEssayPoints(value,max) {
 }
 export function grade(answers, exam, essayScore=null) {
   const a=cleanAnswers(answers,exam), mcq=exam.mcqKeys||{},tf=exam.tfKeys||{},sa=exam.saKeys||{};
+  const scale=scoringFor(exam);
   let mcqCorrect=0,tfCorrectSubCount=0,saCorrect=0,tfScore=0;
   for(const q of Object.keys(mcq)) if(a.mcq[q]===mcq[q])mcqCorrect++;
   for(const q of Object.keys(tf)) {
     const n=['a','b','c','d'].filter(s=>a.tf[q]?.[s]===tf[q][s]).length;
-    tfCorrectSubCount+=n; tfScore += [0,0.1,0.25,0.5,1][n];
+    tfCorrectSubCount+=n; if(n)tfScore+=scale.tfPoints[n-1];
   }
   for(const q of Object.keys(sa)) if(a.sa[q] && normalizeShort(a.sa[q])===normalizeShort(sa[q]))saCorrect++;
-  const standard=Object.keys(mcq).length===18 && Object.keys(tf).length===4 && Object.keys(sa).length===6;
-  const raw=mcqCorrect*.25+tfScore+saCorrect*(standard?.25:1);
-  const max=Object.keys(mcq).length*.25+Object.keys(tf).length+Object.keys(sa).length*(standard?.25:1);
+  const raw=mcqCorrect*scale.mcq+tfScore+saCorrect*scale.sa;
+  const max=Object.keys(mcq).length*scale.mcq+Object.keys(tf).length*scale.tfPoints[3]+Object.keys(sa).length*scale.sa;
   const autoScore=Number(raw.toFixed(2)),essayMax=exam.essayMax||0;
   const pending=essayMax>0 && !exam.practiceOnly && essayScore==null;
   if(essayScore!=null)requireValue(validEssayPoints(essayScore,essayMax),'Điểm tự luận ngoài giới hạn.');

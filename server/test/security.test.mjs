@@ -483,3 +483,39 @@ test('Word essay grading is manual, scoped to a submitted attempt, and independe
     assert.equal(a.result.essayGradedBy,'teacher');
   }
 });
+
+test('custom exam scales validate, survive storage and are locked to each attempt',async()=>{
+  const store=new MemoryStore();
+  const call=(path,body,uid='teacher')=>dispatch(path,body,as(uid),env,store);
+  const scoring={mcq:0.4,sa:0.75,tfPoints:[0,0.3,0.6,1.2]};
+  const create=points=>call('/exam/save',{creating:true,exam:{...exam,code:'SCALE',scoring:points}});
+  for(const bad of [null,{}, {...scoring,mcq:-1},{...scoring,sa:0.001},{...scoring,tfPoints:[0,1,0,1]}, {...scoring,tfPoints:[0,0,1]}, {...scoring,sa:'0.25'}])
+    await assert.rejects(create(bad),e=>e.status===400);
+  const saved=(await create(scoring)).exam;
+  assert.deepEqual(normalizeFirebase(saved).scoring,scoring);
+  for(let n=0;n<=4;n++){
+    const tf={1:Object.fromEntries(Object.entries(answers.tf[1]).slice(0,n))};
+    const g=grade({...answers,tf},saved);
+    assert.equal(g.score,[2.3,2.3,2.6,2.9,3.5][n]);
+    assert.equal(g.maxScore,3.5);
+  }
+  const attemptId='firstScale',code=saved.code;
+  const start=await call('/attempt/start',{code,attemptId},'alice');
+  assert.deepEqual(start.exam.scoring,scoring);
+  await call('/attempt/draft',{attemptId,answers},'alice');
+  await call('/live',{attemptId,examCode:code,data:{}},'alice');
+  const view=await call('/live/view',{userId:'2',examCode:code});
+  assert.equal(view.session.expiresAt,start.expiresAt);
+  assert.ok(view.serverTime>=start.startedAt);
+  assert.deepEqual(view.session.scoring,scoring);
+  store.data.exams[code].scoring={...scoring,mcq:2};
+  const {result}=await call('/attempt/submit',{attemptId,answers,scoring:{...scoring,mcq:9}},'alice');
+  assert.equal(result.score,3.5);
+  await call('/exam/regrade',{code,revision:saved.revision,mcqKeys:{1:'A',2:'C'},tfKeys:exam.tfKeys,saKeys:exam.saKeys});
+  assert.equal(store.data.attempts.alice[attemptId].result.score,3.1);
+  const written={...saved,essayMax:3,essayNumbers:[1]};
+  assert.equal(grade(answers,written).score,null);
+  assert.equal(grade(answers,written,2).score,5.5);
+  assert.equal(grade(answers,{...saved,practiceOnly:true}).score,null);
+  assert.equal(grade(answers,exam).score,3.5);
+});

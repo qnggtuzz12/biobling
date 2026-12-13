@@ -18,11 +18,11 @@ function installWordRoom(){
   fonts.rel='stylesheet';
   fonts.href='https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700&family=Noto+Sans:wght@400;500;600;700&display=swap';
   document.head.append(fonts);
-  const {editAdminExam:edit,previewExamDocQuickly:preview,prepareExamRoom:prepare,
+  const {previewExamDocQuickly:preview,prepareExamRoom:prepare,
     loadExamDocument:loadDoc,renderLiveExamAnswerSheet:render}=window;
   window.editAdminExam=function(code){
     const exam=findExamByCodeSafe(code);
-    if(exam?.format!=='word')return edit(code);
+    if(!exam)return showToast('Không tìm thấy đề.');
     if(requireAdmin())return window.editWordExam(exam);
   };
   window.previewExamDocQuickly=function(code){
@@ -397,6 +397,20 @@ input::placeholder,textarea::placeholder{color:#697970;opacity:1}
 .field input:disabled,.minutes-field:has(:disabled){background:var(--bg);color:var(--muted)}
 #classTotal,#keyProgress{color:var(--green);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
 #classPicker{margin-top:16px;border:1px solid var(--control);border-radius:8px}
+#pointsPanel{border:1px solid var(--line);border-radius:9px;margin-top:16px;font-size:13px;color:var(--ink)}
+#pointsPanel>summary{padding:12px;line-height:1.5;color:var(--ink)}
+#pointsPanel>summary:hover,#pointsPanel[open]>summary{background:var(--mint-2);border-radius:8px}
+#pointsTotal{float:right;color:var(--green);font-size:13px;font-variant-numeric:tabular-nums}
+.points-body{padding:12px}
+.points-body p{margin:12px 0 6px;line-height:1.5}
+.points-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.points-grid.levels{grid-template-columns:repeat(4,minmax(0,1fr))}
+.points-grid label{display:grid;gap:5px;font-size:13px;font-weight:550;min-width:0}
+.points-grid input{padding:8px;width:100%;min-width:0;min-height:42px;border:1px solid var(--control);border-radius:8px;background:white;color:var(--ink);font:inherit;font-size:15px;font-weight:450;font-variant-numeric:tabular-nums}
+.points-grid input[aria-invalid=true]{border-color:#bd412c}
+#pointsHint.error{color:#a12814}
+#resetPoints{padding:6px 10px;min-height:38px;background:var(--mint-2);border-color:var(--line)}
+#linked>summary[hidden]{display:none}
 #classPicker>summary{display:flex;align-items:center;gap:10px;list-style:none;min-height:46px;padding:10px 12px;color:var(--ink);border-radius:8px}
 #classPicker>summary:hover,#classPicker[open]>summary{background:var(--mint-2)}
 #classPicker[open]>summary{border-radius:8px 8px 0 0;border-bottom:1px solid var(--line)}
@@ -651,6 +665,24 @@ button.gene-write:hover{background:#e6f2eb}
   <summary id="classToggle"><span>Giao cho lớp</span><span id="classTotal"></span>${icon('next')}</summary>
   <div class="section-title"><span id="classCount"></span><button class="link" id="selectAll">Chọn tất cả</button></div>
   <div id="classes" role="group" aria-label="Lớp nhận đề"></div>
+</details>
+<details id="pointsPanel">
+  <summary><span>Thang điểm</span><span id="pointsTotal"></span></summary>
+  <div class="points-body">
+    <div class="points-grid">
+      <label>Trắc nghiệm<input id="pointsMcq" inputmode="decimal" aria-label="Điểm mỗi câu trắc nghiệm đúng"></label>
+      <label>Trả lời ngắn<input id="pointsSa" inputmode="decimal" aria-label="Điểm mỗi câu trả lời ngắn đúng"></label>
+    </div>
+    <p>Đúng/sai · Điểm mỗi câu theo số ý đúng</p>
+    <div class="points-grid levels">
+      <label>1 ý<input id="points1" inputmode="decimal" aria-label="Điểm khi đúng 1 ý"></label>
+      <label>2 ý<input id="points2" inputmode="decimal" aria-label="Điểm khi đúng 2 ý"></label>
+      <label>3 ý<input id="points3" inputmode="decimal" aria-label="Điểm khi đúng 3 ý"></label>
+      <label>4 ý<input id="points4" inputmode="decimal" aria-label="Điểm khi đúng 4 ý"></label>
+    </div>
+    <p id="pointsHint" class="hint" aria-live="polite"></p>
+    <button type="button" id="resetPoints" class="link">Khôi phục mặc định THPT</button>
+  </div>
 </details>
 <div class="settings-block">
   <div class="section-title"><h3>Thời gian làm bài</h3><label class="check"><input type="checkbox" id="unlimited">Vô hạn</label></div>
@@ -1162,7 +1194,7 @@ function populateClasses(ids){
   if(!classDatabase.length)$('classes').textContent='Chưa có lớp học. Hãy tạo lớp trước khi đăng.';
   $('selectAll').disabled=!classDatabase.length;
 }
-const usingDocs=()=>!editing&&$('linked').open;
+const usingDocs=()=>$('linked').open;
 const docFields=['docMc','docTf','docSa'];
 function docAnswers(){
   const [rawMcq,rawTf,rawSa]=docFields.map(id=>$(id).value.trim());
@@ -1205,18 +1237,56 @@ $('linked').ontoggle=()=>{
   if(!usingDocs()&&!state)message('Chọn tệp Word để bắt đầu.');
   scroll.scrollTop=0;
 };
+const pointIds=['pointsMcq','pointsSa','points1','points2','points3','points4'];
+const formatPoints=v=>Number(v.toFixed(2)).toLocaleString('vi-VN');
+function loadPoints(exam){
+  const count=k=>Object.keys(exam?.[k]||{}).length;
+  const legacy=exam&&!(count('mcqKeys')===18&&count('tfKeys')===4&&count('saKeys')===6);
+  const s=exam?.scoring||{mcq:0.25,sa:legacy?1:0.25,tfPoints:[0.1,0.25,0.5,1]};
+  [s.mcq,s.sa,...s.tfPoints].forEach((v,i)=>$(pointIds[i]).value=String(v).replace('.',','));
+}
+$('resetPoints').onclick=()=>{loadPoints();dirty=true;syncSettings();};
+function readPoints(){
+  const values=pointIds.map(id=>{
+    const raw=$(id).value.trim();
+    return /^(?:\d+([.,]\d{1,2})?|[.,]\d{1,2})$/.test(raw)?Number(raw.replace(',','.')):NaN;
+  });
+  let bad=values.findIndex(v=>!Number.isFinite(v)||v>1000);
+  let error='Nhập từ 0 đến 1000 điểm, tối đa 2 chữ số thập phân.';
+  if(bad<0){
+    bad=values.findIndex((v,i)=>i>2&&v<values[i-1]);
+    error='Điểm đúng nhiều ý hơn phải bằng hoặc cao hơn mức trước.';
+  }
+  pointIds.forEach((id,i)=>$(id).setAttribute('aria-invalid',String(i===bad)));
+  return {bad:pointIds[bad],error,scoring:{mcq:values[0],sa:values[1],tfPoints:values.slice(2)}};
+}
+function paintPoints(){
+  const {bad,error,scoring:s}=readPoints();
+  const docs=usingDocs(),keys=docs?docAnswers().answers:null;
+  const n=(part,key)=>docs?Object.keys(keys[key]).length:roster(part).length;
+  const mc=n('mc','mcqKeys'),tf=n('tf','tfKeys'),sa=n('short','saKeys');
+  const auto=mc*s.mcq+tf*s.tfPoints[3]+sa*s.sa;
+  const written=!docs&&roster('essay').length;
+  const max=written?$('essayMax').valueAsNumber:0;
+  const total=$('pointsTotal'),hint=$('pointsHint');
+  $('pointsPanel').hidden=!!written&&!mc&&!tf&&!sa;
+  total.textContent=bad?'Cần sửa':$('practice').checked?'Không tính điểm':!mc&&!tf&&!sa?'Điều chỉnh':written&&(!max||!$('essayMax').validity.valid)?'Chờ điểm tối đa':'Tối đa '+formatPoints(auto+max)+' đ';
+  hint.classList.toggle('error',!!bad);
+  hint.textContent=bad?error:[mc&&'Trắc nghiệm '+formatPoints(mc*s.mcq),tf&&'Đúng/sai '+formatPoints(tf*s.tfPoints[3]),sa&&'Trả lời ngắn '+formatPoints(sa*s.sa),written&&max>0&&'Tự luận '+formatPoints(max)].filter(Boolean).join(' · ')||'Mỗi câu tính theo mức điểm đã chọn. Đúng 0 ý được 0 điểm.';
+  return bad?null:auto;
+}
 function essaySettings(){
+  const auto=paintPoints();
   const n=roster('essay').length;
   $('essayPanel').hidden=!n||usingDocs();
   if(!n||usingDocs())return true;
-  const mc=roster('mc').length,tf=roster('tf').length,sa=roster('short').length;
-  const auto=mc*.25+tf+sa*(mc===18&&tf===4&&sa===6?.25:1);
+  if(auto===null){$('essayScale').textContent='Kiểm tra lại thang điểm.';return true;}
   const max=$('essayMax').valueAsNumber;
   const valid=Number.isFinite(max)&&$('essayMax').validity.valid;
   $('essayLabel').textContent='Tự luận · '+n+' câu · Điểm tối đa cả phần';
   $('essayScale').textContent=$('practice').checked?'Luyện tập không ghi điểm.':valid?
-    'Thang điểm tối đa '+Number((auto+max).toFixed(2))+' ('+auto+' tự động + '+max+' tự luận).':
-    'Phần chấm tự động tối đa '+auto+' điểm. Nhập điểm tối đa phần tự luận.';
+    'Thang điểm tối đa '+formatPoints(auto+max)+' ('+formatPoints(auto)+' tự động + '+formatPoints(max)+' tự luận).':
+    'Phần chấm tự động tối đa '+formatPoints(auto)+' điểm. Nhập điểm tối đa phần tự luận.';
   return valid;
 }
 function syncSettings(){
@@ -1457,9 +1527,20 @@ prepareEditor=async exam=>{
   $('result').hidden=$('answerPanel').hidden=true;
   $('tryBtn').disabled=true;
   $('questions').replaceChildren();
-  $('linked').hidden=!!exam;$('linked').open=false;$('docUrl').value='';
+  loadPoints(exam);$('pointsPanel').open=false;
+  const linkEdit=!!exam&&exam.format!=='word'&&!exam.wordId;
+  $('linked').hidden=!!exam&&!linkEdit;$('linked').open=linkEdit;
+  $('linked').querySelector('summary').hidden=linkEdit;
+  $('docUrl').value=linkEdit?(exam.rawDocsUrl||exam.embedUrl||''):'';
   for(const id of docFields)$(id).value='';
-  title.textContent=exam?'Chỉnh sửa đề Word':'Thêm đề thi mới';
+  if(linkEdit){
+    const keys=(map,fmt=String)=>Object.entries(map||{}).map(([k,v])=>k+': '+fmt(v)).join('\n');
+    $('docMc').value=keys(exam.mcqKeys||exam.keys)||exam.rawMcq||exam.rawKeys||'';
+    $('docTf').value=keys(exam.tfKeys,v=>Array.from('abcd',k=>v[k]).join(''))||exam.rawTf||'';
+    $('docSa').value=keys(exam.saKeys)||exam.rawSa||'';
+    $('copyWordKeys').hidden=true;
+  }
+  title.textContent=linkEdit?'Chỉnh sửa đề liên kết':exam?'Chỉnh sửa đề Word':'Thêm đề thi mới';
   $('publishLabel').textContent=exam?'Lưu thay đổi':'Đăng đề';
   $('code').disabled=!!exam;$('code').value=exam?.code||'';
   $('title').value=exam?.title||'';$('minutes').value=exam?.timeLimit||45;
@@ -1469,6 +1550,7 @@ prepareEditor=async exam=>{
   syncSettings();message(exam?'Đang mở đề…':'Chọn tệp Word để bắt đầu.');
   scroll.scrollTop=0;
   $('modeNotice').hidden=true;
+  if(linkEdit){syncSettings();return;}
   if(!exam){
     try{
       const status=await BioBling.call('/health');
@@ -1509,6 +1591,8 @@ $('publish').onclick=async()=>{
   const invalid=(key,msg)=>{
     const el=$(key);el.scrollIntoView({block:'center'});el.focus({preventScroll:true});message(msg,true);
   };
+  const {scoring,bad,error}=readPoints();
+  if(bad){$('pointsPanel').open=true;return invalid(bad,error);}
   const code=$('code').value.trim(), name=$('title').value.trim(), targetClassIds=selected(),time=Number($('minutes').value);
   const isUnlimited=$('unlimited').checked,deadline=$('deadline').value;
   const link=usingDocs()?safeWebUrl($('docUrl').value):'';
@@ -1540,7 +1624,7 @@ $('publish').onclick=async()=>{
   if(!isUnlimited&&(!Number.isInteger(time)||time<1||time>600))return invalid('minutes','Thời lượng phải từ 1 đến 600 phút.');
   if(!$('deadline').validity.valid||deadline&&!(Date.parse(deadline+':00+07:00')>Date.now()))return invalid('deadline','Hạn nộp phải ở tương lai theo giờ Việt Nam.');
   const exam={code,title:name,targetClassIds,targetClassId:targetClassIds[0],timeLimit:isUnlimited?45:time,isUnlimited,practiceOnly:$('practice').checked,deadline,
-    ...answerData};
+    ...answerData,scoring};
   if(link){
     exam.rawDocsUrl=link;
     exam.embedUrl=convertDocsToPreview(exam.rawDocsUrl)||exam.rawDocsUrl;
@@ -1556,9 +1640,19 @@ $('publish').onclick=async()=>{
   if(!confirm((editing?'Cập nhật ':'Đăng ')+name+' ('+code+') cho '+rooms.join(', ')+'?\n'+(isUnlimited?'Vô hạn':time+' phút')+(deadline?' · Đến '+deadline.replace('T',' '):'')+(exam.practiceOnly?' · Luyện tập':' · Tính điểm')+(link?'\nHọc viên sẽ đọc tài liệu tại liên kết đã nhập.':'')+'\nĐã kiểm tra đề không chứa đáp án?'))return;
   saving=true;$('publish').disabled=true;scroll.inert=true;closeButton.disabled=$('tryBtn').disabled=true;message('Đang lưu đề…');
   try{
-    if(exam.essayNumbers && !(await BioBling.call('/health')).essayGrading)throw Error('Máy chủ chưa bật tính năng chấm tự luận. Đề chưa được đăng.');
+    const support=await BioBling.call('/health');
+    if(!support.customScoring){
+      // Older Workers ignore unknown fields. Only publish when their scoring is identical.
+      const [mc,tf,sa]=[exam.mcqKeys,exam.tfKeys,exam.saKeys].map(v=>Object.keys(v).length);
+      const oldSa=mc===18&&tf===4&&sa===6?0.25:1;
+      if((mc&&scoring.mcq!==0.25)||(tf&&scoring.tfPoints.some((v,i)=>v!==[0.1,0.25,0.5,1][i]))||(sa&&scoring.sa!==oldSa)){
+        throw Error('Máy chủ chưa hỗ trợ thang điểm này. Đề chưa được lưu.');
+      }
+      delete exam.scoring;
+    }
+    if(exam.essayNumbers && !support.essayGrading)throw Error('Máy chủ chưa bật tính năng chấm tự luận. Đề chưa được đăng.');
     const data=await BioBling.call(link?'/exam/save':'/exam/word/save',payload);
-    if(data.exam?.code!==code||!link&&!data.exam?.wordId)throw Error('Máy chủ chưa xác nhận đề. Kiểm tra danh sách trước khi thử lại.');
+    if(data.exam?.code!==code||!link&&!data.exam?.wordId||exam.scoring&&!data.exam?.scoring)throw Error('Máy chủ chưa xác nhận đề. Kiểm tra danh sách trước khi thử lại.');
     dirty=false;dialog.close();
     showToast((editing?'Đã cập nhật ':'Đã đăng ')+code+' cho '+rooms.join(', '));
     try{await BioBling.refresh({after:true});selectExamClassFilter(targetClassIds[0]);}
@@ -1893,7 +1987,7 @@ $('keySa').oninput=$('keyMc').oninput=$('keyTf').oninput=update;
 $('demoFull').onclick=()=>{if(!document.fullscreenElement)document.documentElement.requestFullscreen?.().then(()=>{window.__bioblingPreviewFullscreen=true;}).catch(()=>{});else leavePreviewFullscreen();};
 $('export').onclick=()=>{
   if(!grading().valid)return;
-  const g=grading(), v={format:'biobling-import-preview-v1',title:$('title').value,code:$('code').value,minutes:Number($('minutes').value)||null,items:state.items,warnings:state.warnings,answerKeys:{mc:[...g.mc.map],tf:[...g.tf.map],sa:[...g.sa.map]}};
+  const g=grading(), v={scoring:readPoints().scoring,format:'biobling-import-preview-v1',title:$('title').value,code:$('code').value,minutes:Number($('minutes').value)||null,items:state.items,warnings:state.warnings,answerKeys:{mc:[...g.mc.map],tf:[...g.tf.map],sa:[...g.sa.map]}};
   save(JSON.stringify(v,null,2),'BioBling-De-nhap.json','application/json');
 };
 $('tryBtn').onclick=()=>{
@@ -1912,14 +2006,19 @@ function endStudent(){student=false;scored=false;stopPreviewTimer();leavePreview
 $('back').onclick=endStudent;
 $('boardSubmit').onclick=()=>$('submit').click();
 $('submit').onclick=()=>{
-  const g=grading();let correct=0,total=0,unanswered=0;
+  const g=grading();let correct=0,total=0,unanswered=0,points=0;
+  const {scoring:s,bad}=readPoints();
   for(const q of state.items){
-    if(q.type==='short'){total++;const a=answers[q.id]?.trim();if(!a)unanswered++;else if(normalizeShortExamAnswer(a)===normalizeShortExamAnswer(g.sa.map.get(q.no)))correct++;}
-    if(q.type==='mc'){total++;if(!answers[q.id])unanswered++;if(answers[q.id]===g.mc.map.get(q.no))correct++;}
-    if(q.type==='tf')q.options.forEach((o,i)=>{const a=answers[q.id+'/'+i];total++;if(!a)unanswered++;if(a===g.tf.map.get(q.no)?.[i])correct++;});
+    if(q.type==='short'){total++;const a=answers[q.id]?.trim();if(!a)unanswered++;else if(normalizeShortExamAnswer(a)===normalizeShortExamAnswer(g.sa.map.get(q.no))){correct++;points+=s.sa;}}
+    if(q.type==='mc'){total++;if(!answers[q.id])unanswered++;if(answers[q.id]===g.mc.map.get(q.no)){correct++;points+=s.mcq;}}
+    if(q.type==='tf'){
+      const before=correct;
+      q.options.forEach((o,i)=>{const a=answers[q.id+'/'+i];total++;if(!a)unanswered++;if(a===g.tf.map.get(q.no)?.[i])correct++;});
+      if(correct>before)points+=s.tfPoints[correct-before-1];
+    }
   }
   scored=true;stopPreviewTimer();$('submit').hidden=true;$('boardSubmit').disabled=true;
-  $('score').textContent=total?'Đúng '+correct+'/'+total+' mục'+(unanswered?' · Bỏ trống '+unanswered:'')+'. Đây là số mục đúng, không phải điểm chính thức.':'Tự luận do mentor chấm sau khi nhận ảnh.';
+  $('score').textContent=total?'Đúng '+correct+'/'+total+' mục'+(unanswered?' · Bỏ trống '+unanswered:'')+(bad||$('practice').checked?'':' · Điểm tự động '+formatPoints(points)+' / '+formatPoints(paintPoints()))+(roster('essay').length?' · Tự luận do mentor chấm.':''):'Tự luận do mentor chấm sau khi nhận ảnh.';
   show();$('student').scrollIntoView({block:'start'});
 };
 

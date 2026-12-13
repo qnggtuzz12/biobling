@@ -2,7 +2,7 @@ import {saveWord,readWord,withPaper} from './word.mjs';
 import {Store,verifyIdentity} from './firebase.mjs';
 import {social} from './social.mjs';
 import {conditionalResult,snapshotDelta} from './conditional.mjs';
-import {HttpError,requireValue,object,list,text,id,httpsUrl,classesOf,assigned,admin,canAccess,requireAdmin,safeUser,validateKeys,validEssayPoints,publicExam,cleanAnswers,grade,deadlineMs,studentSubmission} from './domain.mjs';
+import {HttpError,requireValue,object,list,text,id,httpsUrl,classesOf,assigned,admin,canAccess,requireAdmin,safeUser,validateKeys,scoringFor,validEssayPoints,publicExam,cleanAnswers,grade,deadlineMs,studentSubmission} from './domain.mjs';
 
 function abandoned(a,now=Date.now()) {return !a.result && (a.cancelledAt || (Number.isFinite(a.absentSince)?now-a.absentSince>=300000:Number.isFinite(a.lastSeenAt)&&now-a.lastSeenAt>=320000));}
 const cancelledMessage='Lượt làm đã bị hủy vì rời bài quá 5 phút. Hãy bắt đầu lượt mới.';
@@ -33,6 +33,7 @@ function validateCatalog(kind, rows){
 }
 function validateExam(input,word=false){
   requireValue(object(input));const e={};
+  if(input.scoring!==undefined)e.scoring=scoringFor(input);
   e.code=id(input.code);e.title=text(input.title,300,true);
   if(word){
     requireValue(Array.isArray(input.targetClassIds));
@@ -185,7 +186,7 @@ export async function dispatch(path,body,identity,env,store){
         if(s.examCode!==code)continue;
         const old=data.legacyPrivateKeys?.[sid];
         if(!old||!s.answers||shape({mcqKeys:old.mcq,tfKeys:old.tf,saKeys:old.sa})!==shape(keys)){skipped++;continue;}
-        const e={...exam,...keys,essayMax:undefined,essayNumbers:undefined,practiceOnly:!!s.practiceOnly};data.legacySubmissions[sid]=regrade(s,e);
+        const e={...exam,...keys,scoring:undefined,essayMax:undefined,essayNumbers:undefined,practiceOnly:!!s.practiceOnly};data.legacySubmissions[sid]=regrade(s,e);
         data.legacyPrivateKeys[sid]={mcq:keys.mcqKeys,tf:keys.tfKeys,sa:keys.saKeys};graded++;
       }
       data.regradeHistory[revision].counts={graded,active,skipped};return data;
@@ -266,13 +267,13 @@ export async function dispatch(path,body,identity,env,store){
     const attempts=account?.uid?await store.get('attempts/'+account.uid):null;
     const attempt=Object.values(attempts||{}).find(a=>a.examCode===code&&(session.attemptId?a.id===session.attemptId:a.startedAt===session.startedAt));
     requireValue(attempt,'Không tìm thấy lượt làm bài tương ứng. Hãy tải lại danh sách live.',404);
-    return {exam:await withPaper(store,attempt.examSnapshot,attempt.examSnapshot),session:{...session,answers:attempt.result?.answers||attempt.draft||{},status:attempt.result?'submitted':session.status}};
+    return {exam:await withPaper(store,attempt.examSnapshot,attempt.examSnapshot),serverTime:Date.now(),session:{...session,expiresAt:attempt.expiresAt??null,answers:attempt.result?.answers||attempt.draft||{},status:attempt.result?'submitted':session.status}};
   }
   if(path==='/live'){
     id(body.examCode);const data=body.data||{},key=`${user.id}_${body.examCode}`;
     const mine=await store.get(`attempts/${identity.uid}/${id(body.attemptId)}`);requireValue(mine&&mine.examCode===body.examCode,'Lượt thi không hợp lệ.',403);
     const next={attemptId:mine.id,sessionKey:key,userId:user.id,username:user.username,fullName:user.fullName,classNames:classesOf(user).join(', '),examCode:mine.examCode,examTitle:mine.examSnapshot.title,status:mine.cancelledAt?'cancelled':mine.result?'submitted':(data.status==='paused'?'paused':'active'),startedAt:mine.startedAt,expiresAt:mine.expiresAt,answers:mine.draft||{},updatedAt:Date.now(),totalItems:0};
-    const e=mine.examSnapshot;next.totalItems=Object.keys(e.mcqKeys||{}).length+Object.keys(e.tfKeys||{}).length+Object.keys(e.saKeys||{}).length;
+    const e=mine.examSnapshot;next.scoring=scoringFor(e);next.totalItems=Object.keys(e.mcqKeys||{}).length+Object.keys(e.tfKeys||{}).length+Object.keys(e.saKeys||{}).length;
     next.totalCount=next.totalItems;
     next.answeredCount=Object.keys(next.answers.mcq||{}).length+Object.values(next.answers.tf||{}).filter(x=>Object.keys(x).length===4).length+Object.keys(next.answers.sa||{}).length;
     await store.transaction(`live/${user.id}/${body.examCode}`,old=>old?.attemptId===mine.id&&old.status==='submitted'&&next.status!=='submitted'?old:({...old,...next,signals:old?.attemptId&&old.attemptId!==mine.id?{}:old?.signals||{}}));return {ok:true};
@@ -302,7 +303,7 @@ export function createHandler({identityVerifier=verifyIdentity,storeFactory=env=
     try{
       requireValue(!origin||allowed.includes(origin),'Nguồn yêu cầu không được phép.',403);
       if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
-      if(new URL(request.url).pathname==='/health')return reply({service:'BioBling',wordExams:true,essayGrading:true,maintenance:env.RELEASE_ENABLED!=='true'});
+      if(new URL(request.url).pathname==='/health')return reply({service:'BioBling',wordExams:true,essayGrading:true,customScoring:true,maintenance:env.RELEASE_ENABLED!=='true'});
       requireValue(request.method==='POST','Phương thức không hợp lệ.',405);
       const token=request.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1];
       const identity=await identityVerifier(token,env.FIREBASE_PROJECT);

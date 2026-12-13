@@ -703,6 +703,8 @@
       box-shadow: 0 25px 80px rgba(9,42,23,.3);
     }
 
+    #docProgress:not([hidden]){display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 16px;font-size:13px;background:#eff8f1;color:#164830}
+    #docProgress progress{width:min(30vw,160px);height:6px;accent-color:#22784e}
     #docViewerModal {
       background: rgba(0, 0, 0, 0.85);
       backdrop-filter: blur(4px);
@@ -4059,6 +4061,7 @@
           <button style="border:0;background:#f1f2ed;color:#557463;width:32px;height:32px;border-radius:8px;font-size:16px;font-weight:700;" onclick="closeDocViewer()">✕</button>
         </div>
       </div>
+      <div id="docProgress" hidden role="status"><progress aria-label="Đang tải tài liệu"></progress><span></span></div>
       <iframe id="docViewerIframe" style="flex:1;width:100%;border:none;background:#fff;" src=""></iframe>
     </div>
   </div>
@@ -5649,12 +5652,14 @@
         }, {signal:task.controller.signal});
         if (task !== liveOpening || currentUser?.uid !== uid || currentUser?.role !== 'admin') return;
         if (!view?.exam || !view.session) throw Error('Chưa tải được đề. Vui lòng thử lại.');
+        if(Number.isFinite(view.serverTime))mentorClockOffset=view.serverTime-Date.now();
         const latest=liveExamsDataMap[sessionKey];
         if (!latest || (latest.attemptId && view.session.attemptId && latest.attemptId !== view.session.attemptId)) {
           throw Error('Lượt thi đã thay đổi. Hãy chọn lại học viên.');
         }
         const data = latest.updatedAt > view.session.updatedAt ? latest : {...latest,...view.session};
         currentResultSubmissionId = null;
+        watchedAttempt=data;
         spectatingSessionKey = sessionKey;
         isLiveSpectatorMode = true;
         studentLiveAnswers = structuredClone(data.answers || {mcq:{},tf:{},sa:{}});
@@ -5677,7 +5682,16 @@
 
 
     function updateSpectatorRoomFromRealtime(sData) {
-      if (!isLiveSpectatorMode || !activeExam || !sData || isAdminEditingExamKeys) return;
+      if (!isLiveSpectatorMode || !activeExam || !sData || !watchedAttempt) return;
+      if(watchedAttempt.attemptId && sData.attemptId && watchedAttempt.attemptId!==sData.attemptId){
+        watchedAttempt=null;
+        setElText('liveExamTimer','Đã đổi lượt');
+        showExamDraftStatus('Học viên đã bắt đầu lượt mới. Mở lại từ danh sách giám sát.',true);
+        return;
+      }
+      watchedAttempt=sData;
+      paintMentorClocks();
+      if(isAdminEditingExamKeys)return;
       const changed=JSON.stringify(studentLiveAnswers)!==JSON.stringify(sData.answers||{});
       studentLiveAnswers = JSON.parse(JSON.stringify(sData.answers || { mcq: {}, tf: {}, sa: {} }));
       const sheet=document.getElementById('examAnswerScroll'), scroll=sheet?.scrollTop || 0;
@@ -5687,7 +5701,7 @@
       const mcqKeys = activeExam.mcqKeys || {};
       const tfKeys = activeExam.tfKeys || {};
       const saKeys = activeExam.saKeys || {};
-      const calc = computeScoreForAnswersAndKeys(studentLiveAnswers, mcqKeys, tfKeys, saKeys, !!activeExam.practiceOnly);
+      const calc = computeScoreForAnswersAndKeys(studentLiveAnswers, mcqKeys, tfKeys, saKeys, !!activeExam.practiceOnly,activeExam.scoring);
 
       setElText('spectatorStudentNameLabel', `👤 ${sData.fullName || sData.username} (@${sData.username})`);
       setElText('spectatorLiveScoreLabel', `Đã làm: ${sData.answeredCount || 0}/${sData.totalCount || 0} · Điểm tạm tính: ${calc.finalScore !== null ? calc.finalScore + ' đ' : 'Luyện tập'} (${sData.status === 'cancelled' ? 'Đã hủy lượt làm' : sData.status === 'submitted' ? 'Đã nộp' : sData.status === 'active' ? 'Đang làm bài' : 'Đang rời bài'})`);
@@ -5703,6 +5717,35 @@
 
     // Lắng nghe toàn bộ phòng thi Live cho Giảng viên / Admin
     let liveFeedBusy=false,liveFeedFingerprint='',liveFeedCurrent=false,liveFeedRevision='',liveFeedUser=null;
+    // Read-only: the student timer is the only one that can submit answers.
+    let mentorClockOffset=0,watchedAttempt=null;
+    function mentorCountdown(session,now){
+      if(!session)return 'Đã kết thúc';
+      if(session.status==='submitted')return 'Đã nộp';
+      if(session.status==='cancelled')return 'Đã hủy';
+      if(!Number.isFinite(session.expiresAt))return 'Vô hạn';
+      const seconds=Math.max(0,Math.ceil((session.expiresAt-now)/1000));
+      if(!seconds)return 'Hết giờ';
+      return 'Còn '+String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+    }
+    function paintMentorClocks(){
+      if(!watchingLive())return;
+      const now=Date.now()+mentorClockOffset;
+      if(isLiveSpectatorMode&&watchedAttempt){
+        const box=document.getElementById('liveExamTimerBox');
+        if(box)box.style.display='flex';
+        setElText('liveExamTimer',mentorCountdown(watchedAttempt,now));
+      }
+      if(document.getElementById('liveProctorModal')?.classList.contains('open')){
+        for(const el of document.querySelectorAll('[data-mentor-timer]')){
+          const row=liveExamsDataMap[el.closest('[data-live-session]').dataset.liveSession];
+          const value=mentorCountdown(row,now);
+          if(el.textContent!==value)el.textContent=value;
+        }
+      }
+    }
+    setInterval(paintMentorClocks,1000);
+
     function watchingLive(){return currentUser?.role==='admin'&&!document.hidden&&(isLiveSpectatorMode||document.getElementById('liveProctorModal')?.classList.contains('open'));}
     function applyLiveFeed(data){
       const fingerprint=JSON.stringify(data||{});if(fingerprint===liveFeedFingerprint)return;liveFeedFingerprint=fingerprint;
@@ -5723,7 +5766,7 @@
     async function refreshLiveFeed(){
       if(!watchingLive()||liveFeedBusy)return;liveFeedBusy=true;const uid=currentUser.id;
       if(liveFeedUser!==uid){liveFeedUser=uid;liveFeedRevision='';}
-      try{const result=await BioBling.call('/live/feed',{conditional:true,revision:liveFeedRevision});if(currentUser?.id===uid&&watchingLive()){liveFeedCurrent=true;if(!result.unchanged)applyLiveFeed(result.live_exams);liveFeedRevision=result.revision||'';}}
+      try{const result=await BioBling.call('/live/feed',{conditional:true,revision:liveFeedRevision});if(currentUser?.id===uid&&watchingLive()){liveFeedCurrent=true;if(Number.isFinite(result.serverTime))mentorClockOffset=result.serverTime-Date.now();if(!result.unchanged)applyLiveFeed(result.live_exams);liveFeedRevision=result.revision||'';}}
       catch(error){liveFeedCurrent=false;if(isLiveSpectatorMode)showExamDraftStatus('Chưa cập nhật được phòng live. Đang thử kết nối lại…',true);}
       finally{liveFeedBusy=false;}
     }
@@ -5746,6 +5789,7 @@
       const drafts=[...modal.querySelectorAll('input[id]')].map(x=>({id:x.id,value:x.value}));
       const focused=focus&&modal.contains(focus)?{id:focus.id,start:focus.selectionStart,end:focus.selectionEnd}:null,scroll=modal.scrollTop;
       renderLiveProctorWall();
+      paintMentorClocks();
       updateLiveControls();
       for(const draft of drafts){const input=document.getElementById(draft.id);if(input)input.value=draft.value;}
       if(focused?.id){const input=document.getElementById(focused.id);if(input){input.focus({preventScroll:true});if(typeof focused.start==='number')input.setSelectionRange(focused.start,focused.end);}}
@@ -5798,7 +5842,7 @@
         const tfKeys = examObj.tfKeys || {};
         const saKeys = examObj.saKeys || {};
         const ans = s.answers || { mcq: {}, tf: {}, sa: {} };
-        const calc = computeScoreForAnswersAndKeys(ans, mcqKeys, tfKeys, saKeys, !!examObj.practiceOnly);
+        const calc = computeScoreForAnswersAndKeys(ans, mcqKeys, tfKeys, saKeys, !!examObj.practiceOnly,s.scoring||examObj.scoring);
 
         const miniCells = [];
         Object.keys(mcqKeys).sort((a,b)=>Number(a)-Number(b)).forEach(q => {
@@ -5844,7 +5888,7 @@
             <div>
               <div style="display:flex; justify-content:space-between; font-size:11px; color:#475569; margin-bottom:4px;">
                 <span>Tiến độ: <strong>${s.answeredCount || 0}/${s.totalCount || 0}</strong> câu (${pct}%)</span>
-                <span>⏱️ ${s.updatedAt ? formatDraftClock(s.updatedAt) : ''}</span>
+                <strong data-mentor-timer role="timer" style="font-variant-numeric:tabular-nums;color:#126047">${mentorCountdown(s,Date.now()+mentorClockOffset)}</strong>
               </div>
               <div style="width:100%; height:6px; background:#e2e8f0; border-radius:99px; overflow:hidden;">
                 <div style="width:${pct}%; height:100%; background:${isActive ? '#2563eb' : '#94a3b8'}; transition:width .25s;"></div>
@@ -6321,10 +6365,12 @@
 
     let examOpeningTask=null;
     function startExamRoom(exam, reviewOnly = false, restoredDraft = null) {
-      if (!reviewOnly && examOpeningTask) return examOpeningTask;
+      const showProgress=!reviewOnly||exam?.format==='word'&&!exam.wordItems;
+      if (showProgress && examOpeningTask && !reviewOnly) return examOpeningTask;
       const fullscreenRequest = reviewOnly ? null : enterExamFullscreenIfNeeded();
       const progress = document.getElementById('examOpenProgress');
-      if (!reviewOnly && progress) {
+      if (showProgress && progress) {
+        setElText('examOpeningTitle',reviewOnly?'Đang tải đề thi':'Đang vào phòng thi');
         setElText('examOpeningName', exam?.title || '');
         progress.hidden = false;
         progress.oncancel = event => event.preventDefault();
@@ -6334,7 +6380,8 @@
         console.error('Không mở được phòng thi', error);
         safeAlert('Chưa mở được bài. Vui lòng thử lại.');
       }).finally(() => {
-        if (reviewOnly) return;
+        if (!showProgress) return;
+        if(examOpeningTask!==task)return;
         examOpeningTask = null;
         if (progress) {
           if (progress.open) progress.close();
@@ -6348,7 +6395,7 @@
           }
         });
       });
-      if (!reviewOnly) examOpeningTask = task;
+      if (showProgress) examOpeningTask = task;
       return task;
     }
     let examPresenceTimer,examPresenceBusy=false;
@@ -6552,11 +6599,12 @@
       activeExam.saKeys[q] = val;
     }
 
-    function computeScoreForAnswersAndKeys(answers, mcqKeys, tfKeys, saKeys, practiceOnly) {
+    function computeScoreForAnswersAndKeys(answers, mcqKeys, tfKeys, saKeys, practiceOnly, scoring) {
       const totalMcq = Object.keys(mcqKeys || {}).length;
       const totalTf = Object.keys(tfKeys || {}).length;
       const totalSa = Object.keys(saKeys || {}).length;
-      let mcqCorrect = 0, tfCorrectSubCount = 0, saCorrect = 0, tfTotalScore = 0, saTotalScore = 0;
+      const scale=scoring||{mcq:0.25,sa:totalMcq===18&&totalTf===4&&totalSa===6?0.25:1,tfPoints:[0.1,0.25,0.5,1]};
+      let mcqCorrect = 0, tfCorrectSubCount = 0, saCorrect = 0, tfTotalScore = 0;
 
       for (let q in mcqKeys) {
         if (answers.mcq && answers.mcq[q] === mcqKeys[q]) mcqCorrect++;
@@ -6569,28 +6617,17 @@
             tfCorrectSubCount++;
           }
         });
-        if (subCorrect === 1) tfTotalScore += 0.1;
-        else if (subCorrect === 2) tfTotalScore += 0.25;
-        else if (subCorrect === 3) tfTotalScore += 0.5;
-        else if (subCorrect === 4) tfTotalScore += 1.0;
+        if(subCorrect)tfTotalScore+=scale.tfPoints[subCorrect-1];
       }
       for (let q in saKeys) {
         const uAns = normalizeShortExamAnswer(answers.sa && answers.sa[q]);
         const kAns = normalizeShortExamAnswer(saKeys[q]);
         if (uAns === kAns && uAns !== "") {
           saCorrect++;
-          saTotalScore += 1.0;
         }
       }
 
-      let finalScore = null;
-      if (!practiceOnly) {
-        if (totalMcq === 18 && totalTf === 4 && totalSa === 6) {
-          finalScore = parseFloat((mcqCorrect * 0.25 + tfTotalScore + saCorrect * 0.25).toFixed(2));
-        } else {
-          finalScore = parseFloat((mcqCorrect * 0.25 + tfTotalScore + saTotalScore).toFixed(2));
-        }
-      }
+      const finalScore=practiceOnly?null:Number((mcqCorrect*scale.mcq+tfTotalScore+saCorrect*scale.sa).toFixed(2));
       return { mcqCorrect, tfCorrectSubCount, saCorrect, totalMcq, totalTf, totalSa, finalScore };
     }
 
@@ -7093,6 +7130,7 @@
 
     function exitExamToHome() {
       if(examSubmitting)return showToast('Đang nộp bài, vui lòng đợi xác nhận.');
+      watchedAttempt=null;
       cancelLiveOpening();clearInterval(examPresenceTimer);
       detachStudentLiveMentorChatListener();
       exitExamFullscreenIfActive();
@@ -7444,6 +7482,7 @@
       return `https://docs.google.com/viewer?embedded=true&url=${encodeURIComponent(url)}`;
     }
 
+    let docProgressTimer;
     function openDocViewer(rawUrl, title) {
       rawUrl = safeWebUrl(rawUrl);
       if (!rawUrl) return showToast("Chưa có đường dẫn tài liệu để hiển thị.");
@@ -7457,17 +7496,30 @@
       modal.classList.add('open');
       document.body.style.overflow = 'hidden';
 
-      // Reset về about:blank trước 1 nhịp ngắn để trình duyệt luôn tải lại mới dù mở cùng 1 đề nhiều lần liên tiếp
-      iframe.src = "about:blank";
-      setTimeout(() => {
-        iframe.src = previewUrl;
-      }, 30);
+      const notice=document.getElementById('docProgress');
+      clearTimeout(docProgressTimer);
+      notice.hidden=false;
+      notice.querySelector('span').textContent='Đang tải tài liệu…';
+      notice.querySelector('progress').hidden=false;
+      // Ignore stale load events when switching documents.
+      const frame=iframe.cloneNode(false);
+      frame.onload=()=>{if(frame.isConnected){clearTimeout(docProgressTimer);notice.hidden=true;}};
+      const slow=()=>{
+        notice.querySelector('progress').hidden=true;
+        notice.querySelector('span').textContent='Nếu chưa thấy tài liệu, hãy mở trong tab mới.';
+      };
+      frame.onerror=()=>{if(frame.isConnected)slow();};
+      docProgressTimer=setTimeout(slow,12000);
+      frame.src=previewUrl;
+      iframe.replaceWith(frame);
     }
 
     function closeDocViewer() {
       const modal = document.getElementById('docViewerModal');
       const iframe = document.getElementById('docViewerIframe');
-      if (iframe) iframe.src = "about:blank";
+      clearTimeout(docProgressTimer);
+      document.getElementById('docProgress').hidden=true;
+      if (iframe) {iframe.onload=iframe.onerror=null;iframe.src='about:blank';}
       if (modal) modal.classList.remove('open');
       if (!document.getElementById('liveExamModal')?.classList.contains('open')) {
         document.body.style.overflow = '';
