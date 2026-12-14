@@ -1653,7 +1653,7 @@ $('publish').onclick=async()=>{
   if(new Blob([JSON.stringify(payload)]).size>(link?400000:2400000))return message('Đề quá lớn. Hãy nén ảnh hoặc dùng liên kết tài liệu.',true);
   const rooms=classDatabase.filter(c=>targetClassIds.includes(String(c.id))).map(c=>c.name);
   if(rooms.length!==targetClassIds.length)return message('Danh sách lớp đã thay đổi, hãy mở lại.',true);
-  if(!confirm((exam.studentHidden?'Lưu và ẩn ':editing?.studentHidden?'Mở đề ':editing?'Cập nhật ':'Đăng ')+name+' ('+code+') cho '+rooms.join(', ')+'?\n'+(isUnlimited?'Vô hạn':time+' phút')+(deadline?' · Đến '+deadline.replace('T',' '):'')+(exam.practiceOnly?' · Luyện tập':' · Tính điểm')+(exam.studentHidden?'\nHọc sinh sẽ không thấy đề này trên BioBling.':link?'\nHọc viên sẽ đọc tài liệu tại liên kết đã nhập.':'')+'\nĐã kiểm tra đề không chứa đáp án?'))return;
+  if(!confirm((exam.studentHidden?'Lưu và ẩn ':editing?.studentHidden?'Mở đề ':editing?'Cập nhật ':'Đăng ')+name+' ('+code+') cho '+rooms.join(', ')+'?\n'+(isUnlimited?'Vô hạn':time+' phút')+(deadline?' · Đến '+deadline.replace('T',' '):'')+(exam.practiceOnly?' · Luyện tập':' · Tính điểm')+(exam.studentHidden?'\nHọc sinh sẽ không thấy đề này trên BioBling.':link?'\nHọc viên sẽ đọc tài liệu tại liên kết đã nhập.':'')+(!link&&state?.driveOriginal&&globalThis.BioDrive?.backupOn()?'\nĐề Word gốc sẽ được sao lưu vào Drive riêng của quản trị viên.':'')+'\nĐã kiểm tra đề không chứa đáp án?'))return;
   saving=true;$('publish').disabled=true;scroll.inert=true;closeButton.disabled=$('tryBtn').disabled=true;message('Đang lưu đề…');
   try{
     const support=await BioBling.call('/health');
@@ -1668,8 +1668,16 @@ $('publish').onclick=async()=>{
       delete exam.scoring;
     }
     if(exam.essayNumbers && !support.essayGrading)throw Error('Máy chủ chưa bật tính năng chấm tự luận. Đề chưa được đăng.');
+    if(!link&&state?.driveOriginal&&support.driveSync){
+      const source=state.driveOriginal;
+      const check=()=>{if(state?.driveOriginal!==source||!saving)throw Error('Phiên đăng đề đã thay đổi.');};
+      const bytes=new Uint8Array(await source.arrayBuffer());
+      check();payload.driveTicket=await BioDrive.stage('docx',source.name,bytes,text=>message(text),check);
+      check();message('Đang lưu đề…');
+    }
     const data=await BioBling.call(link?'/exam/save':'/exam/word/save',payload);
     if(data.exam?.code!==code||!!data.exam.studentHidden!==exam.studentHidden||!link&&!data.exam?.wordId||exam.scoring&&!data.exam?.scoring)throw Error('Máy chủ chưa xác nhận đề. Kiểm tra danh sách trước khi thử lại.');
+    if(data.backupQueued===false)safeAlert('Đề đã đăng nhưng bản gốc chưa vào hàng đợi sao lưu. Hãy giữ lại tệp và báo quản trị viên.');
     dirty=false;dialog.close();
     showToast(exam.studentHidden?'Đã lưu '+code+' trong mục Đề đang ẩn.':(editing?'Đã cập nhật ':'Đã đăng ')+code+' cho '+rooms.join(', '));
     try{await BioBling.refresh({after:true});selectExamClassFilter(targetClassIds[0]);}
@@ -1978,6 +1986,7 @@ async function start(file){
     dirty=true;
     $('notice').textContent='';
     showPaper(parsed,file.name);
+    Object.defineProperty(state,'driveOriginal',{value:file,configurable:true});
   }catch(e){if(my===stamp){state=null;$('notice').classList.add('error');$('notice').textContent=e.message||'Không đọc được Word.';message($('notice').textContent,true);syncSettings();}}
 }
 function save(data,name,type){

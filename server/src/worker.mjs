@@ -1,3 +1,4 @@
+import {driveAction,driveBridge,markDrive,prepareVideos,showVideo,backupTicket,activateBackup} from './drive.mjs';
 import {documents,readDocument,documentForStudent,validateMedia,guardCatalog,discardRemoved} from './documents.mjs';
 import {saveWord,readWord,withPaper} from './word.mjs';
 import {Store,verifyIdentity} from './firebase.mjs';
@@ -101,8 +102,8 @@ function validateExam(input,word=false){
 async function snapshot(store,user,active=false,accounts){
   const presence=active?store.put(`status/${user.username}`,{state:'online',lastChanged:Date.now()}):Promise.resolve();
   const elevated=admin(user);
-  const [catalog,exams,attempts,legacy,live,status,legacyKeys,hidden]=await Promise.all([
-    store.get('catalog'),store.get('exams'),store.get(elevated?'attempts':`attempts/${user.uid}`),store.get('legacySubmissions'),store.get(elevated?'live':`live/${user.id}`),presence.then(()=>store.get('status')),store.get('legacyPrivateKeys'),elevated?store.get('examHidden/'+user.uid):null
+  const [catalog,exams,attempts,legacy,live,status,legacyKeys,hidden,videoState,watermark]=await Promise.all([
+    store.get('catalog'),store.get('exams'),store.get(elevated?'attempts':`attempts/${user.uid}`),store.get('legacySubmissions'),store.get(elevated?'live':`live/${user.id}`),presence.then(()=>store.get('status')),store.get('legacyPrivateKeys'),elevated?store.get('examHidden/'+user.uid):null,store.get('drive/videos'),store.get('drive/setup/folders/watermark')
   ]);
   await expireOwnDrafts(store,user,elevated?attempts?.[user.uid]:attempts);
   const visibleToUser=code=>elevated||!exams?.[code]?.studentHidden;
@@ -112,7 +113,7 @@ async function snapshot(store,user,active=false,accounts){
   const userNames=new Set(users.map(u=>u.username));
   const liveRows=elevated?Object.values(live||{}).flatMap(x=>Object.values(x||{})):Object.values(live||{});
   return {hiddenExamCodes:Object.entries(hidden||{}).filter(([,value])=>value===true).map(([code])=>code),profile:safeUser(user,true),classes:list(catalog?.classes).filter(c=>elevated||mine.includes(String(c.id))),
-    sessions:list(catalog?.sessions).filter(s=>canAccess(user,s)),media:list(catalog?.media).filter(m=>canAccess(user,m)).map(m=>elevated?m:documentForStudent(m)),users,
+    sessions:list(catalog?.sessions).filter(s=>canAccess(user,s)),media:list(catalog?.media).filter(m=>canAccess(user,m)).map(m=>m.driveKey?showVideo(m,videoState?.[m.driveKey],watermark!==false,elevated):elevated?m:documentForStudent(m)),users,
     exams:Object.values(exams||{}).filter(e=>!e.archived && visibleToUser(e.code) && canAccess(user,e,true)).map(e=>elevated?e:publicExam(e)),
     submissions:[...submissions.filter(a=>a.result&&visibleToUser(a.examCode)).map(a=>elevated?{...a.result,gradingKeys:{mcq:a.examSnapshot.mcqKeys||{},tf:a.examSnapshot.tfKeys||{},sa:a.examSnapshot.saKeys||{}}}:studentSubmission(a.result,a.examSnapshot)),...Object.values(legacy||{}).filter(s=>elevated||(String(s.userId)===String(user.id)&&visibleToUser(s.examCode))).map(s=>elevated?{...s,...(legacyKeys?.[s.id]?{gradingKeys:legacyKeys[s.id]}:{})}:studentSubmission(s,legacyKeys?.[s.id]?{...s,mcqKeys:legacyKeys[s.id].mcq,tfKeys:legacyKeys[s.id].tf,saKeys:legacyKeys[s.id].sa}:null))],
     live_exams:Object.fromEntries(liveRows.filter(row=>row&&visibleToUser(row.examCode)).map(s=>[s.sessionKey,s])),status:Object.fromEntries(Object.entries(status||{}).filter(([k])=>userNames.has(k)).map(([k,s])=>[k.toLowerCase(),{state:s?.state==='online'&&Number.isFinite(s.lastChanged)&&Date.now()-s.lastChanged>=0&&Date.now()-s.lastChanged<90000?'online':'offline',lastChanged:s?.lastChanged||0}])),serverTime:Date.now()};
@@ -151,6 +152,15 @@ export async function dispatch(path,body,identity,env,store){
   if(path==='/snapshot'){
     const result=await snapshot(store,user,body.active===true,accounts);
     return body.delta===true?snapshotDelta(result,body.revisions):result;
+  }
+  if(path.startsWith('/drive/'))return driveAction(path,body,user,identity,env,store);
+  if(path==='/documents/publish'||path==='/exam/word/save'){
+    requireAdmin(user);
+    const ticket=await backupTicket(body,path==='/documents/publish'?'pdf':'docx',user,store);
+    const result=await (path==='/documents/publish'?documents(path,body,user,store,validateCatalog):saveWord(body,user,store,validateExam));
+    if(ticket)try{await activateBackup(ticket,store);result.backupQueued=true;}
+    catch{result.backupQueued=false;}
+    return result;
   }
   if(path.startsWith('/documents/'))return documents(path,body,user,store,validateCatalog);
   if(path.startsWith('/social/'))return social(path,body,user,accounts,store);
@@ -204,7 +214,10 @@ export async function dispatch(path,body,identity,env,store){
     requireAdmin(user);requireValue(['classes','sessions','media'].includes(body.kind));
     const rows=validateCatalog(body.kind,body.rows);
     const current=await store.request(`catalog/${body.kind}`);requireValue(body.etag===current.etag,'Dữ liệu đã được thay đổi. Hãy tải lại.',409);
-    if(body.kind==='media')guardCatalog(rows,current.value);
+    if(body.kind==='media'){
+      guardCatalog(rows,current.value);
+      await prepareVideos(rows,current.value,user,identity,env,store);
+    }
     await store.put(`catalog/${body.kind}`,rows,current.etag);
     if(body.kind==='media')await discardRemoved(store,current.value,rows);
     return {ok:true};
@@ -272,7 +285,6 @@ export async function dispatch(path,body,identity,env,store){
     });
     return {exam:root.exams[code],graded,active,skipped};
   }
-  if(path==='/exam/word/save')return saveWord(body,user,store,validateExam);
   if(path==='/exam/word/read')return readWord(body,user,store,accounts);
   if(path==='/exam/save') {
     requireAdmin(user);const e=validateExam(body.exam);const current=await store.get(`exams/${e.code}`);
@@ -380,20 +392,39 @@ export function createHandler({identityVerifier=verifyIdentity,storeFactory=env=
     try{
       requireValue(!origin||allowed.includes(origin),'Nguồn yêu cầu không được phép.',403);
       if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
-      if(new URL(request.url).pathname==='/health')return reply({service:'BioBling',wordExams:true,essayGrading:true,customScoring:true,examPublication:true,documentReader:true,fastReader:true,maintenance:env.RELEASE_ENABLED!=='true'});
+      if(new URL(request.url).pathname==='/health')return reply({service:'BioBling',wordExams:true,essayGrading:true,customScoring:true,examPublication:true,documentReader:true,fastReader:true,driveSync:!!env.BIOBLING_DRIVE_EMAIL,maintenance:env.RELEASE_ENABLED!=='true'});
       requireValue(request.method==='POST','Phương thức không hợp lệ.',405);
       const token=request.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1];
+      const path=new URL(request.url).pathname;
+      if(path==='/drive/bridge'){
+        requireValue(env.RELEASE_ENABLED==='true'&&token?.length===72,'Không có quyền kết nối.',403);
+        const chunks=request.body?.getReader(),decoder=new TextDecoder();
+        let raw='';
+        while(chunks){
+          const {done,value}=await chunks.read();if(done)break;
+          if(value.byteLength>8192||raw.length+value.byteLength>8192){await chunks.cancel();throw new HttpError(413,'Yêu cầu quá lớn.');}
+          raw+=decoder.decode(value,{stream:true});
+        }
+        raw+=decoder.decode();
+        let body;try{body=JSON.parse(raw);}catch{throw new HttpError(400,'Dữ liệu không hợp lệ.');}
+        requireValue(object(body));
+        return reply(await driveBridge(body,token,env,storeFactory(env)));
+      }
       const identity=await identityVerifier(token,env.FIREBASE_PROJECT);
       requireValue(env.RELEASE_ENABLED==='true'||identity.uid===env.OWNER_UID,'Hệ thống đang bảo trì.',503);
       if(env.API_RATE_LIMITER){const limit=await env.API_RATE_LIMITER.limit({key:identity.uid});requireValue(limit.success,'Bạn thao tác quá nhanh. Vui lòng thử lại sau một phút.',429);}
-      const path=new URL(request.url).pathname;
       const store=storeFactory(env);
-      if(path==='/documents/publish')requireAdmin(uidUser(await store.get('accounts'),identity.uid));
-      const limit=path==='/documents/publish'?10100000:path==='/exam/word/save'?2400000:400000;
+      if(path==='/documents/publish'||path==='/drive/part')requireAdmin(uidUser(await store.get('accounts'),identity.uid));
+      const limit=path==='/drive/part'?4250000:path==='/documents/publish'?10100000:path==='/exam/word/save'?2400000:400000;
       const reader=request.body?.getReader();let raw='',size=0;const decoder=new TextDecoder();
       if(reader)for(;;){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit){await reader.cancel();throw new HttpError(413,'Dữ liệu quá lớn.');}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();
       let body;try{body=JSON.parse(raw);}catch{throw new HttpError(400,'Dữ liệu không hợp lệ.');}requireValue(object(body));
-      const result=await dispatch(path,body,identity,env,store);return reply(result);
+      const result=await dispatch(path,body,identity,env,store);
+      if(env.BIOBLING_DRIVE_EMAIL&&(path==='/users'||path==='/users/link'||path==='/catalog'&&body.kind!=='sessions')){
+        // Polling also performs a periodic full check if the change signal fails.
+        await markDrive(store).catch(()=>{});
+      }
+      return reply(result);
     }catch(e){return reply({error:e instanceof HttpError?e.message:'Không thể xử lý yêu cầu. Vui lòng thử lại.'},e instanceof HttpError?e.status:500);}
   };
 }

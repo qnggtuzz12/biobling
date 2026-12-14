@@ -1,0 +1,146 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {createHandler} from '../src/worker.mjs';
+
+const folder={backup:'privateArchive001',playback:'classVideos002',watermark:true};
+const user=(uid,role='student',classes=[])=>({id:uid,uid,username:uid,email:uid+'@example.com',fullName:uid,role,status:'approved',classIds:classes,classId:classes[0]||''});
+const staff=user('owner','admin'),teacher=user('teacher','admin'),alice=user('alice','student',['a','b']),bob=user('bob','student',['b']);
+const env={RELEASE_ENABLED:'true',BIOBLING_DRIVE_EMAIL:staff.email};
+const video={id:'classvideo',type:'drive_video',classIds:['a'],title:'Bài giảng',url:'https://drive.google.com/file/d/sourcePrivateVideo/view'};
+function setup(){
+  const data={accounts:structuredClone({owner:staff,teacher,alice,bob}),catalog:{media:[],classes:[{id:'a',name:'Lớp 10'},{id:'b',name:'Lớp 11'}]}};
+  const store={
+    async get(path){return structuredClone(path.split('/').reduce((p,k)=>p?.[k],data)??null);},
+    async put(path,value){const parts=path.split('/'),last=parts.pop();let p=data;for(const key of parts)p=p[key]??={};if(value===null)delete p[last];else p[last]=structuredClone(value);return value;},
+    async patch(path,value){return this.put(path,{...await this.get(path),...value});},
+    async putSilent(path,value){return this.put(path,value);},
+    async transaction(path,fn){return this.put(path,await fn(await this.get(path)));},
+    async request(path){return {value:await this.get(path),etag:'v'};}
+  };
+  const handler=createHandler({identityVerifier:async uid=>({uid,email:uid+'@example.com'}),storeFactory:()=>store});
+  const call=async(path,body={},uid='owner')=>{
+    const res=await handler(new Request('https://local.test/'+path,{method:'POST',headers:{Authorization:'Bearer '+uid},body:JSON.stringify(body)}),env);
+    const result=await res.json();
+    if(!res.ok)throw Object.assign(Error(result.error),{status:res.status});
+    return result;
+  };
+  const token=crypto.randomUUID()+crypto.randomUUID();
+  const bridge=(op,body={})=>call('drive/bridge',{op,owner:staff.email,...body},token);
+  const connect=async()=>{const {code}=await call('drive/pair',folder);await bridge('connect',{code});return code;};
+  const save=(rows,uid='teacher')=>call('catalog',{kind:'media',rows,etag:'v'},uid);
+  return {data,call,token,bridge,connect,save};
+}
+const forbid=p=>assert.rejects(p,e=>e.status===403);
+test('only the designated admin can pair, change folders or inspect status. One-time codes cannot be replayed',async()=>{
+  const {call,bridge,connect,token}=setup();
+  await forbid(call('drive/settings',{},'alice'));
+  for(const op of ['drive/pair','drive/options','drive/retry','drive/unpair'])await forbid(call(op,folder,'teacher'));
+  await assert.rejects(call('drive/pair',{...folder,backup:folder.playback}));
+  const code=await connect();await forbid(bridge('connect',{code}));
+  await forbid(bridge('poll',{owner:'teacher@example.com'}));
+  await forbid(call('drive/bridge',{op:'poll',owner:staff.email},'x'.repeat(72)));
+  const cfg=await call('drive/settings');
+  assert(cfg.connected&&cfg.canSetup);assert.equal(cfg.folders.backup,folder.backup);
+  assert(!JSON.stringify(cfg).includes(token));
+  const other=await call('drive/settings',{},'teacher');
+  assert(!other.canSetup&&other.connected);assert(!other.folders);
+  await call('drive/options',{...folder,backup:'newPrivateArchive'});
+  assert.equal((await call('drive/settings')).folders.backup,folder.backup);
+  const {next}=await bridge('poll');await bridge('checked',{version:next.version});
+  assert.equal((await call('drive/settings')).folders.backup,'newPrivateArchive');
+});
+test('managed videos hide the source and grant only verified approved students across assigned classes',async()=>{
+  const {call,data,bridge,connect,save}=setup();
+  data.accounts.ghost={...user('ghost','student',['a']),uid:''};
+  data.accounts.pending={...user('pending','student',['a']),status:'pending'};
+  await connect();await save([video]);
+  const pending=await call('snapshot',{},'alice');
+  assert(!JSON.stringify(pending).includes('sourcePrivateVideo'));assert.equal(pending.media[0].url,'');
+  const {videos:[task]}=await bridge('poll');
+  assert.deepEqual(task.to,[alice.email]);assert.equal(task.uploader,teacher.email);
+  await bridge('synced',{...task,file:'newPlayVideo001',archive:'privateArchiveFile'});
+  const result=await call('snapshot',{},'alice');
+  assert.match(result.media[0].url,/newPlayVideo001/);
+  assert(!JSON.stringify(result.media).includes('privateArchiveFile'));
+  assert.deepEqual((await call('snapshot',{},'bob')).media,[]);
+  await save([{...video,classIds:['a','b']}]);
+  const [both]=(await bridge('poll')).videos;assert.deepEqual(both.to,[alice.email,bob.email]);
+  await bridge('synced',{...both});await bridge('poll');
+  await call('users',{users:[{...alice,classIds:['b'],classId:'b'}]});
+  assert.deepEqual((await bridge('poll')).videos,[]);
+  await call('users',{users:[{...alice,status:'suspended'}]});
+  assert.deepEqual((await bridge('poll')).videos[0].to,[bob.email]);
+  await save([]);const [remove]=(await bridge('poll')).videos;
+  assert(remove.remove);assert.deepEqual(remove.to,[]);assert.equal(remove.file,'newPlayVideo001');
+  await bridge('synced',remove);assert.deepEqual((await bridge('poll')).videos,[]);
+});
+test('existing videos only convert explicitly and changes do not leak private source links',async()=>{
+  const {call,bridge,connect,save}=setup();
+  await save([video]);await connect();await save([video]);
+  assert.equal((await bridge('poll')).videos.length,0);
+  await save([{...video,enableDrive:true}]);assert.equal((await bridge('poll')).videos.length,1);
+  await assert.rejects(save([{...video,url:'https://example.com/file.mp4'}]));
+  await forbid(call('drive/begin',{},'alice'));
+});
+test('original PDF from another teacher stays private, queues only after publish, and clears after a verified receipt',async()=>{
+  const {call,bridge,connect,data}=setup();await connect();
+  const input=Buffer.from('%PDF-1.4\n0123456789\n%%EOF'),digest=createHash('sha256').update(input).digest('hex');
+  const {key}=await call('drive/begin',{kind:'pdf',title:'Original.pdf',size:input.length,digest},'teacher');
+  const body={key,part:0,data:input.toString('base64')};
+  await assert.rejects(call('drive/part',body));
+  await call('drive/part',body,'teacher');
+  assert.equal((await bridge('poll')).files.length,0);
+  const publish={item:{id:'paper1',type:'drive_doc',allowDownload:false,title:'Tài liệu',url:'',classIds:['a']},pages:['/9j/'+btoa('original test image bytes here')],editing:false,driveTicket:key};
+  const result=await call('documents/publish',publish,'teacher');assert(result.backupQueued);
+  assert.equal((await bridge('poll')).files[0].digest,digest);
+  assert.equal((await bridge('read',{key,part:0})).data,body.data);
+  const student=JSON.stringify(await call('snapshot',{},'alice'));
+  assert(!student.includes(body.data)&&!student.includes(key)&&!student.includes(folder.backup));
+  await bridge('stored',{key,file:'receiptFile001'});
+  assert(!data.driveChunks[key]);assert.equal((await call('drive/settings')).saved,1);
+});
+test('Google connector grants and revokes access on its own playback copy only',()=>{
+  const files={},actions=[];
+  const meta=(id,owner=staff.email)=>({id,owners:[{emailAddress:owner}],permissions:[{role:'owner'}],capabilities:{canShare:true,canCopy:true},mimeType:'application/vnd.google-apps.folder'});
+  for(const id of [folder.backup,folder.playback])files[id]=meta(id);
+  files.source={...meta('source',teacher.email),mimeType:'video/mp4',name:'Clip.mp4'};
+  const Drive={Files:{get:id=>files[id],list:()=>({files:[]}),copy:(opts,id)=>{
+    actions.push(['copy',id]);const file={...meta(opts.name),...opts,mimeType:'video/mp4'};files[file.id]=file;return file;
+  }},Permissions:{create:(p,id,opts)=>{assert.equal(opts.sendNotificationEmail,false);actions.push(['grant',id,p.emailAddress]);files[id].permissions.push({...p,id:'readerId'});},remove:(id,key)=>actions.push(['remove',id,key])}};
+  const src=readFileSync(new URL('../../drive-connector.gs',import.meta.url),'utf8').replace('__BB_PAIR__',JSON.stringify({owner:staff.email}));
+  const ctx=vm.createContext({Drive});vm.runInContext(src,ctx);
+  const job={key:crypto.randomUUID(),folder:folder.playback,title:'PlayCopy',source:'source',uploader:teacher.email,to:[alice.email]};
+  ctx.syncVideo_(job,folder);assert.equal(files.PlayCopy.copyRequiresWriterPermission,true);
+  ctx.syncVideo_({...job,remove:true},folder);
+  assert.deepEqual(actions,[['copy','source'],['copy','Clip.mp4'],['grant','PlayCopy',alice.email],['remove','PlayCopy','readerId']]);
+  files[folder.backup].permissions.push({type:'anyone',role:'reader'});
+  assert.throws(()=>ctx.checkFolders_(folder));
+  assert.throws(()=>ctx.syncVideo_({...job,file:'',archive:'',uploader:alice.email},folder));
+});
+
+test('Word from another instructor queues the original only when published and never places it inside the paper',async()=>{
+  const {call,connect,bridge,data}=setup();await connect();
+  const bytes=Buffer.from('PK\u0003\u0004\0private-instructor-original');
+  const digest=createHash('sha256').update(bytes).digest('hex');
+  const {key}=await call('drive/begin',{kind:'docx',title:'Bài tập.docx',digest,size:bytes.length},'teacher');
+  const publish={creating:true,exam:{code:'WORD_15',title:'Bài 15',targetClassId:'a',targetClassIds:['a'],timeLimit:40,
+    practiceOnly:false,isUnlimited:false,deadline:'',mcqKeys:{1:'A'},tfKeys:{},saKeys:{}},
+    items:[{type:'mc',no:1,body:[{text:'Question'}],options:[...'ABCD'].map(letter=>({letter,body:[{text:letter}]}))}]};
+  await assert.rejects(call('exam/word/save',publish,'teacher'));
+  publish.driveTicket=key;
+  await assert.rejects(call('exam/word/save',publish,'teacher'));
+  await call('drive/part',{key,part:0,data:bytes.toString('base64')},'teacher');
+  assert.equal((await bridge('poll')).files.length,0);
+  await assert.rejects(call('exam/word/save',publish,'owner'));
+  assert.equal((await call('exam/word/save',publish,'teacher')).backupQueued,true);
+  const job=(await bridge('poll')).files[0];
+  assert.equal(job.title,'Bài tập.docx');assert.equal(job.digest,digest);
+  assert(!JSON.stringify(data.exams).includes(key));
+  assert.equal((await bridge('read',{key,part:0})).data,bytes.toString('base64'));
+  await bridge('stored',{key,error:'Drive full'});assert.equal((await bridge('poll')).files.length,0);
+  await call('drive/retry');assert.equal((await bridge('poll')).files[0].key,key);
+  await bridge('stored',{key,file:'docxReceipt01'});assert(!data.driveChunks[key]);
+});

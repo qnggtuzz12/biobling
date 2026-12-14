@@ -8,3 +8,5 @@ firebase-debug.log
 private/
 *service-account*.json
 *backup*.json
+
+server/wrangler.jsonc

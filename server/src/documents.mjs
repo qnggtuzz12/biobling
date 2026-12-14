@@ -111,6 +111,7 @@ async function publish(store,body,validateCatalog){
   const current=await store.request('catalog/media');
   const rows=list(current.value);
   const old=rows.find(m=>String(m.id)===mediaId);
+  requireValue(!old?.driveKey,'Không thể đổi video riêng tư thành tài liệu.');
   requireValue(editing?old&&(old.updatedAt||'')===body.expectedUpdatedAt&&(old.documentKey||'')===body.expectedKey:!old,modified,409);
   if(pages!==undefined){
     requireValue(Array.isArray(pages)&&pages.length>=1&&pages.length<=120,'Hãy chọn PDF từ 1 đến 120 trang.');

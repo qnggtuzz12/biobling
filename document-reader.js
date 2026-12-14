@@ -22,6 +22,7 @@ window.DocumentReader=(()=>{
     const {box,choice,url,type,file}=fields(form);
     const item=activeForms.get(form);
     const doc=type.value==='drive_doc',on=enabled(form);
+    globalThis.BioDrive?.syncForm(form,item);
     box.hidden=!doc;
     box.querySelector('.doc-source').hidden=!on;
     box.querySelector('.doc-remove').hidden=!file.files.length;
@@ -46,7 +47,7 @@ window.DocumentReader=(()=>{
     file.value='';
     const reimport=form.querySelector('.doc-reimport input');
     if(reimport)reimport.checked=false;
-    type.disabled=!!item?.documentKey;
+    type.disabled=!!(item?.documentKey||item?.driveKey);
     const old=!!item&&!item.documentKey&&item.type==='drive_doc';
     choice.querySelector('[value=legacy]').hidden=!old;
     choice.value=old?'legacy':item?.allowDownload===true?'download':'view';
@@ -128,10 +129,12 @@ window.DocumentReader=(()=>{
       if(!same){
         progress(local?'Đang đọc PDF…':'Đang lấy bản PDF từ Google…');
         const bytes=local?new Uint8Array(await local.arrayBuffer()):decode((await BioBling.call('/documents/source',{url:item.url})).pdf);
-        check();body.pages=await render(bytes,progress,check);
+        check();body.pages=await render(api.driveSync?bytes.slice():bytes,progress,check);
+        if(api.driveSync)body.driveTicket=await BioDrive.stage('pdf',local?.name||item.title+'.pdf',bytes,progress,check);
       }
       progress('Đang lưu bản đọc và quyền tải…');
-      await BioBling.call('/documents/publish',body);
+      const saved=await BioBling.call('/documents/publish',body);
+      if(saved?.backupQueued===false)safeAlert('Tài liệu đã đăng nhưng bản gốc chưa vào hàng đợi sao lưu. Hãy giữ lại tệp và báo quản trị viên.');
       check();await BioBling.refresh({after:true});check();
       message(form);
     }finally{

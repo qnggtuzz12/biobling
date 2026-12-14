@@ -49,7 +49,7 @@ window.BioBling = (() => {
     if(currentEpoch!==epoch||auth.currentUser!==user)throw Error('Phiên đăng nhập đã thay đổi.');
     const controller=new AbortController(),abort=()=>controller.abort();let timedOut=false;
     requests.add(controller);options.signal?.addEventListener('abort',abort,{once:true});if(options.signal?.aborted)abort();
-    const timeout=setTimeout(()=>{timedOut=true;controller.abort();},path==='/documents/publish'?100000:path==='/exam/regrade'||path.startsWith('/documents/')?60000:20000);
+    const timeout=setTimeout(()=>{timedOut=true;controller.abort();},path==='/documents/publish'||path==='/drive/part'?100000:path==='/exam/regrade'||path.startsWith('/documents/')?60000:20000);
     try{
       const response=await fetch(apiBase()+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body),cache:'no-store',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
       let result;

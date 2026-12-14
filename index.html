@@ -3044,10 +3044,12 @@
               <div style="background:#fff;border:1px solid var(--line);border-radius:18px;padding:18px;margin-top:14px;">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                   <span class="tag session-badge" id="currentVideoSessionBadge">Chuyên đề</span>
-                  <a id="btnOpenExternalVideo" href="#" target="_blank" rel="noopener noreferrer" class="text-btn" style="display:inline-flex;align-items:center;gap:4px;">
-                    Mở toàn màn hình trên Drive ↗
-                  </a>
+                  <div class="bb-video-tools">
+                    <a id="btnOpenExternalVideo" target="_blank" rel="noopener noreferrer" class="text-btn" style="display:none">Tệp gốc ↗</a>
+                    <button type="button" id="bbVideoFull" class="text-btn" hidden>Toàn màn hình</button>
+                  </div>
                 </div>
+                <p id="bbVideoHelp" hidden></p>
                 <h2 id="currentVideoTitle" style="font-size:18px;color:#173d2e;margin:0 0 6px;">Chưa chọn video</h2>
                 <p id="currentVideoNote" style="font-size:13px;color:#657f72;margin:0;line-height:1.6;"></p>
               </div>
@@ -3101,6 +3103,7 @@
               <p>Tổ chức lớp học, thiết kế lộ trình buổi học độc lập cho từng lớp và phân phối video / tài liệu trực quan.</p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="bbDriveSetup" class="secondary" hidden><i class="fa-brands fa-google-drive" aria-hidden="true"></i> Google Drive</button>
               <button type="button" class="secondary" onclick="openApprovalModal()">
                 <i class="fa-solid fa-user-check"></i> Duyệt Học Viên Mới
               </button>
@@ -4413,7 +4416,7 @@
       }
       if(commentVideoId){
         const item=catalog.get(commentVideoId);
-        if(item?.type!=='drive_video'||!canUserAccessMedia(item)||safeWebUrl(item.url)!==document.getElementById('btnOpenExternalVideo').getAttribute('href'))clearVideoPlayer();
+        if(item?.type!=='drive_video'||!canUserAccessMedia(item)||(currentVideoSource&&safeWebUrl(item.url)!==currentVideoSource))clearVideoPlayer();
       }
       requestView('class_admin','documents','videos','dashboard');
     });
@@ -9023,7 +9026,9 @@
     }
 
     let commentVideoId=null,commentLoadVersion=0,commentSendVersion=0,lastCommentsRead=0;
+    let currentVideoSource='';
     function clearVideoPlayer(){
+      currentVideoSource='';window.BioDrive?.exitVideo();
       commentLoadVersion++;commentSendVersion++;commentVideoId=null;lastCommentsRead=0;
       document.getElementById('driveVideoContainer').replaceChildren();
       document.getElementById('videoCommentList').replaceChildren();
@@ -9099,7 +9104,7 @@
 
       const vids = mediaDatabase.filter(m => m.type === 'drive_video' && canUserAccessMedia(m) && isForClass(m, selectedClassId));
       renderMediaSessionToolbar('videoSessionToolbar', vids, currentVidFilter, 'video', selectedClassId);
-      const filtered = vids.filter(v => mediaInSelectedSession(v, currentVidFilter, selectedClassId)&&safeWebUrl(v.url));
+      const filtered = vids.filter(v => mediaInSelectedSession(v, currentVidFilter, selectedClassId)&&(v.driveWaiting||safeWebUrl(v.url)));
 
       if (!filtered.length) {
         clearVideoPlayer();
@@ -9115,7 +9120,7 @@
       const loadVid = (v) => {
         if (!v) return;
         const url=safeWebUrl(v.url);
-        if(!url){
+        if(!url&&!v.driveWaiting){
           clearVideoPlayer();player.textContent='Liên kết video không hợp lệ.';
           return;
         }
@@ -9134,14 +9139,8 @@
         setElText('currentVideoTitle', v.title);
         setElText('currentVideoNote', `${v.note || 'Video bài giảng chính thức.'}${v.deadline ? ` • Hạn: ${formatDeadline(v.deadline)}` : ''}`);
         setElText('currentVideoSessionBadge', sessionTitleForMedia(v, selectedClassId));
-        document.getElementById('btnOpenExternalVideo').href = url;
-        document.getElementById('btnOpenExternalVideo').style.display = 'inline-flex';
-        const videoSrc=convertToDrivePreviewUrl(url);
-        if(player.querySelector('iframe')?.getAttribute('src')!==videoSrc){
-          const frame=document.createElement('iframe');
-          frame.title=v.title||'Video bài giảng';frame.allowFullscreen=true;
-          frame.src=videoSrc;player.replaceChildren(frame);
-        }
+        currentVideoSource=url||'';
+        BioDrive.play(v,currentVideoSource);
       };
       loadVid(filtered.find(v=>String(v.id)===commentVideoId)||filtered[0]);
       if(reuseMediaView(playlist,currentVidClassFilter,currentVidFilter)&&playlist.querySelector('.playlist-item'))return;
@@ -9815,7 +9814,7 @@
           await commitRtdbList('media', rows => rows.map(item=>{
             if (item.id !== id) return item;
             found = true;
-            return {...item,...patch};
+            return {...item,...patch,...(e.target.querySelector('.bb-drive-convert')?.checked?{enableDrive:true}:{})};
           }));
           if (!found) throw new Error('Không còn tìm thấy học liệu trên Firebase.');
         }
@@ -10269,6 +10268,7 @@
           for(const key of [AUTH_STORAGE_KEY,SESSION_STORAGE_KEY,CLASSES_STORAGE_KEY,SESSIONS_STORAGE_KEY,MEDIA_STORAGE_KEY])safeStorage.removeItem(key);
           accountStarting=false;checkAuthSession();if(p)showAuthNotice(p.status==='pending'?'Đã đăng nhập Google. Tài khoản đang chờ giảng viên duyệt hoặc liên kết hồ sơ cũ.':'Tài khoản hiện bị tạm khóa. Hãy liên hệ giảng viên.',false);
         }else if(!was||was.id!==currentUser.id||was.uid!==currentUser.uid||was.role!==currentUser.role){
+          window.BioDrive?.account();
           const uid=currentUser.uid;
           accountStarting=true;
           loadPrivateNotes();
@@ -10296,6 +10296,7 @@
   </script>
 <script src="member-profile.js"></script>
 <script src="social-client.js"></script>
+<script src="drive-client.js"></script>
 <script src="document-reader.js"></script>
 </body>
 </html>
