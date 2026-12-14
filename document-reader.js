@@ -68,6 +68,26 @@ window.DocumentReader=(()=>{
     }
     message(form);sync(form);
   }
+  const snapshot=(canvas,quality)=>new Promise((resolve,reject)=>{
+    canvas.toBlob(blob=>{
+      if(blob?.type==='image/jpeg'&&blob.size)resolve(blob);
+      else reject(Error('Không tạo được ảnh trang PDF. Hãy thử lại.'));
+    },'image/jpeg',quality);
+  });
+  async function encodePage(canvas,budget){
+    const encodedLength=blob=>4*Math.ceil(blob.size/3);
+    let blob=await snapshot(canvas,0.86);
+    if(encodedLength(blob)>Math.max(budget,145000)||encodedLength(blob)>1500000)
+      blob=await snapshot(canvas,0.73);
+    if(encodedLength(blob)>1500000)throw Error('Bản đọc quá lớn. Hãy chia PDF thành nhiều phần nhỏ hơn.');
+    const bytes=new Uint8Array(await blob.arrayBuffer());
+    if(bytes.toBase64)return bytes.toBase64();
+    let result='';
+    // The chunk length is divisible by three, so it only pads the last chunk.
+    for(let i=0;i<bytes.length;i+=12288)
+      result+=btoa(String.fromCharCode(...bytes.subarray(i,i+12288)));
+    return result;
+  }
   // No PDF parser is loaded while browsing the catalog or viewing a document.
   async function render(bytes,progress,check){
     if(bytes.byteLength>15*1024*1024)throw Error('Tệp vượt 15 MB. Hãy chia nhỏ tài liệu.');
@@ -91,10 +111,9 @@ window.DocumentReader=(()=>{
         if(!(canvas.width>0&&canvas.height>0))throw Error('Trang '+n+' có kích thước không hợp lệ.');
         await page.render({canvas,canvasContext:canvas.getContext('2d',{alpha:false}),viewport,background:'#fff'}).promise;
         const budget=(10000000-size)/(doc.numPages-n+1);
-        let image=canvas.toDataURL('image/jpeg',0.86).split(',')[1];
-        if(image.length>Math.max(budget,145000)||image.length>1500000)
-          image=canvas.toDataURL('image/jpeg',0.73).split(',')[1];
-        if(!image||image.length>1500000||(size+=image.length)>10000000)throw Error('Bản đọc quá lớn. Hãy chia PDF thành nhiều phần nhỏ hơn.');
+        const image=await encodePage(canvas,budget);
+        check();
+        if((size+=image.length)>10000000)throw Error('Bản đọc quá lớn. Hãy chia PDF thành nhiều phần nhỏ hơn.');
         pages.push(image);page.cleanup();
       }
       return pages;
@@ -135,7 +154,8 @@ window.DocumentReader=(()=>{
       progress('Đang lưu bản đọc và quyền tải…');
       const saved=await BioBling.call('/documents/publish',body);
       if(saved?.backupQueued===false)safeAlert('Tài liệu đã đăng nhưng bản gốc chưa vào hàng đợi sao lưu. Hãy giữ lại tệp và báo quản trị viên.');
-      check();await BioBling.refresh({after:true});check();
+      progress('Đã đăng · Đang cập nhật danh sách…');
+      await BioBling.refresh({after:true});check();
       message(form);
     }finally{
       locked.forEach(el=>el.disabled=false);
@@ -349,7 +369,10 @@ window.DocumentReader=(()=>{
   function matches(item){
     if(active)return item.documentKey===active.ref.documentKey&&item.allowDownload===active.allowed&&
       item.type==='drive_doc'&&active.updatedAt===item.updatedAt&&active.account===owner();
-    return !item.documentKey&&safeWebUrl(item.url)===$('btnDocViewerNewTab').getAttribute('href');
+    const source=safeWebUrl(item.url);
+    if(item.documentKey||!source)return false;
+    const expected=globalThis.BioDrive?.forAccount(source)??source;
+    return expected===$('btnDocViewerNewTab').getAttribute('href');
   }
   function open(item){
     if(!canRead(item))return;

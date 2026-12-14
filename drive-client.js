@@ -4,7 +4,7 @@ window.BioDrive=(()=>{
   const $=id=>document.getElementById(id);
   const admin=()=>currentUser?.status==='approved'&&currentUser.role==='admin'?currentUser.uid:null;
   const button=$('bbDriveSetup');
-  const forms=new WeakMap();
+  const forms=new WeakMap(),accessRequests=new WeakMap();
   let cfg=null,panel=null,session=0,expiry,version=0;
   const ensure=(user,epoch)=>{
     if(!user||admin()!==user||epoch!==session)throw Error('Phiên đăng nhập đã thay đổi.');
@@ -530,6 +530,8 @@ window.BioDrive=(()=>{
   }
   function clearHelp(el){
     if(!el)return;
+    accessRequests.get(el)?.abort();
+    accessRequests.delete(el);
     el.replaceChildren();el.hidden=true;
   }
   function accessHelp(el,mediaId,url,frame,video=false){
@@ -546,11 +548,15 @@ window.BioDrive=(()=>{
     summary.textContent='Không xem được?';
     detail.append(summary,hint,retry);
     el.classList.add('bb-access');el.append(label,detail);el.hidden=false;
-    const live=()=>session===epoch&&label.isConnected&&frame.isConnected&&currentUser?.email===address;
     const check=async force=>{
+      if(session!==epoch||!label.isConnected||!frame.isConnected||currentUser?.email!==address)return;
+      accessRequests.get(el)?.abort();
+      const controller=new AbortController();
+      accessRequests.set(el,controller);
+      const live=()=>accessRequests.get(el)===controller&&session===epoch&&label.isConnected&&frame.isConnected&&currentUser?.email===address;
       retry.disabled=true;label.textContent=address+' · Đang kiểm tra quyền…';
       try{
-        const result=await BioBling.call('/drive/my-access',{mediaId:String(mediaId),retry:force});
+        const result=await BioBling.call('/drive/my-access',{mediaId:String(mediaId),retry:force},{signal:controller.signal});
         if(!live())return;
         const state={granted:result.scope==='folder'?'Đã có quyền thư mục':'Đã được cấp quyền tệp',
           pending:'Chờ Drive xác nhận',problem:'Chưa xác nhận được quyền. Hãy báo giảng viên.',
@@ -559,7 +565,10 @@ window.BioDrive=(()=>{
         if(force&&['granted','pending','problem'].includes(result.status))label.textContent+=' · Đã yêu cầu kiểm tra lại ở lượt đồng bộ tiếp theo.';
         if(force&&result.status==='granted'&&!video)frame.src=frame.src;
       }catch{if(live())label.textContent=address+' · Chưa kiểm tra được quyền Drive';}
-      finally{if(live())retry.disabled=false;}
+      finally{
+        if(live())retry.disabled=false;
+        if(accessRequests.get(el)===controller)accessRequests.delete(el);
+      }
     };
     retry.onclick=()=>check(true);check(false);
   }

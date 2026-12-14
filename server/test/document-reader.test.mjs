@@ -18,7 +18,8 @@ function setup({saveData=false}={}){
   const calls=[],timers=new Map();
   const ctx={
     document,window:{},currentUser:{id:4,uid:'alice',role:'student',status:'approved',classIds:['c']},
-    navigator:{connection:{saveData}},innerWidth:1200,innerHeight:900,AbortController,queueMicrotask,
+    navigator:{connection:{saveData}},innerWidth:1200,innerHeight:900,AbortController,queueMicrotask,URL,
+    safeWebUrl:value=>value?new URL(value).href:'',
     setTimeout:(fn,delay)=>{timers.set(fn,delay);return fn;},clearTimeout:fn=>timers.delete(fn),
     Image:function(){const img=document.createElement('img');img.decode=async()=>{};return img;},
     rowsById:rows=>new Map(rows.map(x=>[x.id,x])),mediaDatabase:[item],openMediaId:null,
@@ -27,7 +28,7 @@ function setup({saveData=false}={}){
       calls.push({path,body,signal,resolve:()=>resolve({image:'dGVzdA=='}),reject});
     })}
   };
-  vm.runInNewContext(source,ctx);
+  vm.runInNewContext(source.replace('return {setup,enabled,open,save,','return {encodePage,setup,enabled,open,save,'),ctx);
   const api=ctx.window.DocumentReader;
   const tick=delay=>{for(const [fn,ms] of [...timers])if(ms===delay){timers.delete(fn);fn();}};
   el('documents').classList.add('active');
@@ -89,4 +90,33 @@ test('data saver loads only manually requested pages',async()=>{
   warm();assert.equal(calls.length,0);
   api.open(item);calls[0].resolve();await flush();tick(65);
   assert.equal(calls.length,1);api.close();
+});
+
+test('a Google Drive preview stays open for the same source and closes for a changed source or account',()=>{
+  const {api,ctx,el}=setup();
+  const url='https://drive.google.com/file/d/sample/view?resourcekey=key';
+  ctx.BioDrive={forAccount:value=>{
+    const link=new URL(value);link.searchParams.set('authuser',ctx.currentUser.uid+'@example.com');return link.href;
+  }};
+  const item={id:'legacy',type:'drive_doc',url}, link=el('btnDocViewerNewTab');
+  link.setAttribute('href',ctx.BioDrive.forAccount(url));
+  assert.equal(api.matches(item),true);
+  assert.equal(api.matches({...item,url:url.replace('/sample/','/other/')}),false);
+  ctx.currentUser.uid='bob';
+  assert.equal(api.matches(item),false);
+  delete ctx.BioDrive;
+  link.setAttribute('href',url);
+  assert.equal(api.matches(item),true);
+});
+test('PDF page encoding picks the smaller JPEG when it exceeds budget and rejects non-JPEG or oversized data', async()=>{
+  const {ctx,api}=setup();
+  ctx.btoa=s=>Buffer.from(s,'latin1').toString('base64');
+  const qualities=[];
+  const jpeg=(size,type='image/jpeg')=>new Blob([Buffer.alloc(size,255)],{type});
+  const canvas={toBlob(cb,type,quality){assert.equal(type,'image/jpeg');qualities.push(quality);setImmediate(()=>cb(jpeg(quality===0.86?150000:15000)));}};
+  const result=await api.encodePage(canvas,100000);
+  assert.deepEqual(qualities,[0.86,0.73]);
+  assert.equal(result,Buffer.alloc(15000,255).toString('base64'));
+  await assert.rejects(api.encodePage({toBlob:cb=>cb(jpeg(1,'image/png'))},100000),/Không tạo được/);
+  await assert.rejects(api.encodePage({toBlob:cb=>cb(jpeg(1200000))},100000),/quá lớn/);
 });
