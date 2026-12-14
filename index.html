@@ -4036,6 +4036,7 @@
           <button type="button" aria-label="Đóng tài liệu" style="border:0;background:#f1f2ed;color:#557463;width:32px;height:32px;border-radius:8px;font-size:16px;font-weight:700;" onclick="closeDocViewer()">✕</button>
         </div>
       </div>
+      <div id="bbDocHelp" class="bb-access" hidden></div>
       <div id="docProgress" hidden role="status"><progress aria-label="Đang tải tài liệu"></progress><span></span></div>
       <section id="bbReader" hidden aria-label="Trình đọc tài liệu">
         <div class="reader-bar">
@@ -7768,10 +7769,11 @@
       const iframe = document.getElementById('docViewerIframe');
       setElText('docViewerTitle', title || "Xem Tài Liệu");
       const newTabBtn = document.getElementById('btnDocViewerNewTab');
-      if (newTabBtn) newTabBtn.href = rawUrl;
+      const accountUrl=mediaId?BioDrive.forAccount(rawUrl):rawUrl;
+      if (newTabBtn) newTabBtn.href = accountUrl;
 
       openMediaId=mediaId;
-      const previewUrl = convertToDrivePreviewUrl(rawUrl);
+      const previewUrl = mediaId?BioDrive.forAccount(convertToDrivePreviewUrl(rawUrl),rawUrl):convertToDrivePreviewUrl(rawUrl);
       modal.classList.add('open');
       document.body.style.overflow = 'hidden';
 
@@ -7795,9 +7797,11 @@
       },180);
       frame.src=previewUrl;
       iframe.replaceWith(frame);
+      BioDrive.accessHelp(document.getElementById('bbDocHelp'),mediaId,rawUrl,frame);
     }
 
     function closeDocViewer() {
+      window.BioDrive?.clearHelp(document.getElementById('bbDocHelp'));
       window.DocumentReader?.close();
       openMediaId=null;
       document.getElementById('btnDocViewerNewTab')?.removeAttribute('href');

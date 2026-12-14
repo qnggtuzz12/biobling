@@ -1,4 +1,4 @@
-import {admin,assigned,classesOf,HttpError,id,list,object,requireAdmin,requireValue,text} from './domain.mjs';
+import {admin,assigned,canAccess,classesOf,HttpError,id,list,object,requireAdmin,requireValue,text} from './domain.mjs';
 import {configureSource,dueSource,importClass} from './drive-import.mjs';
 import {contentVersion} from './conditional.mjs';
 
@@ -46,7 +46,42 @@ async function status(store,env,user,identity){
     error:cfg.error||'',saved:cfg.saved||0,pending:list(jobs).filter(x=>x.ready).length,
     videos:list(videos).filter(v=>v.file).length,problems:failed.slice(0,12).map(v=>({title:v.title,error:v.error}))};
 }
+// Return only the current student's own grant. The catalog, source index and
+// verified Google identity determine the file, class and address on the server.
+async function myAccess(body,user,identity,env,store){
+  const address=email(identity.email);
+  requireValue(user.status==='approved'&&user.role==='student'&&user.uid===identity.uid&&
+    identity.email_verified===true&&identity.firebase?.sign_in_provider==='google.com'&&
+    validEmail(address)&&email(user.email)===address,invalid,403);
+  const key=id(body.mediaId);
+  const [catalog,cfg,sources]=await Promise.all(['catalog','drive/setup','drive/sources'].map(p=>store.get(p)));
+  const item=list(catalog?.media).find(x=>String(x.id)===key);
+  requireValue(item&&canAccess(user,item)&&['drive_doc','drive_video'].includes(item.type)&&
+    !item.documentKey&&!item.driveKey,invalid,403);
+  const file=sourceId(item.url);
+  if(!file)return {status:'external'};
+  const targets=assigned(item),mine=classesOf(user);
+  const rows=list(sources).filter(s=>s.privateFolder&&s.manageAccess&&mine.includes(s.classId)&&
+    (targets.includes('all')||targets.includes(s.classId))&&list(catalog.classes).some(c=>String(c.id)===s.classId));
+  for(const row of rows){
+    const index=await store.get('drive/sourceFiles/c_'+id(row.classId));
+    if(index?.folder!==row.folder||!list(index.links).some(l=>l.file===file))continue;
+    const scope=row.folderAccess?'folder':'file';
+    const entry=row.folderAccess?'d_'+fileId(row.folder):'f_'+file;
+    const state=await store.get('drive/accessState/'+entry);
+    const online=cfg?.hash&&cfg.owner===ownerAddress(env)&&cfg.accessReader&&(!row.folderAccess||cfg.folderAcl)&&
+      Date.now()-cfg.lastSeen<360000;
+    const seen=state?.active&&(row.folderAccess?list(state.readers).includes(address):list(state.managed).some(m=>m.address===address));
+    if(body.retry===true&&online){
+      const now=Date.now();
+      await store.transaction('drive/accessPriority/'+entry,last=>Number(last)>now-90000?last:now);
+    }
+    return {scope,checked:state?.checked||0,status:!online?'offline':seen?'granted':state?.error?'problem':'pending'};
+  }
+  return {status:'external'};
+}
 export async function driveAction(path,body,user,identity,env,store){
+  if(path==='/drive/my-access')return myAccess(body,user,identity,env,store);
   requireAdmin(user);
   if(path==='/drive/settings')return status(store,env,user,identity);
   if(path==='/drive/begin'||path==='/drive/part')return stage(path,body,user,env,store);
@@ -217,7 +252,7 @@ export async function driveBridge(body,token,env,store){
       await store.patch(cfgPath,{lastSeen:now,folderReader:reader,accessReader,folderAcl});
     if(folderAcl)await enrollGradeTen(store,env);
     if(cfg.next)return {next:cfg.next};
-    const [work,source,access]=await Promise.all([cfg.folders?nextWork(store,cfg,now):{videos:[],files:[],folders:{}},reader?dueSource(store,now):null,accessReader?accessWork(store,now,folderAcl):null]);
+    const [work,source,access]=await Promise.all([cfg.folders?nextWork(store,cfg,now):{videos:[],files:[],folders:{}},reader?dueSource(store,now):null,accessReader?accessWork(store,now,folderAcl,env):null]);
     if(access?.length)work.access=access;
     if(source)work.source=source;return work;
   }
@@ -261,22 +296,36 @@ export async function driveBridge(body,token,env,store){
 
 // Only original, published Drive links in an explicitly enabled class folder.
 // Never grant access to the source of a protected document or a playback copy.
-async function accessWork(store,now,folderAcl){
+async function accessWork(store,now,folderAcl,env){
   const [sources,states]=await Promise.all([store.get('drive/sources'),store.get('drive/accessState')]);
   const enabled=list(sources).filter(s=>s.manageAccess&&s.privateFolder);
   if(!enabled.length&&!states)return [];
-  const [accounts,classes,media,index,retry,cfg]=await Promise.all(['accounts','catalog/classes','catalog/media','drive/sourceFiles','drive/accessRetry',cfgPath].map(p=>store.get(p)));
+  const [accounts,classes,media,index,retry,cfg,priority]=await Promise.all(['accounts','catalog/classes','catalog/media','drive/sourceFiles','drive/accessRetry',cfgPath,'drive/accessPriority'].map(p=>store.get(p)));
+  // Operational signal for the opted-in folder. No names, addresses, IDs
+  // or raw Google errors are written to Worker logs.
+  const watched=enabled.find(s=>s.folder===env.BIOBLING_GRADE_TEN_FOLDER_ACCESS&&s.folder===env.BIOBLING_DRIVE_GRADE_TEN);
+  if(watched){
+    const current=viewers(accounts,classes,{classId:watched.classId});
+    const grant=states?.['d_'+watched.folder],seen=new Set(grant?.active?list(grant.readers):[]);
+    const confirmed=current.filter(address=>seen.has(address)).length;
+    console.log('BB_DRIVE_STATUS acl='+Number(folderAcl)+',enabled='+Number(!!watched.folderAccess)+
+      ',users='+current.length+',confirmed='+confirmed+',failed='+Number(!!grant?.error)+
+      ',age='+(grant?.checked?Math.floor((now-grant.checked)/60000):-1));
+  }
   const wanted=new Map();
   for(const row of enabled){
+    const source=index?.['c_'+row.classId];
     if(row.folderAccess){
       if(!row.folder||[cfg?.folders?.backup,cfg?.folders?.playback,cfg?.next?.backup,cfg?.next?.playback].includes(row.folder))continue;
       if(folderAcl&&list(classes).some(c=>String(c.id)===row.classId)){
         const to=viewers(accounts,classes,{classId:row.classId});
         wanted.set('d_'+row.folder,{file:row.folder,title:row.name,isFolder:true,to});
       }
-      continue;
+      // Keep existing links synchronized while Google confirms the new
+      // folder grant. Revocations still use the current class roster.
+      const folderState=states?.['d_'+row.folder],folderJob=wanted.get('d_'+row.folder);
+      if(!folderJob||folderState?.active&&folderJob.to.every(a=>list(folderState.readers).includes(a)))continue;
     }
-    const source=index?.['c_'+row.classId];
     if(source?.folder!==row.folder||!list(classes).some(c=>String(c.id)===row.classId))continue;
     const links=new Map(list(source.links).map(x=>[x.file,x]));
     const to=viewers(accounts,classes,{classId:row.classId});
@@ -285,6 +334,7 @@ async function accessWork(store,now,folderAcl){
       if(!link||item.documentKey||item.driveKey||!['drive_doc','drive_video'].includes(item.type))continue;
       if(!assigned(item).some(k=>k==='all'||k===row.classId))continue;
       const key='f_'+file;
+      if(row.folderAccess&&!states?.[key])continue;
       const job=wanted.get(key)||{file,title:item.title,root:row.folder,parent:link.parent,sub:link.sub||'',to:[]};
       job.to=[...new Set([...job.to,...to])].sort();
       wanted.set(key,job);
@@ -296,10 +346,16 @@ async function accessWork(store,now,folderAcl){
     const before=states?.[key];
     const job=wanted.get(key)||{file:key.slice(2),title:before.title,isFolder,remove:true,to:[]};
     const revision=await contentVersion([isFolder,job.file,job.to,job.root||'',job.parent||'',job.sub||'',!!job.remove,retry||'']);
-    if(before?.revision===revision&&before.checkAfter>now)continue;
-    queue.push({...job,revision,managed:list(before?.managed)});
+    const requested=priority?.[key]>(before?.checked||0)&&priority[key]>now-600000;
+    const changed=before?.revision!==revision;
+    if(!changed&&!requested&&before.checkAfter>now)continue;
+    const managed=list(before?.managed);
+    const revoking=managed.some(p=>!job.to.includes(p.address));
+    const rank=job.remove||revoking?0:isFolder?1:requested?2:changed?3:4;
+    queue.push({rank,checked:before?.checked||0,job:{...job,revision,managed}});
   }
-  return queue.sort((a,b)=>Number(!!b.isFolder)-Number(!!a.isFolder)||Number(!!b.remove)-Number(!!a.remove)||b.managed.length-a.managed.length).slice(0,6);
+  // An old failing batch must not starve newly approved students.
+  return queue.sort((a,b)=>a.rank-b.rank||a.checked-b.checked).slice(0,6).map(x=>x.job);
 }
 async function accessReceipt(store,body,now){
   const isFolder=body.isFolder===true;

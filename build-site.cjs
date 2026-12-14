@@ -13,7 +13,19 @@ html=html.replace(/data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]{1000,})/g,
 // Preserve source order and classic-script semantics while caching unchanged code.
 html=html.replace(/<style>([\s\S]*?)<\/style>/g,(_,css)=>`<link rel="stylesheet" href="${emitAsset(css,'css')}">`);
 html=html.replace(/<script>([\s\S]*?)<\/script>/g,(_,js)=>`<script src="${emitAsset(js,'js')}"></script>`);
-fs.copyFileSync(path.join(__dirname,'drive-connector.gs'),path.join(out,'drive-connector.txt'));
+const connector=fs.readFileSync(path.join(__dirname,'drive-connector.gs'),'utf8');
+fs.writeFileSync(path.join(out,'drive-connector.txt'),connector);
+// Existing projects retain their private UserProperties and the minute trigger.
+// This public upgrade contains no pairing code and cannot create a connection.
+const upgrade=connector.slice(connector.indexOf('const ENDPOINT =')).replace(/function setupBioBling\(\)\{[\s\S]*?(?=function verifyOwner_)/,'')
+  .replace('Cần chạy setupBioBling trước.', 'Hãy mở đúng dự án đã kết nối BioBling hoặc ghép nối lại từ trang quản trị.')
+  .replace('    if(tasks.next){','    Object.assign(SETUP.options,tasks.folders||{});\n    if(tasks.next){');
+if(!upgrade.startsWith('const ENDPOINT =')||upgrade.includes('SETUP.code')||!upgrade.includes('function syncBioBling()'))throw Error('Check Drive upgrade template');
+fs.writeFileSync(path.join(out,'drive-upgrade.txt'),[
+  '// BioBling · Dán thay mã trong dự án cũ đã kết nối, lưu rồi chạy syncBioBling.',
+  'const SETUP = {owner:Session.getEffectiveUser().getEmail().trim().toLowerCase(),options:{}};',
+  upgrade
+].join('\n'));
 for(const file of ['word-import-preview.js','mature-theme.css','secure-client.js','social-client.js','member-profile.js','profile-themes.js','drive-client.js','document-reader.js']){
  const url=emitAsset(fs.readFileSync(path.join(__dirname,file)),path.extname(file).slice(1));
  html=html.replaceAll(`"${file}"`,`"${url}"`);

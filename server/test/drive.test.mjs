@@ -342,3 +342,55 @@ test('Apps Script changes actual folder reader list and preserves manual shares'
   ctx.syncReaders_(job);assert.equal(job.readers.length,2);assert.equal(job.managed.length,1);
   ctx.syncReaders_({...job,to:[]});assert.equal(permissions.length,1);assert.equal(permissions[0].id,'manual');
 });
+
+test('only verified class members can request a check, never supply a viewer or inspect classmates',async()=>{
+  const {driveAction}=await import('../src/drive.mjs');
+  const {data,store,call,bridge}=setup();
+  const {code}=await call('drive/pair',{foldersOnly:true});
+  await bridge('connect',{code,reader:3});
+  await call('drive/source',{...link,manageAccess:true,privateFolder:true});
+  const {source}=await bridge('poll',{reader:3});
+  await bridge('scan',{...source,groups:[{id:topicID,title:grouping.name,files:[handout]}]});
+  const mediaId=data.catalog.media[0].id;
+  const check=(u,extra={},identity={})=>driveAction('/drive/my-access',{mediaId,...extra},u,
+    {uid:u.uid,email:u.email,email_verified:true,firebase:{sign_in_provider:'google.com'},...identity},env,store);
+  await forbid(check(bob,{retry:true}));
+  await forbid(check(alice,{}, {email:bob.email}));
+  await forbid(check(alice,{}, {email_verified:false}));
+  await forbid(check({...alice,status:'suspended'}));
+  assert.equal((await check(alice)).status,'pending');
+  const {access:[job]}=await bridge('poll',{reader:3});
+  await bridge('access',{...job,managed:[{id:'test1',address:alice.email}]});
+  const result=await check(alice,{retry:true,address:bob.email,file:'arbitraryOtherFile'});
+  assert.deepEqual(result,{status:'granted',checked:result.checked,scope:'file'});
+  const {access:[retry]}=await bridge('poll',{reader:3});
+  assert.deepEqual(retry.to,[alice.email]);assert.equal(retry.file,handout.id);
+  await bridge('access',{...retry,managed:retry.managed});
+  await check(alice,{retry:true});assert(!(await bridge('poll',{reader:3})).access);
+  data.catalog.media[0].documentKey='protected';
+  await forbid(check(alice));
+});
+test('old file grants remain until the folder confirms all approved Gmail addresses',async()=>{
+  const {call,bridge,store,data}=setup();
+  const {code}=await call('drive/pair',{foldersOnly:true});
+  await bridge('connect',{code,reader:3});
+  await call('drive/source',{...link,privateFolder:true,manageAccess:true});
+  const {source}=await bridge('poll',{reader:3});
+  await bridge('scan',{...source,groups:[{id:topicID,title:grouping.name,files:[record]}]});
+  const {access:[job]}=await bridge('poll',{reader:3});
+  await bridge('access',{...job,managed:[{id:'existing1',address:alice.email}]});
+  await bridge('poll',{reader:4});
+  await call('drive/source',{...link,action:'folder',confirmFolder:true,manageAccess:true,privateFolder:true,version:source.version});
+  const first=await bridge('poll',{reader:4});
+  assert(!first.access.some(j=>j.remove));
+  const folderJob=first.access.find(j=>j.isFolder);
+  await bridge('access',{...folderJob,readers:[],error:'Failed'});
+  assert(!(await bridge('poll',{reader:4})).access?.some(j=>j.remove));
+  await bridge('access',{...folderJob,readers:[alice.email]});
+  const next=await bridge('poll',{reader:4});
+  assert(next.access.some(j=>j.remove&&j.file===record.id));
+  const {driveAction}=await import('../src/drive.mjs');
+  const result=await driveAction('/drive/my-access',{mediaId:data.catalog.media[0].id},alice,
+    {...alice,email_verified:true,firebase:{sign_in_provider:'google.com'}},env,store);
+  assert.equal(result.status,'granted');assert.equal(result.scope,'folder');
+});
