@@ -206,20 +206,30 @@ window.DocumentReader=(()=>{
     const controller=new AbortController(),signal=controller.signal;
     const entry={controller,started:Date.now(),loading:true};
     const timeout=setTimeout(()=>controller.abort(),18000);
-    entry.ready=(async()=>{
-      try{
-        const {image}=await BioBling.call('/documents/page',{...ref,page:n},{signal});
-        if(signal.aborted)throw Error('Đã ngừng tải trang.');
-        const picture=new Image();
-        picture.alt='Trang '+n+' / '+count;picture.decoding='async';picture.draggable=false;
-        picture.src='data:image/jpeg;base64,'+image;
-        await picture.decode();
-        if(signal.aborted)throw Error('Đã ngừng tải trang.');
-        entry.picture=picture;
-      }catch(error){entry.error=error;}
-      finally{clearTimeout(timeout);entry.loading=false;}
-      return entry;
+    let picture,abort;
+    const stopped=new Promise((_,reject)=>{
+      abort=()=>{
+        picture?.removeAttribute('src');
+        reject(Error('Đã ngừng tải trang.'));
+      };
+      signal.addEventListener('abort',abort,{once:true});
+    });
+    const fetchAndDecode=(async()=>{
+      const {image}=await BioBling.call('/documents/page',{...ref,page:n},{signal});
+      if(signal.aborted)throw Error('Đã ngừng tải trang.');
+      picture=new Image();
+      picture.alt='Trang '+n+' / '+count;picture.decoding='async';picture.draggable=false;
+      picture.src='data:image/jpeg;base64,'+image;
+      await picture.decode();
+      return picture;
     })();
+    // The deadline also covers token lookup and image decoding, not just fetch.
+    entry.ready=Promise.race([fetchAndDecode,stopped]).then(result=>{
+      if(signal.aborted)throw Error('Đã ngừng tải trang.');
+      entry.picture=result;
+    }).catch(error=>{entry.error=error;}).finally(()=>{
+      clearTimeout(timeout);signal.removeEventListener('abort',abort);entry.loading=false;
+    });
     return entry;
   }
   function forget(id){

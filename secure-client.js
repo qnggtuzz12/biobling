@@ -3,7 +3,7 @@ window.BioBling = (() => {
   let auth, profile, data = {}, timer, loading, epoch=0, draftTimer, draftPromise=Promise.resolve(), loginPromise;
   let persistenceReady=false, persistenceError, expiryTimer, snapshotReceivedAt=0;
   let submissionVersion=0,draftVersion=0,logoutPromise=null,logoutUser=null;
-  let revisions={};const requests=new Set();
+  let revisions={},needsBootstrap=false;const requests=new Set();
   let hiddenVersion=0;const hiddenPending=new Map();
   const SESSION_MAX_AGE_MS=30*24*60*60*1000;
   const expiredMessage='Phiên đăng nhập đã đủ 30 ngày. Vui lòng đăng nhập Google lại để tiếp tục.';
@@ -72,7 +72,7 @@ window.BioBling = (() => {
   }
   function clear(){
     hiddenVersion++;hiddenPending.clear();snapshotReceivedAt=0;
-    data={};revisions={};profile=null;epoch++;loading=null;draftPromise=Promise.resolve();
+    data={};revisions={};profile=null;needsBootstrap=false;epoch++;loading=null;draftPromise=Promise.resolve();
     for(const request of requests)request.abort();
     requests.clear();clearTimeout(timer);clearTimeout(expiryTimer);clearTimeout(draftTimer);
     BioBling.onProfile?.(null);notify(true);
@@ -88,6 +88,7 @@ window.BioBling = (() => {
       const waitingEpoch=epoch;
       return options.after?loading.then(()=>waitingEpoch===epoch?refresh():undefined):loading;
     }
+    if(needsBootstrap)return bootstrap(auth.currentUser);
     const currentEpoch=epoch,hiddenAtStart=hiddenVersion,submissionsAtStart=submissionVersion;
     const request=(async()=>{try{
       if(profile?.status!=='approved'){
@@ -128,7 +129,35 @@ window.BioBling = (() => {
       else BioBling.onError?.(e);
     }finally{if(loading===request)loading=null;}})();loading=request;return request;
   }
-  function schedule(){clearTimeout(timer);if(auth?.currentUser)timer=setTimeout(async()=>{if(!document.hidden)await refresh();schedule();},document.hidden?60000:15000);}
+  function schedule(){
+    clearTimeout(timer);
+    if(!auth?.currentUser||logoutPromise)return;
+    const scheduledEpoch=epoch;
+    timer=setTimeout(async()=>{
+      if(!document.hidden&&window.navigator?.onLine!==false)await refresh();
+      if(scheduledEpoch===epoch)schedule();
+    },document.hidden?60000:15000);
+  }
+  function bootstrap(user){
+    const startingEpoch=epoch;
+    const valid=()=>startingEpoch===epoch&&auth.currentUser===user&&!logoutPromise;
+    const request=(async()=>{
+      try{
+        const result=await call('/bootstrap',{active:!document.hidden,delta:true});
+        if(!valid())return;
+        if(result.profile?.uid!==user.uid)throw Error('Phiên đăng nhập không khớp.');
+        data=unpackSnapshot(result).next;profile=data.profile;needsBootstrap=false;
+        snapshotReceivedAt=Date.now();BioBling.onProfile?.(profile);notify(true);
+      }catch(e){if(!e.reported&&valid())BioBling.onError?.(e);}
+      finally{
+        if(loading===request)loading=null;
+        // A transient first-load failure must not strand a restored session.
+        if(valid()){schedule();BioBling.onReady?.();}
+      }
+    })();
+    loading=request;
+    return request;
+  }
   async function mutate(path,body){const currentEpoch=epoch,r=await call(path,body);if(currentEpoch!==epoch)throw Error('Phiên đăng nhập đã thay đổi.');await refresh({after:true});return r;}
   function splitLive(p){const key=p.split('/')[1],match=/^(\d+)_(.+)$/.exec(key||'');if(!match)throw Error('Lượt thi không hợp lệ.');return {userId:match[1],examCode:match[2]};}
   function ref(path){
@@ -183,11 +212,15 @@ window.BioBling = (() => {
       finally{if(mine===epoch){hiddenPending.delete(code);hiddenVersion++;}}
     },
     isOnline(status){const now=Number(data.serverTime)+Math.max(0,Date.now()-snapshotReceivedAt);return status?.state==='online'&&Number.isFinite(status.lastChanged)&&now>=status.lastChanged&&now-status.lastChanged<90000;},
-    init(){auth=firebase.auth();preparePersistence();auth.onAuthStateChanged(async user=>{
-      clear();if(!user){BioBling.onReady?.();return;}
-      const currentEpoch=epoch;
-      const bootstrap=(async()=>{try{const s=await call('/bootstrap',{active:!document.hidden,delta:true});if(currentEpoch!==epoch)return;if(s.profile?.uid!==user.uid)throw Error('Phiên đăng nhập không khớp.');data=unpackSnapshot(s).next;profile=data.profile;snapshotReceivedAt=Date.now();BioBling.onProfile?.(profile);notify(true);schedule();}catch(e){if(!e.reported&&currentEpoch===epoch)BioBling.onError?.(e);}finally{if(loading===bootstrap)loading=null;if(currentEpoch===epoch)BioBling.onReady?.();}})();loading=bootstrap;await bootstrap;
-    });document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});},
+    init(){
+      auth=firebase.auth();preparePersistence();auth.onAuthStateChanged(async user=>{
+        clear();if(!user){BioBling.onReady?.();return;}
+        needsBootstrap=true;await bootstrap(user);
+      });
+      const wake=()=>{if(!document.hidden&&window.navigator?.onLine!==false)return refresh();};
+      document.addEventListener('visibilitychange',wake);
+      window.addEventListener?.('online',wake);
+    },
     async login(){
       if(logoutPromise)throw {userMessage:'Đang đăng xuất. Hãy chờ giây lát rồi thử lại.'};
       if(loginPromise)return loginPromise;

@@ -120,3 +120,32 @@ test('PDF page encoding picks the smaller JPEG when it exceeds budget and reject
   await assert.rejects(api.encodePage({toBlob:cb=>cb(jpeg(1,'image/png'))},100000),/Không tạo được/);
   await assert.rejects(api.encodePage({toBlob:cb=>cb(jpeg(1200000))},100000),/quá lớn/);
 });
+
+test('a timed-out page is retryable even if the network promise has not finished',async()=>{
+ const {api,item,stage,el,calls,tick}=setup({saveData:true});
+ api.open(item);tick(18000);await flush();
+ assert.equal(calls[0].signal.aborted,true);
+ assert.equal(stage.hasAttribute('aria-busy'),false);
+ const retry=el('readerStatus').querySelector('button').onclick();
+ calls[1].resolve();await retry;
+ calls[0].resolve();await flush();
+ assert.equal(stage.firstChild.alt,'Trang 1 / 12');
+ assert.equal(calls.length,2);api.close();
+});
+test('jumping past a page releases a stuck image decode and does not replace the visible page late',async()=>{
+ const {ctx,api,item,stage,calls,next}=setup({saveData:true});
+ api.open(item);calls[0].resolve();await flush();
+ let slow,release;
+ ctx.Image=function(){
+   const img=ctx.document.createElement('img');
+   if(!slow){slow=img;img.decode=()=>new Promise(r=>release=r);}else img.decode=async()=>{};
+   return img;
+ };
+ const second=next();calls[1].resolve();await flush();
+ assert.ok(slow.getAttribute('src'));
+ const third=next();await second;
+ assert.equal(calls[1].signal.aborted,true);assert.equal(slow.getAttribute('src'),null);
+ assert.equal(stage.firstChild.alt,'Trang 1 / 12');
+ calls[2].resolve();await third;release();await flush();
+ assert.equal(stage.firstChild.alt,'Trang 3 / 12');api.close();
+});

@@ -12,7 +12,7 @@ function harness(age=0){
   const auth={currentUser:user,setPersistence:async mode=>{persist.push(mode);},onAuthStateChanged:cb=>{observer=cb;},signOut:async()=>{signouts++;auth.currentUser=null;await observer(null);},signInWithPopup:()=>{popupCalls++;return Promise.resolve({user});}};
   const firebase={auth:()=>auth};firebase.auth.Auth={Persistence:{LOCAL:'local',SESSION:'session'}};firebase.auth.GoogleAuthProvider=class {};
   const context=vm.createContext({AbortController,firebase,Date:class extends Date{static now(){return now;}},document:{hidden:false,addEventListener:(type,cb)=>{events[type]=cb;}},setTimeout:(cb,delay)=>{timers.set(++timerId,{cb,delay});return timerId;},clearTimeout:id=>timers.delete(id),fetch:async(url,options)=>{requests.push(url);requestBodies.push(JSON.parse(options.body));return {ok:true,json:async()=>({profile:{uid:'student',status:'approved'},users:[],serverTime:now-3600000})};}});
-  context.window=context;context.BIOBLING_API_URL='https://biobling-api.example.workers.dev';vm.runInContext(source,context);
+  context.window=context;context.addEventListener=(type,cb)=>{events[type]=cb;};context.BIOBLING_API_URL='https://biobling-api.example.workers.dev';vm.runInContext(source,context);
   const api=context.BioBling;api.onError=e=>errors.push(e);api.onProfile=p=>profiles.push(p);api.init();
   return {context,api,auth,user,persist,requests,requestBodies,errors,profiles,timers,events,document:context.document,observe:()=>observer(auth.currentUser),advance:ms=>{now+=ms;},get popupCalls(){return popupCalls;},get signouts(){return signouts;}};
 }
@@ -191,4 +191,30 @@ test('a profile for another account cannot populate the current workspace',async
   h.context.fetch=async()=>({ok:true,json:async()=>({profile:{uid:'other',status:'approved'},media:[{id:'other'}]})});
   await h.api.refresh();assert.equal(h.api.profile,null);assert.equal(rows,null);
   await h.observe();assert.equal(h.api.profile,null);assert.equal(rows,null);
+});
+
+test('an interrupted initial load recovers when the connection returns without another sign-in',async()=>{
+ const h=harness();const normal=h.context.fetch;let attempts=0;
+ h.context.navigator={onLine:false};
+ h.context.fetch=async(url,opts)=>{attempts++;throw Error('Offline');};
+ await h.observe();
+ assert.equal(h.api.profile,null);assert.equal(attempts,1);
+ const poll=[...h.timers.values()].find(t=>t.delay===15000);assert.ok(poll);
+ await poll.cb();assert.equal(attempts,1);
+ h.context.navigator.onLine=true;h.context.fetch=normal;
+ await Promise.all([h.events.online(),h.events.visibilitychange()]);
+ assert.equal(h.api.profile.uid,'student');
+ assert.deepEqual(h.requests.map(url=>new URL(url).pathname),['/bootstrap']);
+ assert.equal(h.popupCalls,0);
+});
+test('the visible tab retries an unsuccessful bootstrap even without an online event',async()=>{
+ const h=harness();const normal=h.context.fetch;
+ h.context.fetch=async()=>{throw Error('Temporary outage');};
+ await h.observe();
+ assert.equal(h.api.profile,null);
+ const poll=[...h.timers.values()].find(t=>t.delay===15000);assert.ok(poll);
+ h.context.fetch=normal;await poll.cb();
+ assert.equal(h.api.profile.uid,'student');
+ assert.ok(h.requests[0].endsWith('/bootstrap'));
+ assert.equal([...h.timers.values()].filter(t=>t.delay===15000).length,1);
 });
