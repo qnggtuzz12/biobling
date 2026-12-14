@@ -222,3 +222,61 @@ test('public listing uses Drive labels even for recordings with no extension and
   assert.throws(()=>publicRows(html.replace('rowcount="3"','rowcount="4"')));
   assert.throws(()=>publicRows('Login required'));
 });
+
+test('private scans can run without backup; only published links are shared and leavers lose access',async()=>{
+  const {call,bridge,data}=setup();
+  const {code}=await call('drive/pair',{foldersOnly:true});
+  await bridge('connect',{code,reader:3});
+  const settings=await call('drive/settings');assert.equal(settings.connected,false);assert(settings.accessReader);
+  await forbid(call('drive/source',{...link,manageAccess:true,privateFolder:true},'teacher'));
+  await call('drive/source',{...link,manageAccess:true,privateFolder:true,onlyNew:true});
+  data.catalog.media=[{...video,url:'https://drive.google.com/open?id='+record.id}];
+  data.accounts.blocked={...user('blocked','student',['a']),status:'suspended'};
+  const scan=async()=>{
+    const {source}=await bridge('poll',{reader:3});
+    return bridge('scan',{...source,groups:[{id:topicID,title:grouping.name,files:[record,handout,
+      {...handout,id:'answersFile1',name:'BioBling_De01_DapAn.docx',sub:'subFolder001'},
+      {...handout,id:'solutions002',name:'Đáp án.pdf'}]}]});
+  };
+  assert.equal((await scan()).added,0);
+  const {access,videos}=await bridge('poll',{reader:3});assert.deepEqual(videos,[]);
+  assert.equal(access.length,1);assert.equal(access[0].file,record.id);assert.deepEqual(access[0].to,[alice.email]);
+  const managed=[{id:'permission001',address:alice.email}];
+  await bridge('access',{...access[0],managed});
+  assert(!(await bridge('poll',{reader:3})).access);
+  await call('users',{users:[{...alice,classId:'b',classIds:['b']}]});
+  const revoke=(await bridge('poll',{reader:3})).access[0];
+  assert.deepEqual(revoke.to,[]);assert.deepEqual(revoke.managed,managed);
+  const {version}=(await call('drive/settings')).sources[0];
+  await call('drive/source',{...link,version,action:'remove'});
+  const end=(await bridge('poll',{reader:3})).access[0];
+  assert(end.remove);await bridge('access',{...end,managed:[]});assert.equal(data.catalog.media.length,1);
+});
+test('existing links and protected documents stay intact; new files start after baseline',async()=>{
+  const {call,data,bridge}=setup();const {code}=await call('drive/pair',{foldersOnly:true});
+  await bridge('connect',{code,reader:3});
+  await call('drive/source',{...link,manageAccess:true,privateFolder:true,onlyNew:true});
+  data.catalog.media=[{...video,type:'drive_doc',url:'https://drive.google.com/file/d/'+handout.id+'/view',documentKey:'privateDoc'}];
+  const group={title:grouping.name,id:topicID,files:[handout,record]};
+  const scan=async()=>bridge('scan',{...(await bridge('poll',{reader:3})).source,groups:[group]});
+  assert.equal((await scan()).added,0);
+  assert(!(await bridge('poll',{reader:3})).access);
+  await call('drive/source',{...link,version:(await call('drive/settings')).sources[0].version,action:'scan'});
+  group.files.push({...record,id:'newFile012345'});
+  assert.equal((await scan()).added,1);
+  assert.deepEqual((await bridge('poll',{reader:3})).access.map(a=>a.file),['newFile012345']);
+});
+test('original Drive ACL retains manual grants and gives readers access only under the linked root',()=>{
+  const actions=[],item={id:record.id,parents:[topicID],owners:[{emailAddress:staff.email}],capabilities:{canShare:true},
+    permissions:[{role:'owner'},{id:'manualId',type:'user',role:'reader',emailAddress:'manual@example.com'}]};
+  const Drive={Files:{get:id=>id===topicID?{parents:[rootID]}:item},Permissions:{
+    create:(p,id,opt)=>{assert.equal(opt.sendNotificationEmail,false);assert.equal(p.role,'reader');actions.push(['add',p.emailAddress]);item.permissions.push({...p,id:'grant01'});return {id:'grant01'};},
+    remove:(id,p)=>actions.push(['remove',p])}};
+  const ctx=vm.createContext({Drive});
+  vm.runInContext(readFileSync(new URL('../../drive-connector.gs',import.meta.url),'utf8').replace('__BB_PAIR__',JSON.stringify({owner:staff.email})),ctx);
+  const job={file:record.id,root:rootID,parent:topicID,to:[alice.email,'manual@example.com'],managed:[]};
+  ctx.syncReaders_(job);assert.equal(job.managed.length,1);
+  ctx.syncReaders_({...job,to:[]});
+  assert.deepEqual(actions,[['add',alice.email],['remove','grant01']]);
+  assert.throws(()=>ctx.syncReaders_({...job,root:'unrelatedFolder'}));
+});

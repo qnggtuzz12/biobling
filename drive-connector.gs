@@ -8,9 +8,9 @@ const fieldsBB = 'id,mimeType,name,trashed,parents,owners(emailAddress),permissi
 function setupBioBling(){
   verifyOwner_();
   if(typeof Drive==='undefined')throw Error('Trong Dịch vụ, bấm + rồi thêm Drive API v3.');
-  checkFolders_(SETUP.options);
+  if(!SETUP.options.foldersOnly)checkFolders_(SETUP.options);
   const props=PropertiesService.getUserProperties(),token=Utilities.getUuid()+Utilities.getUuid();
-  callBB_({op:'connect',code:SETUP.code,reader:2},token);
+  callBB_({op:'connect',code:SETUP.code,reader:3},token);
   props.setProperty('BB_DRIVE',token);
   for(const job of ScriptApp.getProjectTriggers())if(job.getHandlerFunction()==='syncBioBling')ScriptApp.deleteTrigger(job);
   ScriptApp.newTrigger('syncBioBling').timeBased().everyMinutes(1).create();
@@ -24,7 +24,7 @@ function callBB_(message,token){
   const key=token||PropertiesService.getUserProperties().getProperty('BB_DRIVE');
   if(!key)throw Error('Cần chạy setupBioBling trước.');
   const response=UrlFetchApp.fetch(ENDPOINT,{method:'post',contentType:'application/json',followRedirects:false,
-    muteHttpExceptions:true,headers:{Authorization:'Bearer '+key,...(message.op==='scan'?{'X-BioBling-Scan':'2'}:{})},payload:JSON.stringify({...message,owner:SETUP.owner})});
+    muteHttpExceptions:true,headers:{Authorization:'Bearer '+key,...(['access','scan'].includes(message.op)?{'X-BioBling-Scan':'2'}:{})},payload:JSON.stringify({...message,owner:SETUP.owner})});
   if(response.getResponseCode()!==200){
     if(response.getResponseCode()===403&&!token){
       for(const job of ScriptApp.getProjectTriggers())if(job.getHandlerFunction()==='syncBioBling')ScriptApp.deleteTrigger(job);
@@ -110,6 +110,10 @@ function scanSource_(link,folders){
       const files=sourceFiles_(folder.id,false).map(f=>({
         id:f.id,name:f.name.slice(0,280),mime:f.mimeType
       }));
+      for(const sub of sourceFiles_(folder.id,true)){
+        if(!/^\d{1,3}$/.test(sub.name)||sub.id===folders.backup||sub.id===folders.playback)continue;
+        for(const f of sourceFiles_(sub.id,false))files.push({id:f.id,name:f.name.slice(0,280),mime:f.mimeType,sub:sub.id,subName:sub.name});
+      }
       count+=files.length;bbCheck_(count<=1500,'Lớp có quá 1.500 tệp. Hãy giảm số tệp để tiếp tục.');
       groups.push({id:folder.id,title:folder.name.slice(0,280),files});
     }
@@ -167,12 +171,13 @@ function syncBioBling(){
   verifyOwner_();
   const lock=LockService.getScriptLock();if(!lock.tryLock(500))return;
   try{
-    const tasks=callBB_({op:'poll',reader:2});
+    const tasks=callBB_({op:'poll',reader:3});
     if(tasks.next){
       let error='';
       try{checkFolders_(tasks.next);}catch(e){error=safeMessage_(e);}
       callBB_({op:'checked',version:tasks.next.version,error});return;
     }
+    syncAccess_(tasks.access);
     for(const job of tasks.videos){
       let error='';
       try{syncVideo_(job,tasks.folders);}catch(e){error=safeMessage_(e);}
@@ -186,4 +191,54 @@ function syncBioBling(){
     }
     if(tasks.source)scanSource_(tasks.source,tasks.folders);
   }finally{lock.releaseLock();}
+}
+
+function syncReaders_(job){
+  const item=meta_(job.file);
+  bbCheck_(owned_(item)&&item.capabilities.canShare&&item.permissions,
+    'Tệp phải thuộc Gmail quản trị và cho phép quản lý quyền chia sẻ.');
+  const desired=new Set(job.to),existing=new Map(),byId=new Map();
+  for(const p of item.permissions){
+    if(p.emailAddress)existing.set(p.emailAddress.toLowerCase(),p);
+    byId.set(p.id,p);
+  }
+  // A manual grant already present on the file is never entered in managed.
+  for(const entry of job.managed.slice()){
+    const p=byId.get(entry.id);
+    const ours=p&&p.type==='user'&&p.role==='reader'&&p.emailAddress&&p.emailAddress.toLowerCase()===entry.address;
+    if(ours&&desired.has(entry.address))continue;
+    if(ours)Drive.Permissions.remove(job.file,entry.id);
+    job.managed.splice(job.managed.indexOf(entry),1);
+  }
+  if(job.remove)return;
+  const parent=meta_(job.parent);
+  bbCheck_(!parent.trashed&&parent.parents&&parent.parents.includes(job.root)&&
+    item.parents&&item.parents.includes(job.sub||job.parent)&&!(item.appProperties&&item.appProperties.biobling),
+    'Tệp đã đổi vị trí. Hãy quét lại thư mục.');
+  if(job.sub){
+    const sub=meta_(job.sub);
+    bbCheck_(!sub.trashed&&sub.parents&&sub.parents.includes(job.parent),'Thư mục con đã thay đổi.');
+  }
+  const broad=item.permissions.some(p=>p.type==='anyone'||p.type==='domain'||p.type==='group');
+  for(const address of desired){
+    if(address===SETUP.owner||existing.has(address))continue;
+    const p=Drive.Permissions.create({type:'user',role:'reader',emailAddress:address},job.file,
+      {sendNotificationEmail:false,fields:'id'});
+    job.managed.push({id:p.id,address});
+  }
+  bbCheck_(!broad,'Đã xử lý Gmail nhưng tệp còn chia sẻ rộng. Chọn Bị hạn chế trên Drive rồi quét lại.');
+}
+function syncAccess_(jobs){
+  const props=PropertiesService.getUserProperties();
+  for(const job of jobs||[]){
+    const key='BB_pending_'+job.file;
+    const pending=props.getProperty(key);
+    if(pending)job.managed=JSON.parse(pending);
+    let error='';
+    try{syncReaders_(job);}catch(e){error=String(e.message||'').startsWith('BB ')?safeMessage_(e):'Chưa đồng bộ được quyền xem. Kiểm tra chủ sở hữu, quyền chia sẻ và hạn mức Drive.';}
+    const grants=JSON.stringify(job.managed);
+    if(grants.length<7800)props.setProperty(key,grants);
+    callBB_({op:'access',file:job.file,remove:!!job.remove,revision:job.revision,title:job.title,managed:job.managed,error});
+    props.deleteProperty(key);
+  }
 }

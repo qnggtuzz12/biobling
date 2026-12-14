@@ -78,11 +78,19 @@ window.BioDrive=(()=>{
         <section class="bb-class-drive">
           <h3>Thư mục theo lớp</h3>
           <p>Mỗi lớp dùng một thư mục. Tạo thư mục con như <b>Buổi 01 – Di truyền</b>, rồi tải video và tài liệu vào đó. BioBling tự ghép số buổi, tạo buổi còn thiếu và đăng liên kết gốc. Hệ thống quét định kỳ, thường sau khoảng 5 phút.</p>
+          <div class="bb-drive-info" style="margin-top:14px">
+            <strong id="bbPrivateStatus">Drive riêng tư</strong>
+            <p id="bbGrantState"></p>
+            <button type="button" class="secondary" data-act="privatePair">Kết nối Drive riêng tư</button>
+          </div>
+          <div id="bbGrantErrors" role="status"></div>
           <div id="bbFolderList"></div>
           <label>Lớp học<select id="bbFolderClass"></select></label>
           <label>Thư mục Drive của lớp<input type="text" id="bbFolderSource" autocomplete="off" placeholder="Dán liên kết thư mục chứa các buổi"></label>
-          <label class="bb-drive-check" id="bbUsePrivate" hidden><input type="checkbox" id="bbPrivateSource"> Đọc thư mục riêng tư qua Apps Script đã kết nối</label>
-          <p>Chỉ dùng thư mục chứa học liệu được phép đăng. Không sao chép tệp, không thay đổi quyền trên Drive. Học viên cần có quyền xem tệp gốc.</p>
+          <label class="bb-drive-check" id="bbUsePrivate"><input type="checkbox" id="bbPrivateSource"> Thư mục riêng tư · Cấp quyền xem tệp theo Gmail học viên</label>
+          <label class="bb-drive-check"><input type="checkbox" id="bbOnlyNew"> Chỉ đăng tệp mới sau lần quét đầu</label>
+          <p>Chọn mục này nếu lớp đã có học liệu. BioBling vẫn đồng bộ quyền cho liên kết gốc đã đăng, không thêm lại tệp cũ.</p>
+          <p>Không sao chép tệp. Ở chế độ riêng tư, hãy đặt Drive ở mức Bị hạn chế. Chỉ các liên kết đã đăng mới được cấp quyền. BioBling bỏ qua tên ghi rõ đáp án hoặc riêng tư. Kiểm tra nội dung trước khi tải lên.</p>
           <button class="primary" data-act="add">Liên kết và tự đồng bộ</button>
         </section>
         <details class="bb-drive-advanced"><summary>Sao lưu và cấp quyền khi đăng thủ công</summary>
@@ -100,6 +108,7 @@ window.BioDrive=(()=>{
           <button class="secondary" data-act="retry">Đồng bộ lại</button>
           <button class="secondary" data-act="unpair">Ngắt kết nối</button>
         </div>
+        </details>
         <section id="bbDriveCode" hidden>
           <strong>Thiết lập một lần trong 10 phút</strong>
           <p>Mã dùng một lần. Giữ riêng mã và dự án này. Khi kết nối lại, hãy dán mã vào đúng dự án Apps Script đã dùng trước đó.</p>
@@ -112,7 +121,6 @@ window.BioDrive=(()=>{
             <li>Quay lại đây và bấm <b>Kiểm tra</b>. Tác vụ sẽ tự chạy mỗi phút.</li>
           </ol>
         </section>
-        </details>
       </section>
       <footer><span role="status" id="bbDriveMessage"></span><button class="secondary" data-act="check">Kiểm tra</button></footer>`;
     document.body.append(dialog);
@@ -136,10 +144,27 @@ window.BioDrive=(()=>{
     for(const room of options)select.add(new Option(room.name,String(room.id)));
     select.value=options.some(s=>String(s.id)===selected)?selected:'';
     select.disabled=!options.length;
-    if(c.sourceHint&&!sources.some(s=>s.folder===c.sourceHint)&&!url.value&&!url.dataset.prompted){
-      url.value=folderURL(c.sourceHint);url.dataset.prompted='true';
-    }
-    $('bbUsePrivate').hidden=!(c.folderReader&&c.connected);
+    const hint=()=>{
+      const name=options.find(s=>String(s.id)===select.value)?.name||'';
+      const ten=/\b(?:lớp|lop|khối|khoi|sinh)\s*10\b/i.test(name);
+      const value=ten?c.gradeTenHint:/lê anh/i.test(name)?c.sourceHint:'';
+      if(!url.value||url.value===url.dataset.hint){
+        url.value=value&&!sources.some(s=>s.folder===value)?folderURL(value):'';
+        url.dataset.hint=url.value;
+      }
+      if(select.value!==select.dataset.previous){
+        $('bbOnlyNew').checked=!!select.value&&mediaDatabase.some(m=>(m.classIds||[]).map(String).includes(select.value)||String(m.classId)===select.value);
+        $('bbPrivateSource').checked=!!c.accessReader;
+        select.dataset.previous=select.value;
+      }
+    };
+    select.onchange=hint;hint();
+    $('bbPrivateStatus').textContent=c.accessReader?'Đã kết nối Drive riêng tư':'Kết nối riêng tư một lần';
+    $('bbGrantState').textContent=c.accessReader?
+      (Date.now()-c.lastSeen>360000?'Chưa nhận tín hiệu gần đây. Kiểm tra Apps Script.':c.accessFiles+' tệp đã đồng bộ quyền xem · '+new Date(c.lastSeen).toLocaleString('vi-VN')):
+      'Dùng Apps Script của Gmail quản trị để đọc thư mục bị hạn chế và cấp quyền. Không cần tạo kho sao lưu.';
+    panel.querySelector('[data-act=privatePair]').textContent=c.accessReader?'Kết nối lại':'Kết nối Drive riêng tư';
+    $('bbGrantErrors').textContent=(c.problems||[]).map(v=>v.title+' — '+v.error).join(' · ');
     const list=$('bbFolderList');list.replaceChildren();
     const line=(box,tag,txt)=>{const el=document.createElement(tag);el.textContent=txt;box.append(el);return el;};
     for(const row of sources){
@@ -152,7 +177,11 @@ window.BioDrive=(()=>{
         'Lần quét gần nhất '+new Date(row.lastScan).toLocaleString('vi-VN')+' · '+(row.videos||0)+' video · '+(row.documents||0)+' tài liệu · thêm '+(row.added||0)+' liên kết.':'Chưa quét');
       if(row.cursor)line(box,'p','Lượt sau sẽ tiếp tục các thư mục còn lại.');
       for(const warning of [row.error,...(row.issues||[])].filter(Boolean))line(box,'p',warning).className='bb-drive-warn';
-      for(const [act,label] of [['scan','Quét lại'],['remove','Ngắt liên kết']]){
+      if(row.manageAccess)line(box,'p','Đồng bộ Gmail · Chỉ quyền xem từng tệp');
+      if(row.baseline)line(box,'p','Đang ghi nhận tệp cũ, chưa đăng thêm.');
+      const actions=[['scan','Quét lại'],['remove','Ngắt liên kết']];
+      if(!row.manageAccess&&c.accessReader)actions.unshift(['secure','Bật quyền theo Gmail']);
+      for(const [act,label] of actions){
         const b=line(box,'button',label);b.type='button';b.className='secondary';b.dataset.act=act;b.dataset.classId=row.classId;b.dataset.version=row.version;
       }
       list.append(box);
@@ -165,11 +194,15 @@ window.BioDrive=(()=>{
       if(!room)throw Error('Hãy chọn lớp trước khi liên kết.');
       request.folder=folder($('bbFolderSource').value);
       request.classId=String(room.id);
-      request.privateFolder=!$('bbUsePrivate').hidden&&$('bbPrivateSource').checked;
-      if(!confirm('Đăng liên kết các video và tài liệu hiện có cũng như tệp mới cho '+room.name+'? Hãy kiểm tra thư mục không có đáp án riêng hoặc tệp cá nhân.'))return false;
+      request.privateFolder=$('bbPrivateSource').checked;
+      request.manageAccess=request.privateFolder;
+      request.onlyNew=$('bbOnlyNew').checked;
+      if(request.manageAccess&&!cfg.accessReader)throw Error('Bấm Kết nối Drive riêng tư và chạy mã một lần trước.');
+      if(!confirm((request.onlyNew?'Chỉ đăng tệp mới sau lần quét đầu cho ':'Đăng liên kết hiện có và tệp mới cho ')+room.name+'? '+(request.manageAccess?'Cấp quyền xem từng tệp cho Gmail học viên đã duyệt trong lớp. ':'')+'Hãy kiểm tra thư mục không có tài liệu riêng.'))return false;
     }else{
       request.classId=target.dataset.classId;request.version=target.dataset.version;
-      if(act==='remove'&&!confirm('Dừng đồng bộ thư mục? Các liên kết đã đăng vẫn được giữ trên BioBling.'))return false;
+      if(act==='secure'&&!confirm('Quét thư mục này và cấp quyền xem từng tệp đã đăng cho Gmail học viên đã duyệt của lớp?'))return false;
+      if(act==='remove'&&!confirm('Dừng đồng bộ? BioBling giữ liên kết đã đăng và thu hồi quyền do hệ thống cấp.'))return false;
     }
     await BioBling.call('/drive/source',request);return true;
   }
@@ -189,7 +222,7 @@ window.BioDrive=(()=>{
       $('bbBackup').value=folderURL(c.folders.backup);$('bbPlayback').value=folderURL(c.folders.playback);
       $('bbWatermark').checked=c.folders.watermark!==false;
     }
-    for(const act of ['save','retry','unpair'])panel.querySelector('[data-act='+act+']').hidden=!c.connected;
+    for(const act of ['save','retry','unpair'])panel.querySelector('[data-act='+act+']').hidden=act==='unpair'?!c.linked:!c.connected;
     panel.querySelector('[data-act=pair]').textContent=c.connected?'Tạo mã kết nối lại':'Tạo mã kết nối';
   }
   function wipe(){
@@ -204,7 +237,7 @@ window.BioDrive=(()=>{
     controls.forEach(el=>el.disabled=true);
     msg.textContent='Đang xử lý…';
     try{
-      if(['add','scan','remove'].includes(act)){
+      if(['add','scan','remove','secure'].includes(act)){
         if(!await sourceAction(act,target)){msg.textContent='';return;}
         if(!valid())return;
         if(act==='add'){$('bbFolderSource').value='';$('bbPrivateSource').checked=false;}
@@ -219,10 +252,10 @@ window.BioDrive=(()=>{
         catch{if(valid()){$('bbConnector').select();msg.textContent='Nhấn Ctrl + C để sao chép mã.';}}
         return;
       }
-      if(act==='pair'||act==='save'){
-        const options={backup:folder($('bbBackup').value),playback:folder($('bbPlayback').value),watermark:$('bbWatermark').checked};
-        if(options.backup===options.playback)throw Error('Chọn hai thư mục khác nhau để giữ riêng kho sao lưu.');
-        if(act==='pair'){
+      if(['pair','save','privatePair'].includes(act)){
+        const options=act==='privatePair'?{foldersOnly:true}:{backup:folder($('bbBackup').value),playback:folder($('bbPlayback').value),watermark:$('bbWatermark').checked};
+        if(!options.foldersOnly&&options.backup===options.playback)throw Error('Chọn hai thư mục khác nhau để giữ riêng kho sao lưu.');
+        if(act!=='save'){
           const resp=await fetch('/drive-connector.txt',{cache:'no-store',credentials:'omit',redirect:'error'});
           const script=await resp.text();
           if(!resp.ok||!script.includes('const SETUP = __BB_PAIR__;'))throw Error('Chưa tải được mã kết nối. Hãy tải lại trang.');
@@ -245,7 +278,7 @@ window.BioDrive=(()=>{
       const c=await settings();
       if(!valid())return;
       display(c,!!c.connected&&!c.waiting);
-      if(c.connected||act==='unpair')wipe();
+      if(c.linked||act==='unpair')wipe();
       msg.textContent=act==='retry'?'Đã yêu cầu đồng bộ vào lượt tiếp theo.':c.waiting?'Hãy kiểm tra lại sau khoảng một phút.':c.connected?'Đã cập nhật trạng thái.':'';
     }catch(error){if(valid())msg.textContent=error.message;}
     finally{controls.forEach(el=>{el.disabled=el.id==='bbFolderClass'&&el.options.length<2;});}

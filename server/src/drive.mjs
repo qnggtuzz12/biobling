@@ -34,13 +34,14 @@ export async function markDrive(store){
 async function status(store,env,user,identity){
   const cfg=await store.get(cfgPath)||{};
   const canSetup=driveOwner(user,identity,env);
-  const connected=!!cfg.hash&&cfg.owner===ownerAddress(env);
+  const connected=!!cfg.folders&&!!cfg.hash&&cfg.owner===ownerAddress(env);
   const base={canSetup,connected,contact:connected?cfg.owner:'',lastSeen:cfg.lastSeen||0};
   if(!canSetup)return base;
-  const [jobs,videos,sources]=await Promise.all([store.get(jobsPath),store.get(ledgerPath),store.get('drive/sources')]);
-  const failed=[...list(jobs),...list(videos)].filter(x=>x.error);
+  const [jobs,videos,sources,grants]=await Promise.all([store.get(jobsPath),store.get(ledgerPath),store.get('drive/sources'),store.get('drive/accessState')]);
+  const failed=[...list(jobs),...list(videos),...list(grants)].filter(x=>x.error);
   return {...base,owner:ownerAddress(env),folders:cfg.folders||null,waiting:!!cfg.next,
-    sources:list(sources),folderReader:cfg.folderReader===true,sourceHint:env.BIOBLING_DRIVE_SOURCE||'',
+    sources:list(sources),accessReader:!!cfg.accessReader&&cfg.owner===ownerAddress(env),linked:!!cfg.hash&&cfg.owner===ownerAddress(env),
+    accessFiles:list(grants).filter(v=>!v.error&&v.active).length,folderReader:cfg.folderReader===true,sourceHint:env.BIOBLING_DRIVE_SOURCE||'',gradeTenHint:env.BIOBLING_DRIVE_GRADE_TEN||'',
     error:cfg.error||'',saved:cfg.saved||0,pending:list(jobs).filter(x=>x.ready).length,
     videos:list(videos).filter(v=>v.file).length,problems:failed.slice(0,12).map(v=>({title:v.title,error:v.error}))};
 }
@@ -49,13 +50,17 @@ export async function driveAction(path,body,user,identity,env,store){
   if(path==='/drive/settings')return status(store,env,user,identity);
   if(path==='/drive/begin'||path==='/drive/part')return stage(path,body,user,env,store);
   requireValue(driveOwner(user,identity,env),invalid,403);
-  if(path==='/drive/source')return configureSource(store,body,ownerAddress(env));
+  if(path==='/drive/source'){
+    const result=await configureSource(store,body,ownerAddress(env));
+    if(body.action==='scan'||body.action==='secure')await store.put('drive/accessRetry',uidKey());
+    return result;
+  }
   if(path==='/drive/pair'||path==='/drive/options'){
     const sources=list(await store.get('drive/sources'));
     requireValue(!sources.some(s=>s.folder===body.backup||s.folder===body.playback),'Không dùng thư mục của lớp làm kho riêng.');
   }
   if(path==='/drive/pair'){
-    const code=secret(),hash=await contentVersion(code),options=folders(body);
+    const code=secret(),hash=await contentVersion(code),options=body.foldersOnly===true?{foldersOnly:true}:folders(body);
     await store.transaction(cfgPath,c=>({...c,pair:{hash,until:Date.now()+600000,options,adminId:id(String(user.id)),uid:user.uid}}));
     return {code,owner:ownerAddress(env),options};
   }
@@ -72,6 +77,7 @@ export async function driveAction(path,body,user,identity,env,store){
   }
   if(path==='/drive/unpair'){
     const media=list(await store.get('catalog/media'));
+    requireValue(!list(await store.get('drive/accessState')).length,'Chờ thu hồi quyền do BioBling cấp trước khi ngắt kết nối.',409);
     requireValue(!media.some(m=>m.driveKey)&&!list(await store.get(ledgerPath)).length&&!list(await store.get(jobsPath)).some(j=>j.ready),
       'Hãy xử lý xong hàng đợi và thu hồi quyền trên các video đang đồng bộ trước khi ngắt Drive.',409);
     requireValue(!list(await store.get('drive/sources')).some(s=>s.privateFolder),'Hãy ngắt liên kết các thư mục riêng tư trước.',409);await store.put(cfgPath,null);return {ok:true};
@@ -80,7 +86,7 @@ export async function driveAction(path,body,user,identity,env,store){
 }
 async function stage(path,body,user,env,store){
   const cfg=await store.get(cfgPath);
-  requireValue(cfg?.hash&&cfg.owner===ownerAddress(env),'Drive chưa được kết nối.',409);
+  requireValue(cfg?.folders&&cfg.hash&&cfg.owner===ownerAddress(env),'Drive chưa được kết nối.',409);
   if(path==='/drive/begin'){
     const {size,kind,digest}=body;
     requireValue(['pdf','docx'].includes(kind)&&Number.isInteger(size)&&size>0&&size<=(kind==='pdf'?15:20)*1024*1024&&/^[a-f0-9]{64}$/.test(digest));
@@ -105,7 +111,7 @@ async function stage(path,body,user,env,store){
 }
 export async function backupTicket(body,kind,user,store){
   if(!body.driveTicket){
-    if((kind==='pdf'&&body.pages||kind==='docx'&&body.creating)&&(await store.get(cfgPath))?.hash)
+    if((kind==='pdf'&&body.pages||kind==='docx'&&body.creating)&&(await store.get(cfgPath))?.folders)
       throw new HttpError(409,'Thiếu bản sao gốc. Hãy tải lại BioBling và chọn lại tệp.');
     return null;
   }
@@ -134,7 +140,7 @@ export async function prepareVideos(rows,before,user,identity,env,store){
     }
     if(prior?.url===item.url&&prior?.type==='drive_video'&&!convert)continue;
     cfg??=await store.get(cfgPath)||{};
-    if(!cfg.hash||!cfg.owner||cfg.owner!==ownerAddress(env)){
+    if(!cfg.folders||!cfg.hash||!cfg.owner||cfg.owner!==ownerAddress(env)){
       requireValue(!convert&&!prior?.driveKey,'Kết nối lại Drive trước khi đăng video này.',409);continue;
     }
     requireValue(sourceId(item.url),'Dùng liên kết tệp video Google Drive. Không dùng liên kết thư mục.');
@@ -194,18 +200,22 @@ export async function driveBridge(body,token,env,store){
     const pairing=await contentVersion(body.code);
     await store.transaction(cfgPath,c=>{
       requireValue(c?.pair?.hash===pairing&&c.pair.until>now,invalid,403);
-      return {hash,owner,folderReader:body.reader===2,adminId:c.pair.adminId,uid:c.pair.uid,folders:c.pair.options,lastSeen:now,saved:c.saved||0};
+      const directories=c.pair.options.foldersOnly?c.folders:c.pair.options;
+      return {hash,owner,folderReader:[2,3].includes(body.reader),accessReader:body.reader===3,adminId:c.pair.adminId,uid:c.pair.uid,folders:directories||null,lastSeen:now,saved:c.saved||0};
     });await markDrive(store);return {ok:true};
   }
   const cfg=await store.get(cfgPath);
   requireValue(cfg?.hash===hash&&cfg.owner===owner,invalid,403);
   const activeOwner=await store.get('accounts/'+id(cfg.adminId));
   requireValue(admin(activeOwner)&&activeOwner.uid===cfg.uid&&email(activeOwner.email)===owner,invalid,403);
+  if(body.op==='access')return accessReceipt(store,body,now);
   if(body.op==='scan')return importClass(store,body,cfg,now,sourceId);
   if(body.op==='poll'){
-    if(now-cfg.lastSeen>=90000||!!cfg.folderReader!==(body.reader===2))await store.patch(cfgPath,{lastSeen:now,folderReader:body.reader===2});
+    const reader=[2,3].includes(body.reader);
+    if(now-cfg.lastSeen>=90000||!!cfg.folderReader!==reader||!!cfg.accessReader!==(body.reader===3))await store.patch(cfgPath,{lastSeen:now,folderReader:reader,accessReader:body.reader===3});
     if(cfg.next)return {next:cfg.next};
-    const [work,source]=await Promise.all([nextWork(store,cfg,now),body.reader===2?dueSource(store,now):null]);
+    const [work,source,access]=await Promise.all([cfg.folders?nextWork(store,cfg,now):{videos:[],files:[],folders:{}},reader?dueSource(store,now):null,body.reader===3?accessWork(store,now):null]);
+    if(access?.length)work.access=access;
     if(source)work.source=source;return work;
   }
   if(body.op==='checked'){
@@ -244,4 +254,51 @@ export async function driveBridge(body,token,env,store){
     return {ok:true};
   }
   throw new HttpError(400,'Thao tác Drive không hợp lệ.');
+}
+
+// Only original, published Drive links in an explicitly enabled class folder.
+// Never grant access to the source of a protected document or a playback copy.
+async function accessWork(store,now){
+  const [sources,states]=await Promise.all([store.get('drive/sources'),store.get('drive/accessState')]);
+  const enabled=list(sources).filter(s=>s.manageAccess&&s.privateFolder);
+  if(!enabled.length&&!states)return [];
+  const [accounts,classes,media,index,retry]=await Promise.all(['accounts','catalog/classes','catalog/media','drive/sourceFiles','drive/accessRetry'].map(p=>store.get(p)));
+  const wanted=new Map();
+  for(const row of enabled){
+    const source=index?.['c_'+row.classId];
+    if(source?.folder!==row.folder||!list(classes).some(c=>String(c.id)===row.classId))continue;
+    const links=new Map(list(source.links).map(x=>[x.file,x]));
+    const to=viewers(accounts,classes,{classId:row.classId});
+    for(const item of list(media)){
+      const file=sourceId(item.url),link=links.get(file);
+      if(!link||item.documentKey||item.driveKey||!['drive_doc','drive_video'].includes(item.type))continue;
+      if(!assigned(item).some(k=>k==='all'||k===row.classId))continue;
+      const key='f_'+file;
+      const job=wanted.get(key)||{file,title:item.title,root:row.folder,parent:link.parent,sub:link.sub||'',to:[]};
+      job.to=[...new Set([...job.to,...to])].sort();
+      wanted.set(key,job);
+    }
+  }
+  const queue=[];
+  for(const key of new Set([...Object.keys(states||{}),...wanted.keys()])){
+    const before=states?.[key];
+    const job=wanted.get(key)||{file:key.slice(2),title:before.title,remove:true,to:[]};
+    const revision=await contentVersion([job.file,job.to,job.root||'',job.parent||'',job.sub||'',!!job.remove,retry||'']);
+    if(before?.revision===revision&&before.checkAfter>now)continue;
+    queue.push({...job,revision,managed:list(before?.managed)});
+  }
+  return queue.sort((a,b)=>Number(!!b.remove)-Number(!!a.remove)||b.managed.length-a.managed.length).slice(0,6);
+}
+async function accessReceipt(store,body,now){
+  const path='drive/accessState/f_'+fileId(body.file);
+  requireValue(/^[a-f0-9]{64}$/.test(body.revision)&&Array.isArray(body.managed)&&body.managed.length<=3000);
+  const managed=body.managed.map(p=>{
+    requireValue(validEmail(p.address)&&/^[\w-]{1,160}$/.test(p.id));
+    return {address:email(p.address),id:p.id};
+  });
+  const error=errText(body.error);
+  if(body.remove&&!error&&!managed.length)await store.put(path,null);
+  else await store.put(path,{title:text(body.title,300,true),active:!body.remove,revision:body.revision,managed,error,
+    checkAfter:now+(error?300000:6*3600000)});
+  return {ok:true};
 }

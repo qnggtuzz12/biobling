@@ -15,24 +15,27 @@ export const documentKinds=new Map([
   ['application/msword','Word'],['application/vnd.ms-powerpoint','PowerPoint'],
   ['application/vnd.google-apps.document','Google Docs'],['application/vnd.google-apps.presentation','Google Slides']
 ]);
+const excluded=name=>/(^|[^a-z0-9])(dap[\W_]*an|answer[\W_]*key|rieng[\W_]*tu|private)([^a-z0-9]|$)/.test(clean(name).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d'));
 const kindOf=mime=>/^video\/[\w+.-]+$/.test(mime)?'Video':documentKinds.get(mime);
 const importPath='drive/sources';
 const reserved=(cfg,value)=>[cfg.folders?.backup,cfg.folders?.playback,cfg.next?.backup,cfg.next?.playback].includes(value);
 export async function configureSource(store,body,owner){
   const cfg=await store.get('drive/setup')||{};
+  if(body.manageAccess||body.action==='secure')requireValue(cfg?.accessReader&&cfg.hash&&cfg.owner===owner,'Kết nối Drive riêng tư bằng mã mới trước khi đồng bộ Gmail.',409);
   if(body.privateFolder)requireValue(cfg?.hash&&cfg.owner===owner&&cfg.folderReader,'Cập nhật kết nối Apps Script trước.',409);
   const classId=id(body.classId);
   const key='c_'+classId;
-  if(body.action==='remove'||body.action==='scan'){
+  if(['remove','scan','secure'].includes(body.action)){
     await store.transaction(importPath,rows=>{
       const row=rows?.[key];
       requireValue(row&&row.version===body.version,'Liên kết lớp đã thay đổi. Hãy kiểm tra lại.',409);
       if(body.action==='remove')delete rows[key];
-      else rows[key]={...row,due:0,version:uuid()};
+      else rows[key]={...row,due:0,version:uuid(),...(body.action==='secure'?{privateFolder:true,manageAccess:true,cursor:0}:{})};
       return rows;
     });
     return {ok:true};
   }
+  requireValue(!body.manageAccess||body.privateFolder===true,'Cần dùng quét riêng tư.');
   requireValue(body.action==='add'&&folderId(body.folder),'Dán liên kết thư mục riêng của lớp.');
   requireValue(!reserved(cfg,body.folder),'Không chọn kho sao lưu hoặc thư mục bản phát.');
   const room=list(await store.get('catalog/classes')).find(c=>String(c.id)===classId);
@@ -42,7 +45,7 @@ export async function configureSource(store,body,owner){
     requireValue(!rows?.[key],'Lớp đã có thư mục. Ngắt liên kết cũ trước khi thay thế.',409);
     requireValue(!sources.some(s=>s.folder===body.folder),'Thư mục này đã được liên kết với một lớp khác.',409);
     requireValue(sources.length<100,'Đã đạt giới hạn số lớp liên kết.');
-    return {...rows,[key]:{classId,name:room.name,folder:body.folder,version:uuid(),due:0,privateFolder:body.privateFolder===true}};
+    return {...rows,[key]:{classId,name:room.name,folder:body.folder,version:uuid(),due:0,privateFolder:body.privateFolder===true,manageAccess:body.manageAccess===true,baseline:body.onlyNew===true}};
   });
   return {ok:true};
 }
@@ -74,7 +77,7 @@ function classify(groups,media,sessions,seen,row,sourceId,now,cfg){
     requireValue(object(g)&&Array.isArray(g.files)&&folderId(g.id));
     const n=numberOf(g.title);numbers.set(n,(numbers.get(n)||0)+1);
   }
-  const added={},stamp=new Date(now).toISOString();
+  const links=[],added={},stamp=new Date(now).toISOString();
   for(const g of groups.slice().sort((a,b)=>numberOf(a.title)-numberOf(b.title))){
     const n=numberOf(g.title),topic=clean(g.title);
     if(!n||reserved(cfg,g.id)){issue('Bỏ qua thư mục không xác định buổi · '+topic);continue;}
@@ -82,12 +85,15 @@ function classify(groups,media,sessions,seen,row,sourceId,now,cfg){
     let session=rooms.get(n)?.[0];
     for(const f of g.files){
       requireValue(object(f)&&folderId(f.id));
+      if(excluded(f.name)||excluded(topic)||excluded(f.subName)){issue('Bỏ qua tệp đáp án hoặc riêng tư · '+clean(f.name));continue;}
+      if(f.sub)requireValue(folderId(f.sub)&&!reserved(cfg,f.sub));
       const kind=kindOf(f.mime);
       if(!kind){issue('Chưa hỗ trợ · '+clean(f.name));continue;}
       if(kind==='Video')counts.videos++;else counts.documents++;
+      if(row.manageAccess)links.push({file:f.id,parent:g.id,sub:f.sub||''});
       const fileKey='f_'+f.id;
       if(seen?.[fileKey]||added[fileKey])continue;
-      if(used.has(f.id)){added[fileKey]=true;continue;}
+      if(row.baseline||used.has(f.id)){added[fileKey]=true;continue;}
       if(media.length>=1500||(!session&&sessions.length>=1500)){issue('Kho học liệu đã đạt giới hạn.');continue;}
       if(!session){
         session={id:'ses_'+uuid(),classId,title:topic,createdAt:stamp};
@@ -101,7 +107,7 @@ function classify(groups,media,sessions,seen,row,sourceId,now,cfg){
       counts.added++;used.add(f.id);added[fileKey]=true;
     }
   }
-  return {added,counts};
+  return {added,counts,links};
 }
 // One conditional catalog write keeps the session and its materials together.
 export async function importClass(store,body,cfg,now,sourceId){
@@ -121,14 +127,15 @@ export async function importClass(store,body,cfg,now,sourceId){
   const room=list(catalog.classes).find(c=>String(c.id)===classId);
   if(!room){await save({error:'Lớp đã bị xóa. Hãy ngắt liên kết thư mục.'});return {ok:false};}
   const media=list(catalog.media),sessions=list(catalog.sessions);
-  const {added,counts}=classify(body.groups,media,sessions,seen,row,sourceId,now,cfg);
+  const {added,counts,links}=classify(body.groups,media,sessions,seen,row,sourceId,now,cfg);
   if((await store.get(path))?.version!==row.version)return {ignored:true};
   if(counts.added){
     await store.put('catalog',{...catalog,media,sessions},current.etag);
   }
   // Remember even removed links. A later scan never resurrects a teacher's deletion.
   if(Object.keys(added).length)await store.patch(history,added);
-  await save({...counts,error:body.warning?clean(body.warning):'',cursor:body.cursor||0,name:room.name,folderName:clean(body.name),total:(row.total||0)+counts.added});
+  if(row.manageAccess)await store.put('drive/sourceFiles/c_'+classId,{folder:row.folder,links});
+  await save({...counts,baseline:!!row.baseline&&!!(body.cursor||body.warning),error:body.warning?clean(body.warning):'',cursor:body.cursor||0,name:room.name,folderName:clean(body.name),total:(row.total||0)+counts.added});
   return {ok:true,...counts};
 }
 // Read anonymous, visible listing labels only. Never fetch a file or relay credentials.
@@ -183,10 +190,18 @@ export async function syncFolders(store,sourceId,read=listing,now=Date.now()){
     const start=source.cursor<all.length?source.cursor||0:0;
     const groups=all.map(f=>({title:f.name,id:f.id,files:[]}));
     const batch=groups.slice(start,start+24);
-    const failed=[];
+    const failed=[];let children=0;
     for(let index=0;index<batch.length;index+=4){
       await Promise.all(batch.slice(index,index+4).map(async group=>{
-        try{group.files=(await read(group.id)).files.filter(f=>f.mime!=='folder');}
+        try{
+          const entries=(await read(group.id)).files;
+          group.files=entries.filter(f=>f.mime!=='folder');
+          for(const child of entries.filter(f=>f.mime==='folder'&&/^\d{1,3}$/.test(f.name)&&!reserved(cfg,f.id))){
+            if(++children>6){failed.push(group.title);break;}
+            const nested=await read(child.id);
+            for(const f of nested.files)if(f.mime!=='folder')group.files.push({...f,sub:child.id,subName:child.name});
+          }
+        }
         catch{failed.push(group.title);}
       }));
     }
