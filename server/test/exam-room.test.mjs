@@ -235,3 +235,37 @@ test('offline timeout locks the answers and retries the same attempt after two s
   assert.deepEqual(ids,[['attempt-1',true],['attempt-1',true]]);
   assert.equal(h.el('resultScoreNumber').textContent,'7');
 });
+
+
+test('answer changes write one local draft, and repeated short-answer value does not write again',()=>{
+  const h=harness(),key=h.c.examDraftKey();
+  h.c.pickLiveSaAnswer('1','0,5');
+  h.c.pickLiveSaAnswer('1','0,5');
+  assert.deepEqual(h.writes,{local:1,session:0});
+  assert.equal(h.drafts.length,1);
+  assert.equal(JSON.parse(h.storage.get(key)).answers.sa['1'],'0,5');
+  h.c.pickLiveOption('1','B');
+  assert.deepEqual(h.writes,{local:2,session:0});
+  assert.equal(h.c.readExamDraft(h.c.activeExam).answers.mcq['1'],'B');
+});
+
+test('a newer session-storage fallback takes precedence over an older local draft',()=>{
+  const h=harness(),key=h.c.examDraftKey();
+  let now=12345678;h.c.Date={now:()=>now};
+  h.c.pickLiveOption('1','A');
+  now+=50;h.blocked.local=true;h.c.pickLiveOption('1','B');
+  assert.deepEqual(h.writes,{local:2,session:1});
+  assert.equal(JSON.parse(h.storage.get(key)).answers.mcq['1'],'A');
+  h.run('delete _memoryStore[examDraftKey()]');
+  assert.equal(h.c.readExamDraft(h.c.activeExam).answers.mcq['1'],'B');
+});
+
+test('blocked browser storage still queues the server save and warns on the exam screen',()=>{
+  const h=harness(),key=h.c.examDraftKey();
+  h.blocked.local=h.blocked.session=true;
+  h.c.pickLiveTfOption('1','a','Đ');
+  assert.equal(h.storage.has(key),false);assert.equal(h.sessionStorage.has(key),false);
+  assert.equal(h.drafts.length,1);assert.equal(h.drafts[0][1].tf['1'].a,'Đ');
+  assert.match(h.el('examDraftSaveStatus').textContent,/không lưu được bản nháp/);
+  assert.equal(h.c.readExamDraft(h.c.activeExam).answers.tf['1'].a,'Đ');
+});

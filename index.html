@@ -4234,6 +4234,19 @@
         try { window.localStorage.setItem(k, str); } catch (e) {}
         try { window.sessionStorage.setItem(k, str); } catch (e) {}
       },
+      draftCopies(k) {
+        const copies=[Object.hasOwn(_memoryStore,k)?_memoryStore[k]:null];
+        try { copies.push(window.localStorage.getItem(k)); } catch(e) {}
+        try { copies.push(window.sessionStorage.getItem(k)); } catch(e) {}
+        return [...new Set(copies.filter(Boolean))];
+      },
+      setDraftItem(k, v) {
+        _memoryStore[k] = v;
+        // One browser write on the normal path, with a same-tab fallback.
+        try { window.localStorage.setItem(k,v);return true; } catch(e) {}
+        try { window.sessionStorage.setItem(k,v);return true; } catch(e) {}
+        return false;
+      },
       removeItem(k) {
         delete _memoryStore[k];
         try { window.localStorage.removeItem(k); } catch (e) {}
@@ -6323,7 +6336,7 @@
     }
     const DRAFT_GRACE_MS=5*60*1000;
     const draftTimeouts=new Map();
-    let awaySince=null;
+    let awaySince=null,examDraftStoredOnDevice=true;
     function stopDraftTimeout(key){
       clearTimeout(draftTimeouts.get(key));
       draftTimeouts.delete(key);
@@ -6355,11 +6368,15 @@
       const key = examDraftKey(exam);
       if (!key) return null;
       try {
-        const raw = safeStorage.getItem(key);
-        if (!raw) return null;
-        const d = JSON.parse(raw);
-        if (!d || String(d.userId)!==String(currentUser.id) || String(d.examCode)!==String(exam.code)) return null;
-        if (!d.answers || typeof d.answers!=='object') return null;
+        let d=null;
+        for(const raw of safeStorage.draftCopies(key)){
+          let candidate;
+          try { candidate=JSON.parse(raw); } catch(e) { continue; }
+          if(!candidate||String(candidate.userId)!==String(currentUser.id)||String(candidate.examCode)!==String(exam.code)||
+            !Number.isFinite(candidate.savedAt)||!candidate.answers||typeof candidate.answers!=='object')continue;
+          if(!d||candidate.savedAt>d.savedAt)d=candidate;
+        }
+        if(!d)return null;
         // Tránh khôi phục bản nháp đã nộp mà trình duyệt chưa kịp xóa khi mất điện.
         if (d.attemptId && studentSubmissions.some(s=>String(s.attemptId)===String(d.attemptId) && String(s.userId)===String(currentUser.id) && String(s.examCode)===String(exam.code))) {
           try { safeStorage.removeItem(key); } catch(e){}
@@ -6375,7 +6392,12 @@
     }
     function showExamDraftStatus(message, failed = false) {
       const el = document.getElementById('examDraftSaveStatus');
-      if (el) { el.hidden=!failed; el.textContent=failed?message:''; el.classList.toggle('error', failed); }
+      if (el) {
+        el.hidden=!failed;
+        const next=failed?message:'';
+        if(el.textContent!==next)el.textContent=next;
+        el.classList.toggle('error',failed);
+      }
     }
     function timeLeftInExam(){
       return activeDraftExpiresAt==null?Infinity:activeDraftExpiresAt-Date.now()-examServerOffset;
@@ -6384,8 +6406,9 @@
       if (!activeExam || isLiveReviewMode || examDraftCompleted || !currentUser) return false;
       const key = examDraftKey();
       if (!key) return false;
-      if(leaving||document.hidden)awaySince??=Date.now();
-      if(awaySince!==null&&Date.now()-awaySince>=DRAFT_GRACE_MS){
+      const now=Date.now();
+      if(leaving||document.hidden)awaySince??=now;
+      if(awaySince!==null&&now-awaySince>=DRAFT_GRACE_MS){
         clearExamDraft();
         return false;
       }
@@ -6395,20 +6418,22 @@
         attemptId: activeDraftAttemptId,
         examCode: String(activeExam.code),
         userId: String(currentUser.id),
-        startedAt: activeDraftStartedAt || Date.now(),
+        startedAt: activeDraftStartedAt||now,
         expiresAt: activeDraftExpiresAt,
-        answers: JSON.parse(JSON.stringify(studentLiveAnswers)),
-        markedQuestions: JSON.parse(JSON.stringify(examMarkedQuestions)),
-        savedAt: Date.now()
+        answers: studentLiveAnswers,
+        markedQuestions: examMarkedQuestions,
+        savedAt: now
       };
       try {
-        safeStorage.setItem(key, JSON.stringify(snapshot));
+        examDraftStoredOnDevice=safeStorage.setDraftItem(key,JSON.stringify(snapshot));
         if(leaving)trackDraftTimeout(key,snapshot);
         else stopDraftTimeout(key);
         const remaining=timeLeftInExam();
+        // queueDraft takes its own snapshot before waiting, even if storage is blocked.
         if(!examSubmitting&&remaining>0)BioBling.queueDraft(activeDraftAttemptId,snapshot.answers,leaving||document.hidden||remaining<=10000);
-        showExamDraftStatus('Đã lưu trên thiết bị · đang đồng bộ…');
-        return true;
+        if(examDraftStoredOnDevice)showExamDraftStatus('Đã lưu trên thiết bị · đang đồng bộ…');
+        else showExamDraftStatus('Trình duyệt không lưu được bản nháp trên máy. Đừng tải lại trang khi chưa đồng bộ.',true);
+        return examDraftStoredOnDevice;
       } catch(err) {
         showExamDraftStatus('⚠️ Không lưu được bài làm trên thiết bị. Hãy kiểm tra dung lượng/quyền lưu của trình duyệt.',true);
         console.error('Exam autosave failed:',err);
@@ -7179,6 +7204,7 @@
 
     function pickLiveSaAnswer(q, val) {
       if (isLiveReviewMode || examSubmitting || examDraftCompleted) return;
+      if((studentLiveAnswers.sa[q]??'')===val)return;
       studentLiveAnswers.sa[q] = val;
       persistExamDraft();
       updateLiveProgress('sa',q);
@@ -10350,8 +10376,16 @@
         }
       };
       BioBling.onError=e=>showAuthNotice(e.code?.startsWith('auth/')?BioBling.loginError(e).message:e.message,false);
-      BioBling.onDraftSaved=attempt=>{if(attempt!==activeDraftAttemptId||examSubmitting||examDraftCompleted)return;showExamDraftStatus('Đã lưu trên thiết bị và máy chủ');syncStudentLiveExamStateToRtdb();};
-      BioBling.onDraftError=(e,attempt)=>{if(attempt===activeDraftAttemptId&&!examSubmitting&&!examDraftCompleted)showExamDraftStatus('Đã lưu trên thiết bị. Chưa đồng bộ: '+e.message,true);};
+      BioBling.onDraftSaved=attempt=>{
+        if(attempt!==activeDraftAttemptId||examSubmitting||examDraftCompleted)return;
+        showExamDraftStatus(examDraftStoredOnDevice?'Đã lưu trên thiết bị và máy chủ':
+          'Đáp án đã đồng bộ với máy chủ. Cờ đánh dấu không lưu được trên máy.',!examDraftStoredOnDevice);
+        syncStudentLiveExamStateToRtdb();
+      };
+      BioBling.onDraftError=(e,attempt)=>{
+        if(attempt===activeDraftAttemptId&&!examSubmitting&&!examDraftCompleted)
+          showExamDraftStatus((examDraftStoredOnDevice?'Đã lưu trên thiết bị. ':'Chưa lưu được trên máy. Đừng tải lại trang. ')+'Chưa đồng bộ: '+e.message,true);
+      };
       BioBling.onReady=()=>{clearTimeout(window.startupWaitTimer);document.getElementById('startupScreen').hidden=true;};
       BioBling.init();checkAuthSession();
     });
