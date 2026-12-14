@@ -12,6 +12,7 @@ function harness(age=0){
   const auth={currentUser:user,setPersistence:async mode=>{persist.push(mode);},onAuthStateChanged:cb=>{observer=cb;},signOut:async()=>{signouts++;auth.currentUser=null;await observer(null);},signInWithPopup:()=>{popupCalls++;return Promise.resolve({user});}};
   const firebase={auth:()=>auth};firebase.auth.Auth={Persistence:{LOCAL:'local',SESSION:'session'}};firebase.auth.GoogleAuthProvider=class {};
   const context=vm.createContext({AbortController,firebase,Date:class extends Date{static now(){return now;}},document:{hidden:false,addEventListener:(type,cb)=>{events[type]=cb;}},setTimeout:(cb,delay)=>{timers.set(++timerId,{cb,delay});return timerId;},clearTimeout:id=>timers.delete(id),fetch:async(url,options)=>{requests.push(url);requestBodies.push(JSON.parse(options.body));return {ok:true,json:async()=>({profile:{uid:'student',status:'approved'},users:[],serverTime:now-3600000})};}});
+  context.Math=Object.create(Math);context.Math.random=()=>0.5;
   context.window=context;context.addEventListener=(type,cb)=>{events[type]=cb;};context.BIOBLING_API_URL='https://biobling-api.example.workers.dev';vm.runInContext(source,context);
   const api=context.BioBling;api.onError=e=>errors.push(e);api.onProfile=p=>profiles.push(p);api.init();
   return {context,api,auth,user,persist,requests,requestBodies,errors,profiles,timers,events,document:context.document,observe:()=>observer(auth.currentUser),advance:ms=>{now+=ms;},get popupCalls(){return popupCalls;},get signouts(){return signouts;}};
@@ -217,4 +218,25 @@ test('the visible tab retries an unsuccessful bootstrap even without an online e
  assert.equal(h.api.profile.uid,'student');
  assert.ok(h.requests[0].endsWith('/bootstrap'));
  assert.equal([...h.timers.values()].filter(t=>t.delay===15000).length,1);
+});
+
+test('normal reads keep working without renewing presence on every snapshot',async()=>{
+ const h=harness();await h.observe();
+ for(let i=0;i<6;i++){h.advance(15000);await h.api.refresh();}
+ assert.deepEqual(h.requestBodies.map(body=>body.active),[true,false,false,true,false,false,true]);
+});
+test('a recent successful read replaces only the background poll, not a requested refresh',async()=>{
+ const h=harness();await h.observe();
+ const regular=[...h.timers.values()].find(t=>t.delay===15000);
+ h.advance(13000);await h.api.refresh({after:true});
+ const count=h.requests.length;h.advance(2000);await regular.cb();
+ assert.equal(h.requests.length,count);
+ await h.api.refresh({after:true});assert.equal(h.requests.length,count+1);
+});
+test('an unconfirmed presence update does not postpone the next retry',async()=>{
+ const h=harness();await h.observe();h.advance(36000);
+ const normal=h.context.fetch;let requested;
+ h.context.fetch=async(_,options)=>{requested=JSON.parse(options.body).active;throw Error('Connection lost');};
+ await h.api.refresh();assert.equal(requested,true);
+ h.context.fetch=normal;await h.api.refresh();assert.equal(h.requestBodies.at(-1).active,true);
 });

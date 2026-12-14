@@ -3,7 +3,9 @@ window.BioBling = (() => {
   let auth, profile, data = {}, timer, loading, epoch=0, draftTimer, draftPromise=Promise.resolve(), loginPromise;
   let persistenceReady=false, persistenceError, expiryTimer, snapshotReceivedAt=0;
   let submissionVersion=0,draftVersion=0,logoutPromise=null,logoutUser=null;
-  let revisions={},needsBootstrap=false;const requests=new Set();
+  let revisions={},needsBootstrap=false,lastPresenceAt=null;const requests=new Set();
+  const PRESENCE_INTERVAL=36000,RECENT_SNAPSHOT=5000;
+  const duePresence=now=>!document.hidden&&(lastPresenceAt===null||now<lastPresenceAt||now-lastPresenceAt>=PRESENCE_INTERVAL);
   let hiddenVersion=0;const hiddenPending=new Map();
   const SESSION_MAX_AGE_MS=30*24*60*60*1000;
   const expiredMessage='Phiên đăng nhập đã đủ 30 ngày. Vui lòng đăng nhập Google lại để tiếp tục.';
@@ -71,7 +73,7 @@ window.BioBling = (() => {
     }
   }
   function clear(){
-    hiddenVersion++;hiddenPending.clear();snapshotReceivedAt=0;
+    hiddenVersion++;hiddenPending.clear();snapshotReceivedAt=0;lastPresenceAt=null;
     data={};revisions={};profile=null;needsBootstrap=false;epoch++;loading=null;draftPromise=Promise.resolve();
     for(const request of requests)request.abort();
     requests.clear();clearTimeout(timer);clearTimeout(expiryTimer);clearTimeout(draftTimer);
@@ -97,7 +99,8 @@ window.BioBling = (() => {
           profile=session.profile;BioBling.onProfile?.(profile);return;
         }
       }
-      const result=await call('/snapshot',{active:!document.hidden,delta:true,revisions});if(currentEpoch!==epoch)return;
+      const sentAt=Date.now(),active=duePresence(sentAt);
+      const result=await call('/snapshot',{active,delta:true,revisions});if(currentEpoch!==epoch)return;
       if(result.profile&&result.profile.uid!==auth.currentUser?.uid){
         clear();schedule();throw Error('Tài khoản đã thay đổi. Vui lòng đăng nhập lại.');
       }
@@ -110,7 +113,9 @@ window.BioBling = (() => {
       if(hiddenAtStart!==hiddenVersion)next.hiddenExamCodes=data.hiddenExamCodes||[];
       const hiddenSet=new Set(next.hiddenExamCodes||[]);for(const [code,hidden] of hiddenPending){if(hidden)hiddenSet.add(code);else hiddenSet.delete(code);}next.hiddenExamCodes=[...hiddenSet];
       const profileChanged=JSON.stringify(profile)!==JSON.stringify(next.profile);
-      profile=next.profile;data=next;snapshotReceivedAt=Date.now();if(profileChanged)BioBling.onProfile?.(profile);notify(false,null,changed);
+      profile=next.profile;data=next;snapshotReceivedAt=Date.now();
+      if(active&&profile?.status==='approved')lastPresenceAt=sentAt;
+      if(profileChanged)BioBling.onProfile?.(profile);notify(false,null,changed);
     }catch(e){
       if(e.reported||currentEpoch!==epoch)return;
       if(e.status===403){
@@ -133,21 +138,29 @@ window.BioBling = (() => {
     clearTimeout(timer);
     if(!auth?.currentUser||logoutPromise)return;
     const scheduledEpoch=epoch;
+    // Spread regular reads when a class opens the app together. Do not delay
+    // the initial load, manual refreshes, or the dedicated exam/proctor calls.
+    const delay=document.hidden?60000:12000+Math.floor(Math.random()*6001);
     timer=setTimeout(async()=>{
-      if(!document.hidden&&window.navigator?.onLine!==false)await refresh();
+      const now=Date.now(),age=now-snapshotReceivedAt;
+      const recent=snapshotReceivedAt>0&&age>=0&&age<RECENT_SNAPSHOT;
+      if(!document.hidden&&window.navigator?.onLine!==false&&(!recent||duePresence(now)))await refresh();
       if(scheduledEpoch===epoch)schedule();
-    },document.hidden?60000:15000);
+    },delay);
   }
   function bootstrap(user){
     const startingEpoch=epoch;
     const valid=()=>startingEpoch===epoch&&auth.currentUser===user&&!logoutPromise;
     const request=(async()=>{
       try{
-        const result=await call('/bootstrap',{active:!document.hidden,delta:true});
+        const sentAt=Date.now(),active=duePresence(sentAt);
+        const result=await call('/bootstrap',{active,delta:true});
         if(!valid())return;
         if(result.profile?.uid!==user.uid)throw Error('Phiên đăng nhập không khớp.');
         data=unpackSnapshot(result).next;profile=data.profile;needsBootstrap=false;
-        snapshotReceivedAt=Date.now();BioBling.onProfile?.(profile);notify(true);
+        snapshotReceivedAt=Date.now();
+        if(active&&profile?.status==='approved')lastPresenceAt=sentAt;
+        BioBling.onProfile?.(profile);notify(true);
       }catch(e){if(!e.reported&&valid())BioBling.onError?.(e);}
       finally{
         if(loading===request)loading=null;
