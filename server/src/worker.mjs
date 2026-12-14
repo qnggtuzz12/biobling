@@ -1,4 +1,4 @@
-import {documents,documentForStudent,validateMedia,guardCatalog,discardRemoved} from './documents.mjs';
+import {documents,readDocument,documentForStudent,validateMedia,guardCatalog,discardRemoved} from './documents.mjs';
 import {saveWord,readWord,withPaper} from './word.mjs';
 import {Store,verifyIdentity} from './firebase.mjs';
 import {social} from './social.mjs';
@@ -118,6 +118,21 @@ async function snapshot(store,user,active=false,accounts){
     live_exams:Object.fromEntries(liveRows.filter(row=>row&&visibleToUser(row.examCode)).map(s=>[s.sessionKey,s])),status:Object.fromEntries(Object.entries(status||{}).filter(([k])=>userNames.has(k)).map(([k,s])=>[k.toLowerCase(),{state:s?.state==='online'&&Number.isFinite(s.lastChanged)&&Date.now()-s.lastChanged>=0&&Date.now()-s.lastChanged<90000?'online':'offline',lastChanged:s?.lastChanged||0}])),serverTime:Date.now()};
 }
 export async function dispatch(path,body,identity,env,store){
+  if(path==='/documents/page'||path==='/documents/download'){
+    // A hint selects one database row, never the identity or privileges to grant.
+    const account=async()=>{
+      if(typeof body.readerId==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(body.readerId)){
+        const row=await store.get('accounts/'+body.readerId);
+        if(row?.uid===identity.uid&&String(row.id)===body.readerId)return row;
+      }
+      // Older readers and imported accounts may not have a matching index.
+      return uidUser(await store.get('accounts'),identity.uid);
+    };
+    const [reader,media]=await Promise.all([account(),store.get('catalog/media')]);
+    requireValue(reader?.uid&&reader.uid===identity.uid,'Hãy đăng nhập lại.',401);
+    assertApproved(reader);
+    return readDocument(path,body,reader,store,media);
+  }
   let accounts=await store.get('accounts')||{};
   let user=uidUser(accounts,identity.uid);
   if(path==='/session'||path==='/bootstrap') {
@@ -365,7 +380,7 @@ export function createHandler({identityVerifier=verifyIdentity,storeFactory=env=
     try{
       requireValue(!origin||allowed.includes(origin),'Nguồn yêu cầu không được phép.',403);
       if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
-      if(new URL(request.url).pathname==='/health')return reply({service:'BioBling',wordExams:true,essayGrading:true,customScoring:true,examPublication:true,documentReader:true,maintenance:env.RELEASE_ENABLED!=='true'});
+      if(new URL(request.url).pathname==='/health')return reply({service:'BioBling',wordExams:true,essayGrading:true,customScoring:true,examPublication:true,documentReader:true,fastReader:true,maintenance:env.RELEASE_ENABLED!=='true'});
       requireValue(request.method==='POST','Phương thức không hợp lệ.',405);
       const token=request.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1];
       const identity=await identityVerifier(token,env.FIREBASE_PROJECT);

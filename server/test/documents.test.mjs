@@ -88,3 +88,34 @@ test('Google imports use a fixed export destination and accept PDF content only'
   }})));
   assert.equal(atob(result.pdf),pdf);
 });
+test('reader checks the single authenticated account and catalog concurrently before fetching an image',async()=>{
+  const {db,store,call,add}=setup(),ref=await add();
+  db.accounts=Object.fromEntries(db.accounts.map(row=>[row.id,row]));
+  const reads=[],get=store.get.bind(store);
+  let resume;const wait=new Promise(r=>{resume=r;});
+  store.get=async path=>{reads.push(path);if(path==='accounts/inside')await wait;return get(path);};
+  const reading=call('documents/page',{...ref,readerId:'inside'},'inside');
+  await Promise.resolve();
+  assert.deepEqual(reads,['accounts/inside','catalog/media']);
+  resume();
+  assert.equal((await reading).image,jpg);
+  assert.equal(reads[2],'documentPages/'+ref.documentKey+'/p1');
+  assert.equal(reads.length,3);
+});
+test('a reader hint cannot change accounts or grant access to cached content',async()=>{
+  const {db,store,call,add}=setup(),ref=await add();
+  db.accounts=Object.fromEntries(db.accounts.map(row=>[row.id,row]));
+  store.env={FIREBASE_DATABASE:'test-fast-'+ref.documentKey};
+  const get=store.get.bind(store);let images=0;
+  store.get=path=>{if(path.startsWith('documentPages/'))images++;return get(path);};
+  const body={...ref,readerId:'inside'};
+  assert.equal((await call('documents/page',body,'inside')).image,jpg);
+  assert.equal((await call('documents/page',body,'inside')).image,jpg);
+  assert.equal(images,1);
+  for(const readerId of ['admin','inside','../admin'])await denied(call('documents/page',{...ref,readerId},'outside'));
+  await denied(call('documents/download',{...ref,readerId:'admin'},'inside'));
+  db.accounts.inside.status='pending';await denied(call('documents/page',body,'inside'));
+  db.accounts.inside.status='approved';db.accounts.inside.classIds=[];await denied(call('documents/page',body,'inside'));
+  db.accounts.inside.classIds=['a'];db.catalog.media=[];await denied(call('documents/page',body,'inside'));
+  assert.equal(images,1);
+});

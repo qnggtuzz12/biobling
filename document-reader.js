@@ -145,6 +145,16 @@ window.DocumentReader=(()=>{
     fields(form).status.scrollIntoView({block:'nearest'});
   }
   const root=$('bbReader'),stage=$('readerStage'),status=$('readerStatus'),download=$('readerDownload');
+  const warm=new Map(),warmLifetime=15000;
+  let listTimer,intentTimer;
+  const owner=()=>JSON.stringify([currentUser?.uid,currentUser?.role,currentUser?.classId,currentUser?.classIds,session]);
+  const canRead=item=>currentUser?.status==='approved'&&item?.type==='drive_doc'&&!!item.documentKey&&canUserAccessMedia(item);
+  const canPrepare=()=>{
+    const network=navigator.connection;
+    return !document.hidden&&navigator.onLine!==false&&!network?.saveData&&!/2g/.test(network?.effectiveType||'');
+  };
+  const makeRef=item=>({id:String(item.id),documentKey:item.documentKey,readerId:String(currentUser.id)});
+  const denied=e=>[401,403,404].includes(e?.status);
   function controls(s){
     $('readerPrev').disabled=s.page<=1;
     $('readerNext').disabled=s.page>=s.count;
@@ -162,51 +172,194 @@ window.DocumentReader=(()=>{
     }
   }
   function failure(error,retry){
-    if([401,403,404].includes(error.status)){
+    if(denied(error)){
       closeDocViewer();showToast(error.message);BioBling.refresh({after:true}).catch(()=>{});return;
     }
     notice('Chưa tải được tài liệu. Kiểm tra kết nối rồi thử lại.',retry);
   }
-  async function showPage(n){
+  // Keep page requests, decoded images and abort handles together. A click can
+  // join a pending prefetch instead of paying for a second network round trip.
+  function requestPage(ref,n,count){
+    const controller=new AbortController(),signal=controller.signal;
+    const entry={controller,started:Date.now(),loading:true};
+    const timeout=setTimeout(()=>controller.abort(),18000);
+    entry.ready=(async()=>{
+      try{
+        const {image}=await BioBling.call('/documents/page',{...ref,page:n},{signal});
+        if(signal.aborted)throw Error('Đã ngừng tải trang.');
+        const picture=new Image();
+        picture.alt='Trang '+n+' / '+count;picture.decoding='async';picture.draggable=false;
+        picture.src='data:image/jpeg;base64,'+image;
+        await picture.decode();
+        if(signal.aborted)throw Error('Đã ngừng tải trang.');
+        entry.picture=picture;
+      }catch(error){entry.error=error;}
+      finally{clearTimeout(timeout);entry.loading=false;}
+      return entry;
+    })();
+    return entry;
+  }
+  function forget(id){
+    const row=warm.get(id);if(!row)return;
+    clearTimeout(row.expiry);warm.delete(id);row.entry.controller.abort();
+  }
+  function resetWarm(){
+    clearTimeout(listTimer);clearTimeout(intentTimer);
+    for(const id of warm.keys())forget(id);
+  }
+  function reusable(row,item){
+    return row&&row.account===owner()&&item&&row.key===item.documentKey&&
+      row.updated===item.updatedAt&&row.allowed===item.allowDownload&&canRead(item)&&
+      !row.entry.error&&Date.now()-row.entry.started<warmLifetime;
+  }
+  function reconcile(catalog){
+    for(const [id,row] of warm)if(!reusable(row,catalog.get(id)))forget(id);
+  }
+  function prepare(button){
+    const item=rowsById(mediaDatabase).get(button.dataset.openMedia);
+    if(active||!canPrepare()||!canRead(item)||$('docViewerModal').classList.contains('open'))return;
+    const id=String(item.id);
+    if(reusable(warm.get(id),item))return;
+    forget(id);
+    if(warm.size>=2)forget(warm.keys().next().value);
+    const entry=requestPage(makeRef(item),1,item.pageCount);
+    const row={button,account:owner(),key:item.documentKey,updated:item.updatedAt,allowed:item.allowDownload,entry};
+    warm.set(id,row);
+    row.expiry=setTimeout(()=>forget(id),warmLifetime);
+    entry.ready.then(()=>{if(entry.error&&warm.get(id)===row)forget(id);});
+  }
+  function prepareList(container){
+    clearTimeout(listTimer);
+    if(!canPrepare()||active)return;
+    // Prime at most one visible card on a settled list. Don't scan the catalog
+    // or issue an image request for every offscreen document.
+    listTimer=setTimeout(()=>{
+      if(!$('documents').classList.contains('active')||!canPrepare()||active)return;
+      const button=container.querySelector('[data-open-media]');
+      if(!button)return;
+      // Filters may have changed while a preview was being prepared.
+      for(const [id,row] of warm)if(!row.button.isConnected)forget(id);
+      if(warm.size)return;
+      const rect=button.closest('.card').getBoundingClientRect();
+      if(rect.bottom>0&&rect.top<innerHeight&&rect.width>0)prepare(button);
+    },220);
+  }
+  function targetButton(node){
+    return node?.closest?.('[data-open-media]')||node?.closest?.('#docCardsContainer .card')?.querySelector('[data-open-media]');
+  }
+  function intent(event){
+    if(active||!canPrepare())return;
+    const button=targetButton(event.target);
+    if(!button||!button.closest('.page.active'))return;
+    if(event.type==='pointerover'&&(event.pointerType==='touch'||targetButton(event.relatedTarget)===button))return;
+    clearTimeout(intentTimer);
+    const start=()=>{if(button.isConnected&&button.closest('.page.active'))prepare(button);};
+    if(event.type==='pointerover')intentTimer=setTimeout(start,95);
+    else start();
+  }
+  for(const list of [$('docCardsContainer'),$('adminUploadedMediaList')]){
+    list.addEventListener('pointerover',intent,{passive:true});
+    list.addEventListener('pointerout',event=>{
+      if(targetButton(event.target)!==targetButton(event.relatedTarget))clearTimeout(intentTimer);
+    },{passive:true});
+    list.addEventListener('focusin',intent);
+    list.addEventListener('pointerdown',intent,{passive:true});
+  }
+  function discard(s,n){
+    const row=s.cache.get(n);s.cache.delete(n);row?.controller.abort();
+  }
+  function request(s,n){
+    let row=s.cache.get(n);
+    if(row?.error){discard(s,n);row=null;}
+    if(!row)row=requestPage(s.ref,n,s.count);
+    s.cache.delete(n);s.cache.set(n,row);
+    // Also bound decoded memory on small devices. Never evict the visible page.
+    for(const k of s.cache.keys()){
+      if(s.cache.size<=s.limit)break;
+      if(k!==s.shown&&k!==s.page&&k!==n)discard(s,k);
+    }
+    return row;
+  }
+  function prepareNext(s){
+    clearTimeout(s.ahead);
+    if(s!==active||!canPrepare()||s.shown!==s.page)return;
+    const n=s.page+s.direction;
+    if(n<1||n>s.count||s.cache.has(n))return;
+    s.ahead=setTimeout(()=>{
+      if(active!==s||!canPrepare()||s.account!==owner())return;
+      const row=request(s,n);
+      row.ready.then(()=>{
+        if(active!==s||s.cache.get(n)!==row||!row.error||s.page===n)return;
+        discard(s,n);
+        if(denied(row.error))failure(row.error);
+      });
+    },65);
+  }
+  function stopLoading(s){
+    clearTimeout(s.hint);clearTimeout(s.slow);
+    stage.removeAttribute('aria-busy');root.classList.remove('reader-busy');notice('');
+  }
+  async function showPage(n,retry=false){
     const s=active;
     if(!s)return;
     if(!Number.isInteger(n)||n<1||n>s.count){controls(s);return;}
-    s.controller?.abort();
-    const controller=s.controller=new AbortController();
-    s.page=n;controls(s);stage.replaceChildren();stage.scrollTo(0,0);
-    notice('Đang tải trang '+n+'…');
-    try{
-      const picture=s.images.get(n)||new Image();
-      if(!picture.src){
-        const {image}=await BioBling.call('/documents/page',{...s.ref,page:n},{signal:controller.signal});
-        if(active!==s||controller.signal.aborted)return;
-        picture.alt='Trang '+n+' / '+s.count;
-        picture.draggable=false;picture.src='data:image/jpeg;base64,'+image;
-        await picture.decode();
-      }
-      if(active!==s||controller.signal.aborted)return;
-      s.images.set(n,picture);
-      for(const k of s.images.keys())if(Math.abs(k-n)>1)s.images.delete(k);
-      stage.replaceChildren(picture);notice('');
-    }catch(error){if(active===s&&!controller.signal.aborted)failure(error,()=>showPage(n));}
+    if(!retry&&s.page===n&&(s.pending||s.shown===n)){controls(s);return;}
+    const turn=++s.turn;
+    stopLoading(s);clearTimeout(s.ahead);
+    if(retry)discard(s,n);
+    for(const [k,row] of s.cache)if(row.loading&&k!==n)discard(s,k);
+    if(n!==s.page)s.direction=n>s.page?1:-1;
+    s.page=n;s.pending=true;controls(s);
+    const row=request(s,n);
+    if(row.loading){
+      stage.setAttribute('aria-busy','true');
+      s.hint=setTimeout(()=>{
+        root.classList.add('reader-busy');
+        notice(s.shown?'Đang mở trang '+n+'…':'Đang mở tài liệu…');
+      },150);
+      s.slow=setTimeout(()=>notice('Mạng chậm, đang tải trang '+n+'…',()=>showPage(n,true)),4500);
+      await row.ready;
+    }
+    if(active!==s||s.turn!==turn)return;
+    s.pending=false;stopLoading(s);
+    if(s.account!==owner())return closeDocViewer();
+    if(row.error){
+      discard(s,n);
+      if(s.shown){s.page=s.shown;controls(s);}
+      return failure(row.error,()=>showPage(n,true));
+    }
+    // Swap only after decoding. A slow or failed request leaves the current page intact.
+    if(s.shown!==n){
+      stage.replaceChildren(row.picture);stage.scrollTo(0,0);
+      s.shown=n;
+    }
+    prepareNext(s);
   }
   function close(){
     if(!active)return;
-    active.controller?.abort();active.saving?.abort();active.images.clear();active=null;
-    root.hidden=true;stage.replaceChildren();notice('');
+    const s=active;active=null;
+    clearTimeout(s.ahead);stopLoading(s);
+    for(const n of s.cache.keys())discard(s,n);
+    s.saving?.abort();root.hidden=true;stage.replaceChildren();
     $('docViewerIframe').hidden=false;$('btnDocViewerNewTab').hidden=false;
   }
   function matches(item){
     if(active)return item.documentKey===active.ref.documentKey&&item.allowDownload===active.allowed&&
-      item.type==='drive_doc'&&active.updatedAt===item.updatedAt;
+      item.type==='drive_doc'&&active.updatedAt===item.updatedAt&&active.account===owner();
     return !item.documentKey&&safeWebUrl(item.url)===$('btnDocViewerNewTab').getAttribute('href');
   }
   function open(item){
-    closeDocViewer();
+    if(!canRead(item))return;
+    const id=String(item.id),prepared=warm.get(id),cache=new Map();
+    if(reusable(prepared,item)){
+      clearTimeout(prepared.expiry);warm.delete(id);cache.set(1,prepared.entry);
+    }
+    resetWarm();closeDocViewer();
     const allowed=item.allowDownload===true;
-    openMediaId=String(item.id);
-    active={allowed,ref:{id:openMediaId,documentKey:item.documentKey},updatedAt:item.updatedAt,
-      title:item.title,count:item.pageCount,images:new Map(),zoom:100,page:1};
+    openMediaId=id;
+    active={allowed,ref:makeRef(item),account:owner(),updatedAt:item.updatedAt,title:item.title,
+      count:item.pageCount,cache,limit:innerWidth<700||navigator.deviceMemory<=4?4:5,
+      zoom:100,page:1,shown:0,turn:0,direction:1};
     root.hidden=false;$('docViewerIframe').hidden=true;
     $('btnDocViewerNewTab').hidden=true;
     $('docViewerTitle').textContent=item.title;
@@ -214,18 +367,48 @@ window.DocumentReader=(()=>{
     $('docViewerModal').classList.add('open');document.body.style.overflow='hidden';
     showPage(1);stage.focus({preventScroll:true});
   }
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){
+      resetWarm();
+      if(active){
+        clearTimeout(active.ahead);
+        for(const k of active.cache.keys())if(k!==active.page&&k!==active.shown)discard(active,k);
+      }
+    }else if(active)prepareNext(active);
+  });
+  // Horizontal one-finger swipes only when the page fits. Leave panning,
+  // pinch zoom and vertical reading to the browser.
+  let touch=null;
+  stage.addEventListener('touchstart',e=>{
+    touch=e.touches.length===1&&active?.zoom<=100&&stage.scrollWidth<=stage.clientWidth+1?e.touches[0]:null;
+  },{passive:true});
+  stage.addEventListener('touchcancel',()=>{touch=null;},{passive:true});
+  stage.addEventListener('touchend',e=>{
+    const start=touch;touch=null;
+    if(!start||e.touches.length||!active||active.zoom>100||window.visualViewport?.scale>1.01)return;
+    const end=e.changedTouches[0],dx=end.clientX-start.clientX,dy=end.clientY-start.clientY;
+    if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*2)showPage(active.page+(dx<0?1:-1));
+  },{passive:true});
   download.onclick=async()=>{
     const s=active;if(!s?.allowed||download.disabled)return;
     download.disabled=true;download.textContent='Đang tạo…';
     const controller=s.saving=new AbortController();
     try{
-      const {pages}=await BioBling.call('/documents/download',s.ref,{signal:controller.signal});
+      const [{pages},{PDFDocument}]=await Promise.all([
+        BioBling.call('/documents/download',s.ref,{signal:controller.signal}),
+        import('/reader/pdf-lib.js')
+      ]);
       if(active!==s)return;
-      const {PDFDocument}=await import('/reader/pdf-lib.js');
       const doc=await PDFDocument.create();
       doc.setTitle(s.title);
+      let processed=0;
       for(const image of pages){
+        if(processed&&processed%5===0){
+          download.textContent=processed+' / '+pages.length;
+          await new Promise(resolve=>setTimeout(resolve,0));
+        }
         if(active!==s)return;
+        processed++;
         const jpg=await doc.embedJpg(decode(image));
         const scale=842/Math.max(jpg.width,jpg.height),width=jpg.width*scale,height=jpg.height*scale;
         doc.addPage([width,height]).drawImage(jpg,{x:0,y:0,width,height});
@@ -243,7 +426,14 @@ window.DocumentReader=(()=>{
   $('readerNext').onclick=()=>showPage(active.page+1);
   $('readerPage').onchange=e=>showPage(e.target.valueAsNumber);
   $('readerPage').onkeydown=e=>{if(e.key==='Enter')e.target.blur();};
-  const zoom=value=>{active.zoom=Math.max(50,Math.min(300,value));controls(active);};
+  const zoom=value=>{
+    if(!active)return;
+    const width=stage.clientWidth,height=stage.clientHeight;
+    const x=(stage.scrollLeft+width/2)/Math.max(1,stage.scrollWidth);
+    const y=stage.scrollTop>0?(stage.scrollTop+height/2)/Math.max(1,stage.scrollHeight):0;
+    active.zoom=Math.max(50,Math.min(300,value));controls(active);
+    stage.scrollTo(Math.max(0,x*stage.scrollWidth-width/2),Math.max(0,y*stage.scrollHeight-height/2));
+  };
   $('readerPlus').onclick=()=>zoom(active.zoom+25);
   $('readerMinus').onclick=()=>zoom(active.zoom-25);
   $('readerFit').onclick=()=>zoom(100);
@@ -252,7 +442,7 @@ window.DocumentReader=(()=>{
     if(e.key==='Escape')closeDocViewer();
     else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();showPage(active.page+(e.key==='ArrowRight'?1:-1));}
   });
-  document.addEventListener('biobling-session-reset',()=>{session++;close();});
+  document.addEventListener('biobling-session-reset',()=>{session++;resetWarm();close();});
   setup(document.querySelector('#class_admin .upload-studio-panel form'));
-  return {setup,enabled,open,save,close,matches,report};
+  return {setup,enabled,open,save,close,matches,report,prepareList,reconcile,resetWarm};
 })();

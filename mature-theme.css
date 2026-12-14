@@ -888,3 +888,29 @@ body:has(#liveSignalStatus:not(:empty)) #toast{bottom:76px}
  #bbReader #readerDownload{margin:0;padding-inline:10px}
 }
 @media print{body:has(#bbReader:not([hidden])) #readerStage{display:none!important}}
+
+/* Keep the reading surface stationary through slow loads and retries. */
+#docViewerModal{backdrop-filter:none;background:rgba(8,24,17,.78)}
+#docViewerModal .doc-viewer-box,#bbReader{position:relative}
+#readerStage{overflow-anchor:none;overscroll-behavior:contain}
+#readerStage img{user-select:none;-webkit-user-drag:none}
+#readerStage:empty::before{
+  content:"";display:block;margin-inline:auto;width:min(100%,1040px);height:100%;min-height:320px;
+  background:#fff;box-shadow:0 1px 9px #142a1e14
+}
+#readerStatus,#docProgress:not([hidden]){
+  position:absolute;bottom:max(20px,env(safe-area-inset-bottom));left:50%;z-index:2;
+  transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);
+  box-sizing:border-box;background:#173d31;color:#fff;border-radius:10px;padding:10px 16px;
+  font-size:13px;line-height:1.5;text-align:center;box-shadow:0 3px 14px #18392524
+}
+#readerStatus:not(:has(button)),#docProgress{pointer-events:none}
+#docProgress progress{accent-color:#8dd3a0}
+#bbReader #readerStatus button{height:30px;font-size:13px;font-weight:600;margin-left:6px}
+#bbReader .reader-bar{position:relative}
+#bbReader .reader-bar::after{content:"";position:absolute;left:0;bottom:-1px;width:30%;height:2px;opacity:0;background:#269265;pointer-events:none}
+#bbReader.reader-busy .reader-bar::after{opacity:1;animation:bbPageProgress 1.2s ease-in-out infinite alternate}
+@keyframes bbPageProgress{from{transform:translateX(0)}to{transform:translateX(233%)}}
+@media(prefers-reduced-motion:reduce){
+  #bbReader.reader-busy .reader-bar::after{animation:none;width:100%}
+}

@@ -4406,6 +4406,7 @@
       if(!currentUser||accountStarting)return;
       // A hidden tab may still have the old player, or a document may be open in a modal.
       const catalog=rowsById(mediaDatabase);
+      DocumentReader.reconcile(catalog);
       if(openMediaId){
         const item=catalog.get(openMediaId);
         if(!item||!canUserAccessMedia(item)||!DocumentReader.matches(item))closeDocViewer();
@@ -4805,6 +4806,7 @@
       if(pageId==='exams') initExamsView();
       if(pageId==='videos') initVideosView();
       if(pageId==='documents') initDocumentsView();
+      else window.DocumentReader?.resetWarm();
       if(pageId==='class_admin') renderAdminClassDashboard();
       if(pageId==='create_admin') renderSuperAdminView();
       if(pageId==='notes') renderNotesView();
@@ -7757,6 +7759,7 @@
     function openDocViewer(rawUrl, title, mediaId=null) {
       rawUrl = safeWebUrl(rawUrl);
       if (!rawUrl) return showToast("Chưa có đường dẫn tài liệu để hiển thị.");
+      window.DocumentReader?.resetWarm();
       window.DocumentReader?.close();
       const modal = document.getElementById('docViewerModal');
       const iframe = document.getElementById('docViewerIframe');
@@ -7771,18 +7774,22 @@
 
       const notice=document.getElementById('docProgress');
       clearTimeout(docProgressTimer);
-      notice.hidden=false;
-      notice.querySelector('span').textContent='Đang tải tài liệu…';
+      notice.hidden=true;
+      notice.querySelector('span').textContent='Đang mở tài liệu…';
       notice.querySelector('progress').hidden=false;
       // Ignore stale load events when switching documents.
       const frame=iframe.cloneNode(false);
       frame.onload=()=>{if(frame.isConnected){clearTimeout(docProgressTimer);notice.hidden=true;}};
       const slow=()=>{
+        notice.hidden=false;
         notice.querySelector('progress').hidden=true;
         notice.querySelector('span').textContent='Nếu chưa thấy tài liệu, hãy mở trong tab mới.';
       };
-      frame.onerror=()=>{if(frame.isConnected)slow();};
-      docProgressTimer=setTimeout(slow,12000);
+      frame.onerror=()=>{if(frame.isConnected){clearTimeout(docProgressTimer);slow();}};
+      docProgressTimer=setTimeout(()=>{
+        notice.hidden=false;
+        docProgressTimer=setTimeout(slow,7500);
+      },180);
       frame.src=previewUrl;
       iframe.replaceWith(frame);
     }
@@ -7795,7 +7802,10 @@
       const iframe = document.getElementById('docViewerIframe');
       clearTimeout(docProgressTimer);
       document.getElementById('docProgress').hidden=true;
-      if (iframe) {iframe.onload=iframe.onerror=null;iframe.src='about:blank';}
+      if (iframe) {
+        iframe.onload=iframe.onerror=null;
+        if(iframe.getAttribute('src')&&iframe.getAttribute('src')!=='about:blank')iframe.src='about:blank';
+      }
       if (modal) modal.classList.remove('open');
       if (!document.getElementById('liveExamModal')?.classList.contains('open')) {
         document.body.style.overflow = '';
@@ -9147,6 +9157,7 @@
 
     function initDocumentsView() {
       const container = document.getElementById('docCardsContainer');
+      DocumentReader.prepareList(container);
       if(reuseMediaView(container,currentDocClassFilter,currentDocFilter))return;
       const accessibleClasses = getUserAccessibleClasses();
       if (!accessibleClasses.length && currentUser?.role !== 'admin') {
@@ -10271,7 +10282,7 @@
         }else{
           updateUserUI();
           if(JSON.stringify([was.classId,was.classIds])!==JSON.stringify([p.classId,p.classIds])){
-            clearVideoPlayer();closeDocViewer();
+            clearVideoPlayer();closeDocViewer();DocumentReader.resetWarm();
             requestView('dashboard','videos','documents','exams','my_class');
           }
         }

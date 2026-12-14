@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title BioBling - Publish document reader
+title BioBling - Speed up document reader
 set "WRANGLER_SEND_METRICS=false"
 set "WRANGLER=wrangler.cmd"
 if exist "..\..\.worker-tool-cache\_npx\d77349f55c2be1c0\node_modules\.bin\wrangler.cmd" set "WRANGLER=..\..\.worker-tool-cache\_npx\d77349f55c2be1c0\node_modules\.bin\wrangler.cmd"
@@ -42,9 +42,9 @@ if errorlevel 1 (
 call "%WRANGLER%" deploy --keep-vars
 if errorlevel 1 goto failed
 echo Checking the live API...
-node -e "fetch('https://biobling-api.biobling-secure-api.workers.dev/health',{cache:'no-store'}).then(r=>r.json()).then(r=>{if(!r.documentReader || r.maintenance)throw Error('Document reader has not been detected yet.')}).catch(e=>{console.error(e.message);process.exitCode=1})"
+node -e "fetch('https://biobling-api.biobling-secure-api.workers.dev/health',{cache:'no-store'}).then(r=>r.json()).then(r=>{if(!r.documentReader || !r.fastReader || r.maintenance)throw Error('Document reader has not been detected yet.')}).catch(e=>{console.error(e.message);process.exitCode=1})"
 if errorlevel 1 goto failed
-echo SUCCESS - Document reader is enabled. Reload BioBling.
+echo SUCCESS - Fast document reader is enabled. Reload BioBling.
 pause
 exit /b 0
 :failed

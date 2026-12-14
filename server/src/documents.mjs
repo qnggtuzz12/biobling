@@ -150,9 +150,35 @@ export async function documents(path,body,user,store,validateCatalog){
     if(path==='/documents/source')return importSource(body.url);
     return publish(store,body,validateCatalog);
   }
+  throw new HttpError(404,'Không tìm thấy tài liệu.');
+}
+
+// Only immutable JPEG bytes are reusable. Every read rechecks the live account,
+// class, document version and policy first. A new PDF always gets a new UUID.
+const hotPages=new Map();
+const maxChars=3000000;
+let pageChars=0;
+async function pageImage(store,path){
+  const database=store.env?.FIREBASE_DATABASE;
+  if(!database)return store.get(path);
+  const key=database+'|'+path,now=Date.now();
+  const evict=k=>{pageChars-=hotPages.get(k).image.length;hotPages.delete(k);};
+  for(const [k,entry] of hotPages)if(entry.until<=now)evict(k);
+  const hit=hotPages.get(key);
+  if(hit)return hit.image;
+  const image=await store.get(path);
+  if(typeof image==='string'&&image.length<=maxChars&&!hotPages.has(key)){
+    while(pageChars+image.length>maxChars)evict(hotPages.keys().next().value);
+    hotPages.set(key,{image,until:now+60000});
+    pageChars+=image.length;
+  }
+  return image;
+}
+
+export async function readDocument(path,body,user,store,media){
   requireValue(path==='/documents/page'||path==='/documents/download','Không tìm thấy tài liệu.',404);
   const mediaId=id(body.id);
-  const item=list(await store.get('catalog/media')).find(m=>String(m.id)===mediaId);
+  const item=list(media).find(m=>String(m.id)===mediaId);
   requireValue(item?.type==='drive_doc'&&item.documentKey&&item.documentKey===body.documentKey&&canAccess(user,item),missing,403);
   const base=pagePath(item.documentKey);
   if(path==='/documents/download'){
@@ -163,7 +189,7 @@ export async function documents(path,body,user,store,validateCatalog){
     return {pages};
   }
   requireValue(Number.isInteger(body.page)&&body.page>=1&&body.page<=item.pageCount,'Số trang không hợp lệ.');
-  const image=await store.get(base+'/p'+body.page);
+  const image=await pageImage(store,base+'/p'+body.page);
   requireValue(image,missing,404);
   return {image};
 }
