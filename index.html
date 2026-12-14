@@ -5758,7 +5758,8 @@
     }
 
     // Lắng nghe toàn bộ phòng thi Live cho Giảng viên / Admin
-    let liveFeedBusy=false,liveFeedFingerprint='',liveFeedCurrent=false,liveFeedRevision='',liveFeedUser=null;
+    let liveFeedRequest=null,liveFeedFingerprint='',liveFeedCurrent=false,liveFeedRevision='',liveFeedUser=null;
+    const mentorTimers=new Map();
     // Read-only: the student timer is the only one that can submit answers.
     let mentorClockOffset=0,watchedAttempt=null;
     function mentorCountdown(session,now){
@@ -5779,8 +5780,8 @@
         setElText('liveExamTimer',mentorCountdown(watchedAttempt,now));
       }
       if(document.getElementById('liveProctorModal')?.classList.contains('open')){
-        for(const el of document.querySelectorAll('[data-mentor-timer]')){
-          const row=liveExamsDataMap[el.closest('[data-live-session]').dataset.liveSession];
+        for(const [sessionKey,el] of mentorTimers){
+          const row=liveExamsDataMap[sessionKey];
           const value=mentorCountdown(row,now);
           if(el.textContent!==value)el.textContent=value;
         }
@@ -5805,15 +5806,30 @@
         updateSpectatorRoomFromRealtime(liveExamsDataMap[spectatingSessionKey]);
       }
     }
+    function stopLiveFeed(){
+      const request=liveFeedRequest;liveFeedRequest=null;liveFeedCurrent=false;
+      request?.abort();
+    }
     async function refreshLiveFeed(){
-      if(!watchingLive()||liveFeedBusy)return;liveFeedBusy=true;const uid=currentUser.id;
-      if(liveFeedUser!==uid){liveFeedUser=uid;liveFeedRevision='';}
-      try{const result=await BioBling.call('/live/feed',{conditional:true,revision:liveFeedRevision});if(currentUser?.id===uid&&watchingLive()){liveFeedCurrent=true;if(Number.isFinite(result.serverTime))mentorClockOffset=result.serverTime-Date.now();if(!result.unchanged)applyLiveFeed(result.live_exams);liveFeedRevision=result.revision||'';}}
-      catch(error){liveFeedCurrent=false;if(isLiveSpectatorMode)showExamDraftStatus('Chưa cập nhật được phòng live. Đang thử kết nối lại…',true);}
-      finally{liveFeedBusy=false;}
+      if(!watchingLive()||liveFeedRequest)return;
+      const account=JSON.stringify([currentUser.id,currentUser.uid]),request=new AbortController();
+      if(liveFeedUser!==account){liveFeedUser=account;liveFeedRevision='';}
+      liveFeedRequest=request;
+      const valid=()=>liveFeedRequest===request&&watchingLive()&&
+        JSON.stringify([currentUser.id,currentUser.uid])===account;
+      try{
+        const result=await BioBling.call('/live/feed',{conditional:true,revision:liveFeedRevision},{signal:request.signal});
+        if(!valid())return;
+        liveFeedCurrent=true;
+        if(Number.isFinite(result.serverTime))mentorClockOffset=result.serverTime-Date.now();
+        if(!result.unchanged)applyLiveFeed(result.live_exams);
+        liveFeedRevision=result.revision||'';
+      }catch(error){
+        if(valid()){liveFeedCurrent=false;if(isLiveSpectatorMode)showExamDraftStatus('Chưa cập nhật được phòng live. Đang thử kết nối lại…',true);}
+      }finally{if(liveFeedRequest===request)liveFeedRequest=null;}
     }
     setInterval(refreshLiveFeed,2000);
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshLiveFeed();});
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)stopLiveFeed();else refreshLiveFeed();});
     rtdb.ref('/live_exams').on('value',snap=>{if(!watchingLive()||!liveFeedCurrent){liveFeedRevision='';applyLiveFeed(snap.val());}});
 
     function openLiveProctorModal() {
@@ -5824,18 +5840,22 @@
     function closeLiveProctorModal() {
       cancelLiveOpening();
       document.getElementById('liveProctorModal')?.classList.remove('open');
+      if(!watchingLive())stopLiveFeed();
     }
 
     function renderLiveProctorModalContent(){
       const modal=document.getElementById('liveProctorModal'),focus=document.activeElement;
-      const drafts=[...modal.querySelectorAll('input[id]')].map(x=>({id:x.id,value:x.value}));
-      const focused=focus&&modal.contains(focus)?{id:focus.id,start:focus.selectionStart,end:focus.selectionEnd}:null,scroll=modal.scrollTop;
+      const focused=focus&&modal.contains(focus)?focus:null,scroll=modal.scrollTop;
+      const start=focused?.selectionStart,end=focused?.selectionEnd;
       renderLiveProctorWall();
       paintMentorClocks();
-      updateLiveControls();
-      for(const draft of drafts){const input=document.getElementById(draft.id);if(input&&input.value!==draft.value)input.value=draft.value;}
-      if(focused?.id&&document.activeElement!==focus){const input=document.getElementById(focused.id);if(input){input.focus({preventScroll:true});if(typeof focused.start==='number')input.setSelectionRange(focused.start,focused.end);}}
-      modal.scrollTop=scroll;
+      if(liveOpening||pendingLiveSignals.size)updateLiveControls();
+      // Cards keep their input and buttons; restore focus only if a move blurred it.
+      if(focused?.isConnected&&document.activeElement!==focused){
+        focused.focus({preventScroll:true});
+        if(typeof start==='number')focused.setSelectionRange(start,end);
+      }
+      if(modal.scrollTop!==scroll)modal.scrollTop=scroll;
     }
     function renderLiveProctorWall() {
       const wallEl = document.getElementById('proctorMultiWallContainer');
@@ -5850,23 +5870,28 @@
           return (b.startedAt||0)-(a.startedAt||0)||a.sessionKey.localeCompare(b.sessionKey);
         });
 
+      const examsByCode=new Map(examsList.map(e=>[String(e.code),e]));
       if (filterSel) {
-        const prev = filterSel.value || 'all';
-        const uniqueCodes = [...new Set(allSessions.map(s => String(s.examCode)).filter(Boolean))];
+        const counts=new Map();
+        for(const row of allSessions){
+          const code=String(row.examCode||'');
+          if(code)counts.set(code,(counts.get(code)||0)+1);
+        }
         const options = `<option value="all">📑 Tất cả đề đang thi (${allSessions.length} máy)</option>` +
-          uniqueCodes.map(code => {
-            const title = (examsList.find(e => String(e.code) === code) || {}).title || code;
-            const cnt = allSessions.filter(s => String(s.examCode) === code).length;
-            return `<option value="${escapeHTML(code)}">${escapeHTML(title)} (${cnt} máy)</option>`;
-          }).join('');
-        if(filterSel._options!==options){filterSel.innerHTML=options;filterSel._options=options;}
-        filterSel.value = [...filterSel.options].some(o => o.value === prev) ? prev : 'all';
+          [...counts].map(([code,cnt])=>`<option value="${escapeHTML(code)}">${escapeHTML(examsByCode.get(code)?.title||code)} (${cnt} máy)</option>`).join('');
+        if(filterSel._options!==options){
+          const prev=filterSel.value||'all';
+          filterSel.innerHTML=options;filterSel._options=options;
+          filterSel.value=counts.has(prev)?prev:'all';
+        }
       }
 
       const chosenExam = filterSel ? filterSel.value : 'all';
       const filtered = allSessions.filter(s => chosenExam === 'all' || String(s.examCode) === String(chosenExam));
 
       if (!filtered.length) {
+        mentorTimers.clear();
+        if(wallEl.firstElementChild?.classList.contains('notice'))return;
         wallEl.innerHTML = `
           <div class="notice" style="grid-column:1/-1; text-align:center; padding:42px 20px;">
             <i class="fa-solid fa-desktop" style="font-size:32px; color:#64748b; margin-bottom:10px; display:block;"></i>
@@ -5878,8 +5903,13 @@
       }
 
       const cards=new Map(Array.from(wallEl.children,card=>[card.dataset.liveSession,card]));
-      const examsByCode=new Map(examsList.map(e=>[String(e.code),e]));
       const template=document.createElement('template');
+      const place=(card,index)=>{
+        const at=wallEl.children[index]||null;
+        if(at===card)return;
+        if(card.parentNode===wallEl&&wallEl.moveBefore)wallEl.moveBefore(card,at);
+        else wallEl.insertBefore(card,at);
+      };
       filtered.forEach((s,index)=>{
         const existing=cards.get(s.sessionKey);
         cards.delete(s.sessionKey);
@@ -5887,7 +5917,7 @@
         const stamp=JSON.stringify([s.attemptId,s.status,s.fullName,s.username,s.classNames,s.examTitle,s.answers,
           s.totalCount,s.answeredCount,s.scoring,examObj.revision,examObj.practiceOnly,examObj.essayMax]);
         if(existing&&existing._wallStamp===stamp){
-          if(wallEl.children[index]!==existing)wallEl.insertBefore(existing,wallEl.children[index]||null);
+          place(existing,index);
           return;
         }
         const isActive = s.status === 'active';
@@ -5983,9 +6013,10 @@
           existing.querySelector('.wall-mini-grid').scrollTop=y;
         }
         card._wallStamp=stamp;
-        if(wallEl.children[index]!==card)wallEl.insertBefore(card,wallEl.children[index]||null);
+        mentorTimers.set(s.sessionKey,card.querySelector('[data-mentor-timer]'));
+        place(card,index);
       });
-      for(const old of cards.values())old.remove();
+      for(const [key,old] of cards){mentorTimers.delete(key);old.remove();}
     }
 
     function initExamsView() {
@@ -7410,6 +7441,7 @@
       isAdminEditingExamKeys = false;
       isLiveSpectatorMode = false;
       spectatingSessionKey = '';
+      if(!watchingLive())stopLiveFeed();
       const specBar = document.getElementById('adminSpectatorControlBar');
       if (specBar) specBar.style.display = 'none';
       resetExamDocument();
@@ -10286,7 +10318,8 @@
           }
           resetTimedRetry();
           clearInterval(examPresenceTimer);
-          liveFeedCurrent=false;liveFeedRevision='';liveFeedFingerprint='';liveExamsDataMap={};
+          stopLiveFeed();mentorTimers.clear();liveFeedUser=null;
+          liveFeedRevision='';liveFeedFingerprint='';liveExamsDataMap={};
           document.getElementById('proctorMultiWallContainer')?.replaceChildren();
           closeLiveProctorModal();
         }
