@@ -49,3 +49,29 @@ test('map questions keep their data and display a grading note',()=>{
   assert.equal(paper.items[0].body.at(-1).table,table);
   assert.match(paper.warnings[0],/không chấm hình vẽ/);
 });
+
+
+const helpers=importer.slice(importer.indexOf('function readWordBlob('),importer.indexOf('async function zipRead('));
+test('reading an obsolete Word file aborts the in-flight browser file reader',async()=>{
+ let reads=0,aborts=0;
+ class Reader {
+  readAsArrayBuffer(){reads++;}
+  abort(){aborts++;this.onabort();}
+ }
+ const read=vm.runInNewContext(helpers+';readWordBlob',{FileReader:Reader,DOMException});
+ const controller=new AbortController(),pending=read({},controller.signal);
+ assert.equal(reads,1);controller.abort();
+ await assert.rejects(pending,{name:'AbortError'});assert.equal(aborts,1);
+ await assert.rejects(read({},controller.signal),{name:'AbortError'});assert.equal(reads,1);
+});
+
+test('large Word traversal yields and observes a cancellation at the next checkpoint',async()=>{
+ let now=0;const events=[];
+ const checkpoint=vm.runInNewContext(helpers+';wordReadCheckpoint',{performance:{now:()=>now},setTimeout:cb=>events.push(cb)});
+ const c=new AbortController(),step=checkpoint(c.signal);
+ for(let i=0;i<31;i++)assert.equal(step(),undefined);
+ now=13;const pending=step();
+ assert.equal(events.length,1);
+ c.abort();events.shift()();
+ await assert.rejects(pending,{name:'AbortError'});
+});

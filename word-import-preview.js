@@ -716,7 +716,7 @@ button.gene-write:hover{background:#e6f2eb}
     if(dialog.open)dialog.close();
   });
   closeButton.onclick=()=>dialog.close();
-  dialog.addEventListener('close',()=>{const back=surface.getElementById('back');if(dialog.classList.contains('preview-taking'))back.click();trigger.focus();});
+  dialog.addEventListener('close',()=>{if(dialog.open)return;const back=surface.getElementById('back');if(dialog.classList.contains('preview-taking'))back.click();trigger.focus();});
   (function(){'use strict';
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -726,7 +726,34 @@ const imageMark='\uFFFC';
 const labels={mc:'Trắc nghiệm A–D',tf:'Đúng / Sai',short:'Trả lời ngắn',essay:'Tự luận'};
 const fold=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');
 const norm=s=>s.replace(/\u00a0/g,' ').trim();
-async function zipRead(buffer){
+function readWordBlob(blob,signal,asUrl=false){
+  return new Promise((resolve,reject)=>{
+    signal?.throwIfAborted();
+    const reader=new FileReader();
+    const cancel=()=>reader.abort();
+    const finish=(fn,value)=>{signal?.removeEventListener('abort',cancel);fn(value);};
+    reader.onload=()=>finish(resolve,reader.result);
+    reader.onerror=()=>finish(reject,reader.error||Error('Không đọc được tệp Word.'));
+    reader.onabort=()=>finish(reject,signal?.reason||new DOMException('Đã ngừng đọc Word.','AbortError'));
+    signal?.addEventListener('abort',cancel,{once:true});
+    try{if(asUrl)reader.readAsDataURL(blob);else reader.readAsArrayBuffer(blob);}
+    catch(error){finish(reject,error);}
+  });
+}
+function wordReadCheckpoint(signal){
+  const now=()=>globalThis.performance?.now()??Date.now();
+  let steps=0,until=now()+12;
+  return ()=>{
+    if((++steps&31)!==0)return;
+    signal?.throwIfAborted();
+    if(now()<until)return;
+    return new Promise(resolve=>setTimeout(resolve,0)).then(()=>{
+      signal?.throwIfAborted();until=now()+12;
+    });
+  };
+}
+async function zipRead(buffer,signal){
+  signal?.throwIfAborted();
   const b=new Uint8Array(buffer), d=new DataView(buffer);
   const u16=i=>d.getUint16(i,true), u32=i=>d.getUint32(i,true);
   if(b.length>MAX||b.length<22)throw Error('File không phải DOCX hợp lệ hoặc quá 20 MB.');
@@ -745,6 +772,7 @@ async function zipRead(buffer){
     map.set(name,meta); at=next;
   }
   return async function extract(name){
+    signal?.throwIfAborted();
     const x=map.get(name); if(!x)return null;
     if(x.offset+30>end||(x.flags&1)||u32(x.offset)!==0x04034b50)throw Error('Thành phần Word bị lỗi hoặc mã hóa.');
     const start=x.offset+30+u16(x.offset+26)+u16(x.offset+28);
@@ -754,8 +782,17 @@ async function zipRead(buffer){
     if(x.method!==8)throw Error('Kiểu nén Word không được hỗ trợ.');
     const reader=new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
     const result=new Uint8Array(x.size); let p=0;
-    try{for(;;){const {value,done}=await reader.read();if(done)break;if(p+value.length>x.size)throw Error('Thành phần Word vượt dung lượng khai báo.');result.set(value,p);p+=value.length;}}
-    catch(e){await reader.cancel().catch(()=>{});throw e;}
+    const cancel=()=>{reader.cancel().catch(()=>{});};
+    signal?.addEventListener('abort',cancel,{once:true});
+    try{
+      for(;;){
+        const {value,done}=await reader.read();
+        signal?.throwIfAborted();if(done)break;
+        if(p+value.length>x.size)throw Error('Thành phần Word vượt dung lượng khai báo.');
+        result.set(value,p);p+=value.length;
+      }
+    }catch(e){await reader.cancel().catch(()=>{});throw e;}
+    finally{signal?.removeEventListener('abort',cancel);reader.releaseLock();}
     if(p!==x.size)throw Error('Thành phần Word bị thiếu dữ liệu.');
     return result;
   };
@@ -958,8 +995,8 @@ function keys(raw, items, tf=false){
   if(missing.length)err.push('Thiếu đáp án câu '+missing.join(', ')+'.');
   return {map,err};
 }
-async function readDoc(buffer){
-  const open=await zipRead(buffer), decode=new TextDecoder();
+async function readDoc(buffer,signal){
+  const open=await zipRead(buffer,signal),decode=new TextDecoder(),checkpoint=wordReadCheckpoint(signal);
   const source=await open('word/document.xml');
   if(!source)throw Error('Không tìm thấy nội dung trong file Word.');
   function xml(bytes){
@@ -978,16 +1015,18 @@ async function readDoc(buffer){
   const body=doc.getElementsByTagNameNS(W,'body')[0];
   if(!body)throw Error('Không tìm thấy phần thân tài liệu.');
   async function img(id){
-    if(imgs.has(id))return imgs.get(id);
     const target=rels.get(id)||'', path=target.startsWith('/')?target.slice(1):'word/'+target.replace(/^\.\//,'');
     const mime=/\.png$/i.test(path)?'image/png':/\.jpe?g$/i.test(path)?'image/jpeg':null;
-    const data=mime&&/^word\/media\/[^/\\]+$/.test(path)&&await open(path);
-    if(!data||!data.length||data.length>4*1024*1024||imgs.size>=60){imgs.set(id,null);return null;}
-    const url=await new Promise((yes,no)=>{const f=new FileReader();f.onload=()=>yes(f.result);f.onerror=no;f.readAsDataURL(new Blob([data],{type:mime}));});
-    imgs.set(id,url);return url;
+    if(!mime||!/^word\/media\/[^/\\]+$/.test(path))return null;
+    // Several relationship IDs can reference the same embedded diagram.
+    if(imgs.has(path))return imgs.get(path);
+    if(imgs.size>=60)return null;
+    const data=await open(path);
+    if(!data?.length||data.length>4*1024*1024){imgs.set(path,null);return null;}
+    const url=await readWordBlob(new Blob([data],{type:mime}),signal,true);
+    imgs.set(path,url);return url;
   }
   let problemNumber=0, mathNumber=0, unsupported=0, numbering=0, tableWarning=0;
-  const paras=[];
   const is=(e,name,ns=W)=>e?.namespaceURI===ns&&e.localName===name;
   const child=(e,name,ns=W)=>e?[...e.children].find(c=>is(c,name,ns)):undefined;
   const val=e=>e?.getAttributeNS(W,'val');
@@ -1089,6 +1128,7 @@ async function readDoc(buffer){
     const ans=[];let tokens=[];
     const push=()=>{ans.push(rowFromBlocks(tokens));tokens=[];};
     async function walk(e,style,depth=0){
+      const pause=checkpoint();if(pause)await pause;
       if(depth>70){unsupported++;return;}
       const n=e.localName;
       if(is(e,'oMath',M)){
@@ -1163,14 +1203,18 @@ async function readDoc(buffer){
     if(depth>24){unsupported++;return [];}
     const result=[];
     for(const c of container.children){
-      if(is(c,'p')||is(c,'oMath',M)||is(c,'oMathPara',M))result.push(...await paragraph(c));
+      const pause=checkpoint();if(pause)await pause;
+      if(is(c,'p')||is(c,'oMath',M)||is(c,'oMathPara',M)){
+        for(const row of await paragraph(c))result.push(row);
+      }
       else if(is(c,'tbl'))result.push({table:await table(c,depth)});
       else if(['sdt','sdtContent','ins','customXml','Choice','Fallback'].includes(c.localName))result.push(...await collect(c,depth+1));
       else if(c.localName==='AlternateContent'){const selected=branch(c);if(selected)result.push(...await collect(selected,depth+1));}
     }
     return result;
   }
-  paras.push(...await collect(body));
+  const paras=await collect(body);
+  signal?.throwIfAborted();
   const all=paras.map(p=>p.text||'').join('\n');
   const parsed=splitParts(paras);
   if(unsupported)warnings.push('Tệp có nội dung lồng quá sâu. Hãy đơn giản hóa các bảng lồng nhau trong Word rồi nhập lại.');
@@ -1185,7 +1229,8 @@ if(typeof module!=='undefined')module.exports={zipRead,splitParts,keys,readDoc};
 
 
 const $=id=>surface.getElementById(id);
-let state=null, stamp=0, student=false, scored=false;
+let state=null, stamp=0, student=false, scored=false,wordRead=null;
+function cancelWordRead(){const read=wordRead;wordRead=null;read?.abort();}
 let answers={}, marks=new Set(), previewClock=null, previewDeadline=0;
 function roster(type){return state?.items.filter(q=>q.type===type)||[];}
 let lastCode='',lastName='',timeSet=false;
@@ -1530,6 +1575,7 @@ function showPaper(parsed,name,mc='',tf='',sa=''){
   show();syncSettings();
 }
 prepareEditor=async exam=>{
+  cancelWordRead();
   const request=++stamp;
   timeSet=false;editing=exam||null;state=null;dirty=false;
   $('editor').classList.remove('loaded');
@@ -1577,22 +1623,25 @@ prepareEditor=async exam=>{
     }catch{/* A transient failure does not prevent editing or retrying a save. */}
     return;
   }
+  const controller=wordRead=new AbortController();
   try{
-    const data=await BioBling.call('/exam/word/read',{code:exam.code,revision:exam.revision});
-    if(request!==stamp||!dialog.open)return;
+    const data=await BioBling.call('/exam/word/read',{code:exam.code,revision:exam.revision},{signal:controller.signal});
+    if(controller.signal.aborted||request!==stamp||!dialog.open)return;
     const keys=(o,format)=>Object.entries(o||{}).map(([n,v])=>n+': '+format(v)).join('\n');
     showPaper({items:data.wordItems,warnings:[]},exam.title,keys(exam.mcqKeys,String),keys(exam.tfKeys,v=>['a','b','c','d'].map(k=>v[k]).join('')),keys(exam.saKeys,String));
     $('notice').textContent='Thay tệp nếu cần đổi câu hỏi. Các lượt đã bắt đầu giữ nguyên phiên bản cũ.';
-  }catch(e){if(request===stamp){message(e.message,true);$('notice').textContent='Chưa mở được đề.';}}
+  }catch(e){if(!controller.signal.aborted&&request===stamp&&dialog.open){message(e.message,true);$('notice').textContent='Chưa mở được đề.';}}
+  finally{if(wordRead===controller)wordRead=null;}
 };
 function closeEditor(){
   if(saving||dirty&&!confirm('Đóng và bỏ thay đổi chưa đăng?'))return;
-  dialog.close();
+  cancelWordRead();dialog.close();
 }
 closeButton.onclick=closeEditor;
 dialog.oncancel=e=>{if(!student){e.preventDefault();closeEditor();}else{e.preventDefault();endStudent();}};
 dialog.addEventListener('close',()=>{
-  stamp++;state=null;
+  if(dialog.open)return;
+  cancelWordRead();stamp++;state=null;
   for(const id of ['readList','issueList','questions','docAudit'])$(id).replaceChildren();
   for(const id of ['keyMc','keyTf','keySa','docUrl',...docFields])$(id).value='';
 });
@@ -1959,7 +2008,8 @@ function show(){
   if(!student)update();else buildBoard();
 }
 async function start(file){
-  const my=++stamp;
+  cancelWordRead();
+  const my=++stamp,controller=wordRead=new AbortController(),signal=controller.signal;
   $('readSummary').open=false;
   $('readList').replaceChildren();$('issueList').replaceChildren();
   $('editor').classList.remove('loaded');
@@ -1974,8 +2024,8 @@ async function start(file){
   try{
     if(!/\.docx$/i.test(file.name))throw Error('Hãy chọn file Word .docx. PDF, ảnh scan và .doc cũ chưa được hỗ trợ.');
     if(file.size>MAX)throw Error('File vượt quá 20 MB.');
-    const parsed=await readDoc(await file.arrayBuffer());
-    if(my!==stamp)return;
+    const parsed=await readDoc(await readWordBlob(file,signal),signal);
+    if(signal.aborted||my!==stamp||!dialog.open)return;
     if(!editing){
       if(!$('title').value.trim()||$('title').value===lastName)$('title').value=lastName=file.name.replace(/\.docx$/i,'').replace(/[_-]/g,' ');
       if(!$('code').value.trim()||$('code').value===lastCode)$('code').value=lastCode=parsed.code||'BIO_'+Date.now().toString(36).toUpperCase();
@@ -1985,7 +2035,8 @@ async function start(file){
     $('notice').textContent='';
     showPaper(parsed,file.name);
     Object.defineProperty(state,'driveOriginal',{value:file,configurable:true});
-  }catch(e){if(my===stamp){state=null;$('notice').classList.add('error');$('notice').textContent=e.message||'Không đọc được Word.';message($('notice').textContent,true);syncSettings();}}
+  }catch(e){if(!signal.aborted&&my===stamp&&dialog.open){state=null;$('notice').classList.add('error');$('notice').textContent=e.message||'Không đọc được Word.';message($('notice').textContent,true);syncSettings();}}
+  finally{if(wordRead===controller)wordRead=null;}
 }
 function save(data,name,type){
   const a=make('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
