@@ -1,4 +1,5 @@
 import {admin,assigned,classesOf,HttpError,id,list,object,requireAdmin,requireValue,text} from './domain.mjs';
+import {configureSource,dueSource,importClass} from './drive-import.mjs';
 import {contentVersion} from './conditional.mjs';
 
 const email=x=>String(x||'').trim().toLowerCase();
@@ -36,9 +37,10 @@ async function status(store,env,user,identity){
   const connected=!!cfg.hash&&cfg.owner===ownerAddress(env);
   const base={canSetup,connected,contact:connected?cfg.owner:'',lastSeen:cfg.lastSeen||0};
   if(!canSetup)return base;
-  const [jobs,videos]=await Promise.all([store.get(jobsPath),store.get(ledgerPath)]);
+  const [jobs,videos,sources]=await Promise.all([store.get(jobsPath),store.get(ledgerPath),store.get('drive/sources')]);
   const failed=[...list(jobs),...list(videos)].filter(x=>x.error);
   return {...base,owner:ownerAddress(env),folders:cfg.folders||null,waiting:!!cfg.next,
+    sources:list(sources),folderReader:cfg.folderReader===true,sourceHint:env.BIOBLING_DRIVE_SOURCE||'',
     error:cfg.error||'',saved:cfg.saved||0,pending:list(jobs).filter(x=>x.ready).length,
     videos:list(videos).filter(v=>v.file).length,problems:failed.slice(0,12).map(v=>({title:v.title,error:v.error}))};
 }
@@ -47,6 +49,11 @@ export async function driveAction(path,body,user,identity,env,store){
   if(path==='/drive/settings')return status(store,env,user,identity);
   if(path==='/drive/begin'||path==='/drive/part')return stage(path,body,user,env,store);
   requireValue(driveOwner(user,identity,env),invalid,403);
+  if(path==='/drive/source')return configureSource(store,body,ownerAddress(env));
+  if(path==='/drive/pair'||path==='/drive/options'){
+    const sources=list(await store.get('drive/sources'));
+    requireValue(!sources.some(s=>s.folder===body.backup||s.folder===body.playback),'Không dùng thư mục của lớp làm kho riêng.');
+  }
   if(path==='/drive/pair'){
     const code=secret(),hash=await contentVersion(code),options=folders(body);
     await store.transaction(cfgPath,c=>({...c,pair:{hash,until:Date.now()+600000,options,adminId:id(String(user.id)),uid:user.uid}}));
@@ -67,7 +74,7 @@ export async function driveAction(path,body,user,identity,env,store){
     const media=list(await store.get('catalog/media'));
     requireValue(!media.some(m=>m.driveKey)&&!list(await store.get(ledgerPath)).length&&!list(await store.get(jobsPath)).some(j=>j.ready),
       'Hãy xử lý xong hàng đợi và thu hồi quyền trên các video đang đồng bộ trước khi ngắt Drive.',409);
-    await store.put(cfgPath,null);return {ok:true};
+    requireValue(!list(await store.get('drive/sources')).some(s=>s.privateFolder),'Hãy ngắt liên kết các thư mục riêng tư trước.',409);await store.put(cfgPath,null);return {ok:true};
   }
   throw new HttpError(404,'Không có thao tác này.');
 }
@@ -187,17 +194,19 @@ export async function driveBridge(body,token,env,store){
     const pairing=await contentVersion(body.code);
     await store.transaction(cfgPath,c=>{
       requireValue(c?.pair?.hash===pairing&&c.pair.until>now,invalid,403);
-      return {hash,owner,adminId:c.pair.adminId,uid:c.pair.uid,folders:c.pair.options,lastSeen:now,saved:c.saved||0};
+      return {hash,owner,folderReader:body.reader===2,adminId:c.pair.adminId,uid:c.pair.uid,folders:c.pair.options,lastSeen:now,saved:c.saved||0};
     });await markDrive(store);return {ok:true};
   }
   const cfg=await store.get(cfgPath);
   requireValue(cfg?.hash===hash&&cfg.owner===owner,invalid,403);
   const activeOwner=await store.get('accounts/'+id(cfg.adminId));
   requireValue(admin(activeOwner)&&activeOwner.uid===cfg.uid&&email(activeOwner.email)===owner,invalid,403);
+  if(body.op==='scan')return importClass(store,body,cfg,now,sourceId);
   if(body.op==='poll'){
-    if(now-cfg.lastSeen>=90000)await store.patch(cfgPath,{lastSeen:now});
+    if(now-cfg.lastSeen>=90000||!!cfg.folderReader!==(body.reader===2))await store.patch(cfgPath,{lastSeen:now,folderReader:body.reader===2});
     if(cfg.next)return {next:cfg.next};
-    return nextWork(store,cfg,now);
+    const [work,source]=await Promise.all([nextWork(store,cfg,now),body.reader===2?dueSource(store,now):null]);
+    if(source)work.source=source;return work;
   }
   if(body.op==='checked'){
     await store.transaction(cfgPath,c=>{

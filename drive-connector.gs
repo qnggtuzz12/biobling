@@ -10,7 +10,7 @@ function setupBioBling(){
   if(typeof Drive==='undefined')throw Error('Trong Dịch vụ, bấm + rồi thêm Drive API v3.');
   checkFolders_(SETUP.options);
   const props=PropertiesService.getUserProperties(),token=Utilities.getUuid()+Utilities.getUuid();
-  callBB_({op:'connect',code:SETUP.code},token);
+  callBB_({op:'connect',code:SETUP.code,reader:2},token);
   props.setProperty('BB_DRIVE',token);
   for(const job of ScriptApp.getProjectTriggers())if(job.getHandlerFunction()==='syncBioBling')ScriptApp.deleteTrigger(job);
   ScriptApp.newTrigger('syncBioBling').timeBased().everyMinutes(1).create();
@@ -24,7 +24,7 @@ function callBB_(message,token){
   const key=token||PropertiesService.getUserProperties().getProperty('BB_DRIVE');
   if(!key)throw Error('Cần chạy setupBioBling trước.');
   const response=UrlFetchApp.fetch(ENDPOINT,{method:'post',contentType:'application/json',followRedirects:false,
-    muteHttpExceptions:true,headers:{Authorization:'Bearer '+key},payload:JSON.stringify({...message,owner:SETUP.owner})});
+    muteHttpExceptions:true,headers:{Authorization:'Bearer '+key,...(message.op==='scan'?{'X-BioBling-Scan':'2'}:{})},payload:JSON.stringify({...message,owner:SETUP.owner})});
   if(response.getResponseCode()!==200){
     if(response.getResponseCode()===403&&!token){
       for(const job of ScriptApp.getProjectTriggers())if(job.getHandlerFunction()==='syncBioBling')ScriptApp.deleteTrigger(job);
@@ -81,6 +81,43 @@ function original_(job,folder){
   bbCheck_(saved.sha256Checksum===job.digest&&Number(saved.size)===job.size,'Drive chưa xác nhận đủ dữ liệu tệp.');
   return file.id;
 }
+function sourceFiles_(folder,onlyFolders){
+  bbCheck_(/^[\w-]{10,180}$/.test(folder),'Mã thư mục sai.');
+  const all=[];
+  let pageToken;
+  do{
+    const q="'"+folder+"' in parents and trashed=false and mimeType"+(onlyFolders?'=':'!=')+"'application/vnd.google-apps.folder'";
+    const options={q,pageSize:1000,fields:'nextPageToken,incompleteSearch,files(id,name,mimeType,appProperties)'};
+    if(pageToken)options.pageToken=pageToken;
+    const result=Drive.Files.list(options);
+    bbCheck_(!result.incompleteSearch,'Drive chưa trả đủ thư mục. Hệ thống sẽ thử lại.');
+    for(const f of result.files||[])if(!(f.appProperties&&f.appProperties.biobling))all.push(f);
+    bbCheck_(all.length<=1500,'Quá nhiều mục trong một thư mục.');
+    pageToken=result.nextPageToken;
+  }while(pageToken);
+  return all;
+}
+function scanSource_(link,folders){
+  let report={};
+  try{
+    const root=meta_(link.folder);
+    bbCheck_(!root.trashed&&root.mimeType==='application/vnd.google-apps.folder'&&
+      link.folder!==folders.playback&&link.folder!==folders.backup,'Chọn thư mục lớp còn hoạt động, tách khỏi kho riêng.');
+    const groups=[];
+    let count=0;
+    for(const folder of sourceFiles_(root.id,true)){
+      if(folder.id===folders.backup||folder.id===folders.playback)continue;
+      const files=sourceFiles_(folder.id,false).map(f=>({
+        id:f.id,name:f.name.slice(0,280),mime:f.mimeType
+      }));
+      count+=files.length;bbCheck_(count<=1500,'Lớp có quá 1.500 tệp. Hãy giảm số tệp để tiếp tục.');
+      groups.push({id:folder.id,title:folder.name.slice(0,280),files});
+    }
+    bbCheck_(groups.length,'Không thấy thư mục buổi học. Hãy chọn thư mục chứa các thư mục Buổi 1, Buổi 2…');
+    report={name:root.name,groups};
+  }catch(e){report={error:safeMessage_(e)};}
+  callBB_({...link,...report,op:'scan'});
+}
 function syncVideo_(job,folders){
   const acl=job.remove?[]:job.to;
   let video=tagged_(job.key,'play',job.folder,job.file);
@@ -130,7 +167,7 @@ function syncBioBling(){
   verifyOwner_();
   const lock=LockService.getScriptLock();if(!lock.tryLock(500))return;
   try{
-    const tasks=callBB_({op:'poll'});
+    const tasks=callBB_({op:'poll',reader:2});
     if(tasks.next){
       let error='';
       try{checkFolders_(tasks.next);}catch(e){error=safeMessage_(e);}
@@ -147,5 +184,6 @@ function syncBioBling(){
       try{file=original_(job,tasks.folders.backup);}catch(e){error=safeMessage_(e);}
       callBB_({op:'stored',key:job.key,file,retry:tasks.retry,error});
     }
+    if(tasks.source)scanSource_(tasks.source,tasks.folders);
   }finally{lock.releaseLock();}
 }

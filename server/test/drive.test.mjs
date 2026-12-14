@@ -31,7 +31,7 @@ function setup(){
   const bridge=(op,body={})=>call('drive/bridge',{op,owner:staff.email,...body},token);
   const connect=async()=>{const {code}=await call('drive/pair',folder);await bridge('connect',{code});return code;};
   const save=(rows,uid='teacher')=>call('catalog',{kind:'media',rows,etag:'v'},uid);
-  return {data,call,token,bridge,connect,save};
+  return {data,store,call,token,bridge,connect,save};
 }
 const forbid=p=>assert.rejects(p,e=>e.status===403);
 test('only the designated admin can pair, change folders or inspect status. One-time codes cannot be replayed',async()=>{
@@ -143,4 +143,82 @@ test('Word from another instructor queues the original only when published and n
   await bridge('stored',{key,error:'Drive full'});assert.equal((await bridge('poll')).files.length,0);
   await call('drive/retry');assert.equal((await bridge('poll')).files[0].key,key);
   await bridge('stored',{key,file:'docxReceipt01'});assert(!data.driveChunks[key]);
+});
+
+import {sourceId} from '../src/drive.mjs';
+import {syncFolders,publicRows} from '../src/drive-import.mjs';
+
+const rootID='folderClass01';
+const topicID='folderSession21';
+const link={action:'add',folder:rootID,classId:'a'};
+const grouping={id:topicID,mime:'folder',name:'BUỔI 21 DI TRUYỀN'};
+const handout={id:'wordFile0012',name:'Bai_7.docx',mime:'application/msword'};
+const record={id:'videoFile012',name:'abc-defg-hij (2026-12-01 14:00 GMT+7)',mime:'video/mp4'};
+const readFolder=async key=>key===rootID?{title:'Class',files:[grouping]}:{files:[handout,record]};
+
+test('the folder owner alone configures one folder per class, independently of the backup connection',async()=>{
+  const {call}=setup();
+  await forbid(call('drive/source',link,'teacher'));await forbid(call('drive/source',link,'alice'));
+  await assert.rejects(call('drive/source',{...link,privateFolder:true}));
+  await assert.rejects(call('drive/source',{...link,classId:'all'}));
+  await call('drive/source',link);
+  await assert.rejects(call('drive/source',{...link,classId:'b'}));
+  await assert.rejects(call('drive/source',{...link,folder:'differentClassFolder'}));
+  await assert.rejects(call('drive/pair',{...folder,backup:rootID}));
+  assert.equal((await call('drive/settings',{},'teacher')).sources,undefined);
+  assert.equal((await call('drive/settings')).sources[0].folder,rootID);
+});
+
+test('direct class links use original files, match the same class and session, never duplicate or restore deletions',async()=>{
+  const {store,call,data,connect,bridge}=setup();await connect();await call('drive/source',link);
+  data.catalog.sessions=[{id:'sessionb',classId:'b',title:'Buổi 21'},{id:'sessiona',classId:'a',title:'Buoi 021: bài tập'}];
+  const one=await syncFolders(store,sourceId,readFolder);
+  assert.equal(one.added,2);assert.equal(one.newSessions,0);assert.equal(one.videos,1);assert.equal(one.documents,1);
+  assert(data.catalog.media.every(m=>!m.driveKey&&m.sessionId==='sessiona'&&m.classSessionIds.a==='sessiona'));
+  assert.deepEqual(data.catalog.media.map(m=>sourceId(m.url)),[handout.id,record.id]);
+  assert.deepEqual((await bridge('poll')).videos,[]);
+  assert.equal((await call('snapshot',{},'bob')).media.length,0);
+  assert.equal((await call('snapshot',{},'alice')).media.length,2);
+  const later=Date.now()+400000;
+  const two=await syncFolders(store,sourceId,readFolder,later);
+  assert.equal(two.added,0);
+  data.catalog.media.pop();
+  const three=await syncFolders(store,sourceId,readFolder,later+400000);
+  assert.equal(three.added,0);assert.equal(data.catalog.media.length,1);
+  const row=(await call('drive/settings')).sources[0];
+  await call('drive/source',{...link,version:row.version,action:'remove'});
+  assert.equal(await syncFolders(store,sourceId,readFolder,later+800000),undefined);
+  assert.equal(data.catalog.media.length,1);
+});
+
+test('new folders create sorted sessions, ambiguous numbers and unknown files stay unpublished',async()=>{
+  const {store,call,data}=setup();
+  await call('drive/source',link);
+  const result=await syncFolders(store,sourceId,async key=>key===rootID?
+    {files:[grouping,{...grouping,id:'sessionOther21'},{id:'sessionOther03',name:'BUỔI 3  HỌC OFFLINE _',mime:'folder'}]}:
+    {files:[handout,{...record,id:'testUnknown001',mime:'application/zip'}]});
+  assert.equal(result.added,1);assert.equal(result.documents,1);assert.equal(result.newSessions,1);
+  assert.equal(data.catalog.sessions[0].title,'BUỔI 3  HỌC OFFLINE _');
+  assert.equal(data.catalog.media[0].type,'drive_doc');assert(result.ignored>=2);
+});
+test('private scans must use the active paired connector and a current folder assignment',async()=>{
+  const {call,bridge,data}=setup();
+  const {code}=await call('drive/pair',folder);await bridge('connect',{code,reader:2});
+  await call('drive/source',{...link,privateFolder:true});
+  const {source}=await bridge('poll',{reader:2});
+  const scan={...source,groups:[{title:grouping.name,id:topicID,files:[record,handout]}]};
+  assert.equal((await bridge('scan',{...scan,version:'old'})).ignored,true);
+  assert.equal((await bridge('scan',scan)).added,2);
+  assert(data.catalog.media.every(m=>!m.driveKey));
+  assert.equal((await bridge('poll',{reader:2})).source,undefined);
+});
+test('public listing uses Drive labels even for recordings with no extension and rejects partial pages',()=>{
+  const html='<title>Tài liệu &amp; Video - Google Drive</title><table aria-rowcount="3">'+
+    '<div data-id="firstfile001" data-tooltip="Meet recording Video"></div>'+
+    '<div data-id="secondFile02" data-tooltip="Bài 1 Microsoft PowerPoint"></div>'+
+    '<div data-id="session00001" data-tooltip="BUỔI 1 Shared folder"></div></table>';
+  const parsed=publicRows(html);assert.equal(parsed.title,'Tài liệu & Video');
+  assert.deepEqual(parsed.files.map(f=>f.mime),['video/mp4','application/vnd.ms-powerpoint','folder']);
+  assert.throws(()=>publicRows(html.replace('rowcount="3"','rowcount="4"')));
+  assert.throws(()=>publicRows('Login required'));
 });

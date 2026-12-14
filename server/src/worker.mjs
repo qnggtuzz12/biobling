@@ -1,4 +1,5 @@
-import {driveAction,driveBridge,markDrive,prepareVideos,showVideo,backupTicket,activateBackup} from './drive.mjs';
+import {syncFolders} from './drive-import.mjs';
+import {sourceId,driveAction,driveBridge,markDrive,prepareVideos,showVideo,backupTicket,activateBackup} from './drive.mjs';
 import {documents,readDocument,documentForStudent,validateMedia,guardCatalog,discardRemoved} from './documents.mjs';
 import {saveWord,readWord,withPaper} from './word.mjs';
 import {Store,verifyIdentity} from './firebase.mjs';
@@ -392,17 +393,20 @@ export function createHandler({identityVerifier=verifyIdentity,storeFactory=env=
     try{
       requireValue(!origin||allowed.includes(origin),'Nguồn yêu cầu không được phép.',403);
       if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
-      if(new URL(request.url).pathname==='/health')return reply({service:'BioBling',wordExams:true,essayGrading:true,customScoring:true,examPublication:true,documentReader:true,fastReader:true,driveSync:!!env.BIOBLING_DRIVE_EMAIL,maintenance:env.RELEASE_ENABLED!=='true'});
+      if(new URL(request.url).pathname==='/health')return reply({service:'BioBling',wordExams:true,essayGrading:true,customScoring:true,examPublication:true,documentReader:true,fastReader:true,driveSync:!!env.BIOBLING_DRIVE_EMAIL,driveFolders:true,maintenance:env.RELEASE_ENABLED!=='true'});
       requireValue(request.method==='POST','Phương thức không hợp lệ.',405);
       const token=request.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1];
       const path=new URL(request.url).pathname;
       if(path==='/drive/bridge'){
         requireValue(env.RELEASE_ENABLED==='true'&&token?.length===72,'Không có quyền kết nối.',403);
         const chunks=request.body?.getReader(),decoder=new TextDecoder();
+        const maxBytes=request.headers.get('X-BioBling-Scan')==='2'?1500000:8192;
+        let bytes=0;
         let raw='';
         while(chunks){
           const {done,value}=await chunks.read();if(done)break;
-          if(value.byteLength>8192||raw.length+value.byteLength>8192){await chunks.cancel();throw new HttpError(413,'Yêu cầu quá lớn.');}
+          bytes+=value.byteLength;
+          if(bytes>maxBytes){await chunks.cancel();throw new HttpError(413,'Yêu cầu quá lớn.');}
           raw+=decoder.decode(value,{stream:true});
         }
         raw+=decoder.decode();
@@ -428,4 +432,14 @@ export function createHandler({identityVerifier=verifyIdentity,storeFactory=env=
     }catch(e){return reply({error:e instanceof HttpError?e.message:'Không thể xử lý yêu cầu. Vui lòng thử lại.'},e instanceof HttpError?e.status:500);}
   };
 }
-export default {fetch:createHandler()};
+export default {
+  fetch:createHandler(),
+  // Configure the Worker cron as "* * * * *". Each class is due every five minutes.
+  async scheduled(event,env){
+    if(env.RELEASE_ENABLED!=='true'||!env.BIOBLING_DRIVE_EMAIL)return;
+    const result=await syncFolders(new Store(env),sourceId);
+    if(result)console.log('BioBling folder sync',JSON.stringify(result.ok?{
+      added:result.added,videos:result.videos,documents:result.documents,newSessions:result.newSessions,ignored:result.ignored
+    }:{ok:false}));
+  }
+};

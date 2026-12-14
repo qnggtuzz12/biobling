@@ -953,3 +953,15 @@ body:has(.bb-theater){overflow:hidden}
 @keyframes bb-watermark{0%{transform:translate(0,0)}45%{transform:translate(22%,8vh)}75%{transform:translate(8%,3vh)}100%{transform:translate(24%,6vh)}}
 @media(prefers-reduced-motion:reduce){.bb-video-mark{animation:none}}
 @media(max-width:520px){.bb-drive-panel :is(header,footer),.bb-drive-body{padding:14px}.bb-drive-panel input[type=text]{font-size:16px}.bb-drive-panel{max-height:94dvh}.bb-drive-panel h2{font-size:18px}}
+
+.bb-class-drive h3{font-size:17px;color:#173e31;line-height:1.4;margin:0 0 6px}
+.bb-class-drive select{display:block;margin:6px 0;width:100%;font:inherit;font-weight:500;background:white;color:#234539;border:1px solid #c4d6cd;min-height:44px;border-radius:10px;padding:8px}
+.bb-class-drive>[data-act=add]{width:100%;justify-content:center;margin:14px 0}
+#bbFolderList article{padding:14px;margin-top:12px;background:#f1f8f4;border:1px solid #d0e6d9;border-radius:12px;overflow-wrap:anywhere}
+#bbFolderList :is(a,strong){display:block}
+#bbFolderList a{font-size:13px;color:#146142;text-decoration:underline;margin:2px 0 6px}
+#bbFolderList button{margin:10px 6px 0 0}
+#bbFolderList .bb-drive-warn{color:#8d420d}
+.bb-drive-advanced{border-top:1px solid #dbe7e0;margin-top:4px}
+.bb-drive-advanced summary{cursor:pointer;color:#345849;font-weight:600;padding:14px 0 4px}
+.bb-drive-advanced[open] summary{padding-bottom:16px}
