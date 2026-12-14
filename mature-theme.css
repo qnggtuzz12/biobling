@@ -965,3 +965,9 @@ body:has(.bb-theater){overflow:hidden}
 .bb-drive-advanced{border-top:1px solid #dbe7e0;margin-top:4px}
 .bb-drive-advanced summary{cursor:pointer;color:#345849;font-weight:600;padding:14px 0 4px}
 .bb-drive-advanced[open] summary{padding-bottom:16px}
+
+#bbFolderList .bb-roster {margin:12px 0 2px;border-top:1px solid #d3e4db;padding-top:10px}
+#bbFolderList .bb-roster summary {font-weight:650;cursor:pointer;color:#165a3d}
+#bbFolderList .bb-roster div {display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:6px;margin-top:8px;font-size:13px}
+#bbFolderList .bb-roster small {font-size:12px;color:#355f4c}
+#bbGrantErrors,#bbScopeWarning {color:#8d420d;overflow-wrap:anywhere}

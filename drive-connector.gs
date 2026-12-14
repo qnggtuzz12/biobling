@@ -10,7 +10,7 @@ function setupBioBling(){
   if(typeof Drive==='undefined')throw Error('Trong Dịch vụ, bấm + rồi thêm Drive API v3.');
   if(!SETUP.options.foldersOnly)checkFolders_(SETUP.options);
   const props=PropertiesService.getUserProperties(),token=Utilities.getUuid()+Utilities.getUuid();
-  callBB_({op:'connect',code:SETUP.code,reader:3},token);
+  callBB_({op:'connect',code:SETUP.code,reader:4},token);
   props.setProperty('BB_DRIVE',token);
   for(const job of ScriptApp.getProjectTriggers())if(job.getHandlerFunction()==='syncBioBling')ScriptApp.deleteTrigger(job);
   ScriptApp.newTrigger('syncBioBling').timeBased().everyMinutes(1).create();
@@ -171,7 +171,7 @@ function syncBioBling(){
   verifyOwner_();
   const lock=LockService.getScriptLock();if(!lock.tryLock(500))return;
   try{
-    const tasks=callBB_({op:'poll',reader:3});
+    const tasks=callBB_({op:'poll',reader:4});
     if(tasks.next){
       let error='';
       try{checkFolders_(tasks.next);}catch(e){error=safeMessage_(e);}
@@ -193,10 +193,27 @@ function syncBioBling(){
   }finally{lock.releaseLock();}
 }
 
+function folderPermissions_(id){
+  let token;
+  const permissions=[];
+  do{
+    const params={fields:'nextPageToken,permissions(id,type,role,emailAddress,deleted)',pageSize:100};
+    if(token)params.pageToken=token;
+    const result=Drive.Permissions.list(id,params);
+    for(const p of result.permissions||[])if(!p.deleted)permissions.push(p);
+    token=result.nextPageToken;
+  }while(token);
+  return permissions;
+}
 function syncReaders_(job){
   const item=meta_(job.file);
-  bbCheck_(owned_(item)&&item.capabilities.canShare&&item.permissions,
-    'Tệp phải thuộc Gmail quản trị và cho phép quản lý quyền chia sẻ.');
+  bbCheck_(owned_(item)&&item.capabilities.canShare,
+    'Gmail quản trị phải sở hữu và có quyền chia sẻ mục này.');
+  if(job.isFolder){
+    bbCheck_(item.mimeType==='application/vnd.google-apps.folder'&&
+      job.file!==SETUP.options.backup&&job.file!==SETUP.options.playback,'Sai thư mục lớp.');
+    item.permissions=folderPermissions_(job.file);
+  }else bbCheck_(item.permissions&&item.mimeType!=='application/vnd.google-apps.folder','Không đọc được quyền tệp.');
   const desired=new Set(job.to),existing=new Map(),byId=new Map();
   for(const p of item.permissions){
     if(p.emailAddress)existing.set(p.emailAddress.toLowerCase(),p);
@@ -211,21 +228,32 @@ function syncReaders_(job){
     job.managed.splice(job.managed.indexOf(entry),1);
   }
   if(job.remove)return;
-  const parent=meta_(job.parent);
-  bbCheck_(!parent.trashed&&parent.parents&&parent.parents.includes(job.root)&&
-    item.parents&&item.parents.includes(job.sub||job.parent)&&!(item.appProperties&&item.appProperties.biobling),
-    'Tệp đã đổi vị trí. Hãy quét lại thư mục.');
-  if(job.sub){
-    const sub=meta_(job.sub);
-    bbCheck_(!sub.trashed&&sub.parents&&sub.parents.includes(job.parent),'Thư mục con đã thay đổi.');
+  if(!job.isFolder){
+    const parent=meta_(job.parent);
+    bbCheck_(!parent.trashed&&parent.parents&&parent.parents.includes(job.root)&&
+      item.parents&&item.parents.includes(job.sub||job.parent)&&!(item.appProperties&&item.appProperties.biobling),
+      'Tệp đã đổi vị trí. Hãy quét lại thư mục.');
+    if(job.sub){
+      const sub=meta_(job.sub);
+      bbCheck_(!sub.trashed&&sub.parents&&sub.parents.includes(job.parent),'Thư mục con đã thay đổi.');
+    }
   }
   const broad=item.permissions.some(p=>p.type==='anyone'||p.type==='domain'||p.type==='group');
+  let failed=0;
   for(const address of desired){
     if(address===SETUP.owner||existing.has(address))continue;
-    const p=Drive.Permissions.create({type:'user',role:'reader',emailAddress:address},job.file,
-      {sendNotificationEmail:false,fields:'id'});
-    job.managed.push({id:p.id,address});
+    try{
+      const p=Drive.Permissions.create({type:'user',role:'reader',emailAddress:address},job.file,
+        {sendNotificationEmail:false,fields:'id'});
+      job.managed.push({id:p.id,address});
+    }catch(e){failed++;}
   }
+  if(job.isFolder){
+    const current=folderPermissions_(job.file);
+    job.readers=current.filter(p=>p.type==='user'&&p.emailAddress&&desired.has(p.emailAddress.toLowerCase())).map(p=>p.emailAddress.toLowerCase());
+    bbCheck_(job.readers.length===desired.size,'Một số Gmail chưa hiện trong Drive. Hệ thống sẽ kiểm tra lại.');
+  }
+  bbCheck_(!failed,'Chưa cấp được quyền cho '+failed+' Gmail. Hệ thống sẽ thử lại.');
   bbCheck_(!broad,'Đã xử lý Gmail nhưng tệp còn chia sẻ rộng. Chọn Bị hạn chế trên Drive rồi quét lại.');
 }
 function syncAccess_(jobs){
@@ -238,7 +266,7 @@ function syncAccess_(jobs){
     try{syncReaders_(job);}catch(e){error=String(e.message||'').startsWith('BB ')?safeMessage_(e):'Chưa đồng bộ được quyền xem. Kiểm tra chủ sở hữu, quyền chia sẻ và hạn mức Drive.';}
     const grants=JSON.stringify(job.managed);
     if(grants.length<7800)props.setProperty(key,grants);
-    callBB_({op:'access',file:job.file,remove:!!job.remove,revision:job.revision,title:job.title,managed:job.managed,error});
+    callBB_({op:'access',file:job.file,isFolder:!!job.isFolder,readers:job.readers||[],remove:!!job.remove,revision:job.revision,title:job.title,managed:job.managed,error});
     props.deleteProperty(key);
   }
 }

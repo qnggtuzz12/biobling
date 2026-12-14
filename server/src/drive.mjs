@@ -38,10 +38,11 @@ async function status(store,env,user,identity){
   const base={canSetup,connected,contact:connected?cfg.owner:'',lastSeen:cfg.lastSeen||0};
   if(!canSetup)return base;
   const [jobs,videos,sources,grants]=await Promise.all([store.get(jobsPath),store.get(ledgerPath),store.get('drive/sources'),store.get('drive/accessState')]);
+  const [accounts,classes]=await Promise.all([store.get('accounts'),store.get('catalog/classes')]);
   const failed=[...list(jobs),...list(videos),...list(grants)].filter(x=>x.error);
   return {...base,owner:ownerAddress(env),folders:cfg.folders||null,waiting:!!cfg.next,
-    sources:list(sources),accessReader:!!cfg.accessReader&&cfg.owner===ownerAddress(env),linked:!!cfg.hash&&cfg.owner===ownerAddress(env),
-    accessFiles:list(grants).filter(v=>!v.error&&v.active).length,folderReader:cfg.folderReader===true,sourceHint:env.BIOBLING_DRIVE_SOURCE||'',gradeTenHint:env.BIOBLING_DRIVE_GRADE_TEN||'',
+    sources:list(sources).map(s=>sourceOverview(s,grants,accounts,classes)),folderAcl:cfg.folderAcl===true&&cfg.owner===ownerAddress(env),accessReader:!!cfg.accessReader&&cfg.owner===ownerAddress(env),linked:!!cfg.hash&&cfg.owner===ownerAddress(env),
+    accessFiles:list(grants).filter(v=>!v.isFolder&&!v.error&&v.active).length,folderReader:cfg.folderReader===true,sourceHint:env.BIOBLING_DRIVE_SOURCE||'',gradeTenHint:env.BIOBLING_DRIVE_GRADE_TEN||'',
     error:cfg.error||'',saved:cfg.saved||0,pending:list(jobs).filter(x=>x.ready).length,
     videos:list(videos).filter(v=>v.file).length,problems:failed.slice(0,12).map(v=>({title:v.title,error:v.error}))};
 }
@@ -52,7 +53,7 @@ export async function driveAction(path,body,user,identity,env,store){
   requireValue(driveOwner(user,identity,env),invalid,403);
   if(path==='/drive/source'){
     const result=await configureSource(store,body,ownerAddress(env));
-    if(body.action==='scan'||body.action==='secure')await store.put('drive/accessRetry',uidKey());
+    if(['scan','secure','folder'].includes(body.action))await store.put('drive/accessRetry',uidKey());
     return result;
   }
   if(path==='/drive/pair'||path==='/drive/options'){
@@ -201,7 +202,7 @@ export async function driveBridge(body,token,env,store){
     await store.transaction(cfgPath,c=>{
       requireValue(c?.pair?.hash===pairing&&c.pair.until>now,invalid,403);
       const directories=c.pair.options.foldersOnly?c.folders:c.pair.options;
-      return {hash,owner,folderReader:[2,3].includes(body.reader),accessReader:body.reader===3,adminId:c.pair.adminId,uid:c.pair.uid,folders:directories||null,lastSeen:now,saved:c.saved||0};
+      return {hash,owner,folderReader:[2,3,4].includes(body.reader),accessReader:[3,4].includes(body.reader),folderAcl:body.reader===4,adminId:c.pair.adminId,uid:c.pair.uid,folders:directories||null,lastSeen:now,saved:c.saved||0};
     });await markDrive(store);return {ok:true};
   }
   const cfg=await store.get(cfgPath);
@@ -211,10 +212,12 @@ export async function driveBridge(body,token,env,store){
   if(body.op==='access')return accessReceipt(store,body,now);
   if(body.op==='scan')return importClass(store,body,cfg,now,sourceId);
   if(body.op==='poll'){
-    const reader=[2,3].includes(body.reader);
-    if(now-cfg.lastSeen>=90000||!!cfg.folderReader!==reader||!!cfg.accessReader!==(body.reader===3))await store.patch(cfgPath,{lastSeen:now,folderReader:reader,accessReader:body.reader===3});
+    const reader=[2,3,4].includes(body.reader),accessReader=[3,4].includes(body.reader),folderAcl=body.reader===4;
+    if(now-cfg.lastSeen>=90000||!!cfg.folderReader!==reader||!!cfg.accessReader!==accessReader||!!cfg.folderAcl!==folderAcl)
+      await store.patch(cfgPath,{lastSeen:now,folderReader:reader,accessReader,folderAcl});
+    if(folderAcl)await enrollGradeTen(store,env);
     if(cfg.next)return {next:cfg.next};
-    const [work,source,access]=await Promise.all([cfg.folders?nextWork(store,cfg,now):{videos:[],files:[],folders:{}},reader?dueSource(store,now):null,body.reader===3?accessWork(store,now):null]);
+    const [work,source,access]=await Promise.all([cfg.folders?nextWork(store,cfg,now):{videos:[],files:[],folders:{}},reader?dueSource(store,now):null,accessReader?accessWork(store,now,folderAcl):null]);
     if(access?.length)work.access=access;
     if(source)work.source=source;return work;
   }
@@ -258,13 +261,21 @@ export async function driveBridge(body,token,env,store){
 
 // Only original, published Drive links in an explicitly enabled class folder.
 // Never grant access to the source of a protected document or a playback copy.
-async function accessWork(store,now){
+async function accessWork(store,now,folderAcl){
   const [sources,states]=await Promise.all([store.get('drive/sources'),store.get('drive/accessState')]);
   const enabled=list(sources).filter(s=>s.manageAccess&&s.privateFolder);
   if(!enabled.length&&!states)return [];
-  const [accounts,classes,media,index,retry]=await Promise.all(['accounts','catalog/classes','catalog/media','drive/sourceFiles','drive/accessRetry'].map(p=>store.get(p)));
+  const [accounts,classes,media,index,retry,cfg]=await Promise.all(['accounts','catalog/classes','catalog/media','drive/sourceFiles','drive/accessRetry',cfgPath].map(p=>store.get(p)));
   const wanted=new Map();
   for(const row of enabled){
+    if(row.folderAccess){
+      if(!row.folder||[cfg?.folders?.backup,cfg?.folders?.playback,cfg?.next?.backup,cfg?.next?.playback].includes(row.folder))continue;
+      if(folderAcl&&list(classes).some(c=>String(c.id)===row.classId)){
+        const to=viewers(accounts,classes,{classId:row.classId});
+        wanted.set('d_'+row.folder,{file:row.folder,title:row.name,isFolder:true,to});
+      }
+      continue;
+    }
     const source=index?.['c_'+row.classId];
     if(source?.folder!==row.folder||!list(classes).some(c=>String(c.id)===row.classId))continue;
     const links=new Map(list(source.links).map(x=>[x.file,x]));
@@ -281,16 +292,18 @@ async function accessWork(store,now){
   }
   const queue=[];
   for(const key of new Set([...Object.keys(states||{}),...wanted.keys()])){
+    const isFolder=key.startsWith('d_');if(isFolder&&!folderAcl)continue;
     const before=states?.[key];
-    const job=wanted.get(key)||{file:key.slice(2),title:before.title,remove:true,to:[]};
-    const revision=await contentVersion([job.file,job.to,job.root||'',job.parent||'',job.sub||'',!!job.remove,retry||'']);
+    const job=wanted.get(key)||{file:key.slice(2),title:before.title,isFolder,remove:true,to:[]};
+    const revision=await contentVersion([isFolder,job.file,job.to,job.root||'',job.parent||'',job.sub||'',!!job.remove,retry||'']);
     if(before?.revision===revision&&before.checkAfter>now)continue;
     queue.push({...job,revision,managed:list(before?.managed)});
   }
-  return queue.sort((a,b)=>Number(!!b.remove)-Number(!!a.remove)||b.managed.length-a.managed.length).slice(0,6);
+  return queue.sort((a,b)=>Number(!!b.isFolder)-Number(!!a.isFolder)||Number(!!b.remove)-Number(!!a.remove)||b.managed.length-a.managed.length).slice(0,6);
 }
 async function accessReceipt(store,body,now){
-  const path='drive/accessState/f_'+fileId(body.file);
+  const isFolder=body.isFolder===true;
+  const path='drive/accessState/'+(isFolder?'d_':'f_')+fileId(body.file);
   requireValue(/^[a-f0-9]{64}$/.test(body.revision)&&Array.isArray(body.managed)&&body.managed.length<=3000);
   const managed=body.managed.map(p=>{
     requireValue(validEmail(p.address)&&/^[\w-]{1,160}$/.test(p.id));
@@ -298,7 +311,41 @@ async function accessReceipt(store,body,now){
   });
   const error=errText(body.error);
   if(body.remove&&!error&&!managed.length)await store.put(path,null);
-  else await store.put(path,{title:text(body.title,300,true),active:!body.remove,revision:body.revision,managed,error,
-    checkAfter:now+(error?300000:6*3600000)});
+  else await store.put(path,{title:text(body.title,300,true),active:!body.remove,revision:body.revision,managed,error,isFolder,checked:now,
+    readers:isFolder?list(body.readers).map(email).filter(validEmail).slice(0,3000):[],
+    checkAfter:now+(error?300000:isFolder?300000:6*3600000)});
   return {ok:true};
+}
+
+// One-time opt-in for the previously supplied Grade 10 folder. Never replace
+// an existing, different binding or guess which class to use if multiple match.
+async function enrollGradeTen(store,env){
+  const folder=env.BIOBLING_DRIVE_GRADE_TEN;
+  if(!folder||!env.BIOBLING_GRADE_TEN_FOLDER_ACCESS||env.BIOBLING_GRADE_TEN_FOLDER_ACCESS!==folder)return;
+  const marker='drive/consents/g_'+fileId(folder);
+  if(await store.get(marker))return;
+  const classes=list(await store.get('catalog/classes'));
+  const matches=classes.filter(c=>c.id!=='all'&&!c.archived&&/\blop\s*10\b/.test(String(c.name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()));
+  const current=list(await store.get('drive/sources')).find(s=>s.folder===folder);
+  const room=current?matches.find(c=>String(c.id)===current.classId):matches.length===1?matches[0]:null;
+  if(!room)return;
+  const classId=String(room.id);
+  const cfg=await store.get(cfgPath);
+  if(!cfg?.folderAcl||[cfg.folders?.backup,cfg.folders?.playback,cfg.next?.backup,cfg.next?.playback].includes(folder))return;
+  const sources=await store.transaction('drive/sources',rows=>{
+    const key='c_'+id(classId),prior=rows?.[key];
+    if(prior&&prior.folder!==folder||list(rows).some(s=>s.folder===folder&&s.classId!==classId))return rows;
+    if(prior?.folderAccess)return rows;
+    return {...rows,[key]:{...(prior||{name:room.name,folder,classId,baseline:true}),privateFolder:true,
+      manageAccess:true,folderAccess:true,version:uidKey(),due:0,cursor:0}};
+  });
+  if(sources?.['c_'+classId]?.folderAccess&&sources['c_'+classId].folder===folder)await store.put(marker,true);
+}
+function sourceOverview(row,grants,accounts,classes){
+  const state=grants?.['d_'+row.folder],roster=viewers(accounts,classes,{classId:row.classId});
+  const synced=list(state?.readers);
+  return {...row,roster,folderStatus:row.folderAccess?{
+    checked:state?.checked||0,warning:state?.error||'',readers:synced,
+    managed:list(state?.managed).map(m=>m.address)
+  }:null};
 }

@@ -88,9 +88,11 @@ window.BioDrive=(()=>{
           <label>Lớp học<select id="bbFolderClass"></select></label>
           <label>Thư mục Drive của lớp<input type="text" id="bbFolderSource" autocomplete="off" placeholder="Dán liên kết thư mục chứa các buổi"></label>
           <label class="bb-drive-check" id="bbUsePrivate"><input type="checkbox" id="bbPrivateSource"> Thư mục riêng tư · Cấp quyền xem tệp theo Gmail học viên</label>
+          <label class="bb-drive-check" id="bbFolderScope" hidden><input type="checkbox" id="bbWholeFolder"> Chia sẻ toàn bộ thư mục lớp trên Google Drive</label>
+          <p id="bbScopeWarning" hidden>Học viên có thể xem cả thư mục con, đáp án và tài liệu chưa đăng trên web.</p>
           <label class="bb-drive-check"><input type="checkbox" id="bbOnlyNew"> Chỉ đăng tệp mới sau lần quét đầu</label>
           <p>Chọn mục này nếu lớp đã có học liệu. BioBling vẫn đồng bộ quyền cho liên kết gốc đã đăng, không thêm lại tệp cũ.</p>
-          <p>Không sao chép tệp. Ở chế độ riêng tư, hãy đặt Drive ở mức Bị hạn chế. Chỉ các liên kết đã đăng mới được cấp quyền. BioBling bỏ qua tên ghi rõ đáp án hoặc riêng tư. Kiểm tra nội dung trước khi tải lên.</p>
+          <p>Không sao chép tệp. Ở chế độ riêng tư, hãy đặt Drive ở mức Bị hạn chế. Mặc định chỉ cấp quyền từng tệp đã đăng. Tệp đáp án không hiện tự động trên web nhưng vẫn xem được khi chia sẻ cả thư mục. Kiểm tra nội dung trước khi tải lên.</p>
           <button class="primary" data-act="add">Liên kết và tự đồng bộ</button>
         </section>
         <details class="bb-drive-advanced"><summary>Sao lưu và cấp quyền khi đăng thủ công</summary>
@@ -159,11 +161,21 @@ window.BioDrive=(()=>{
       }
     };
     select.onchange=hint;hint();
+    const scope=()=>{
+      $('bbFolderScope').hidden=!$('bbPrivateSource').checked||!c.folderAcl;
+      if($('bbFolderScope').hidden)$('bbWholeFolder').checked=false;
+      $('bbScopeWarning').hidden=!$('bbWholeFolder').checked;
+    };
+    $('bbPrivateSource').onchange=scope;$('bbWholeFolder').onchange=scope;
+    select.onchange=()=>{hint();$('bbWholeFolder').checked=false;scope();};scope();
     $('bbPrivateStatus').textContent=c.accessReader?'Đã kết nối Drive riêng tư':'Kết nối riêng tư một lần';
     $('bbGrantState').textContent=c.accessReader?
       (Date.now()-c.lastSeen>360000?'Chưa nhận tín hiệu gần đây. Kiểm tra Apps Script.':c.accessFiles+' tệp đã đồng bộ quyền xem · '+new Date(c.lastSeen).toLocaleString('vi-VN')):
       'Dùng Apps Script của Gmail quản trị để đọc thư mục bị hạn chế và cấp quyền. Không cần tạo kho sao lưu.';
-    panel.querySelector('[data-act=privatePair]').textContent=c.accessReader?'Kết nối lại':'Kết nối Drive riêng tư';
+    if(!c.folderAcl)$('bbGrantState').textContent=c.accessReader?
+      'Cập nhật Apps Script một lần để đồng bộ danh sách Gmail trên thư mục. Thay mã trong dự án cũ rồi chạy setupBioBling.':
+      'Kết nối bằng Gmail quản trị để quét Drive và cấp quyền xem tự động.';
+    panel.querySelector('[data-act=privatePair]').textContent=c.folderAcl?'Kết nối lại':c.accessReader?'Cập nhật Apps Script':'Kết nối Drive riêng tư';
     $('bbGrantErrors').textContent=(c.problems||[]).map(v=>v.title+' — '+v.error).join(' · ');
     const list=$('bbFolderList');list.replaceChildren();
     const line=(box,tag,txt)=>{const el=document.createElement(tag);el.textContent=txt;box.append(el);return el;};
@@ -177,9 +189,25 @@ window.BioDrive=(()=>{
         'Lần quét gần nhất '+new Date(row.lastScan).toLocaleString('vi-VN')+' · '+(row.videos||0)+' video · '+(row.documents||0)+' tài liệu · thêm '+(row.added||0)+' liên kết.':'Chưa quét');
       if(row.cursor)line(box,'p','Lượt sau sẽ tiếp tục các thư mục còn lại.');
       for(const warning of [row.error,...(row.issues||[])].filter(Boolean))line(box,'p',warning).className='bb-drive-warn';
-      if(row.manageAccess)line(box,'p','Đồng bộ Gmail · Chỉ quyền xem từng tệp');
+      if(row.manageAccess)line(box,'p',row.folderAccess?'Quyền xem cả thư mục · Kể cả đáp án':'Đồng bộ Gmail · Chỉ quyền xem từng tệp');
+      const report=row.folderStatus;
+      const roster=row.roster||[],seen=new Set(report?.readers||[]),managed=new Set(report?.managed||[]);
+      if(report){
+        line(box,'p',report.checked?'Kiểm tra quyền lần cuối · '+new Date(report.checked).toLocaleString('vi-VN'):'Đang chờ Apps Script đồng bộ quyền thư mục.');
+        if(report.warning)line(box,'p',report.warning).className='bb-drive-warn';
+      }
+      const detail=document.createElement('details');detail.className='bb-roster';box.append(detail);
+      line(detail,'summary',report?roster.filter(a=>seen.has(a)).length+'/'+roster.length+' Gmail trong lớp có quyền trên Drive':roster.length+' Gmail học viên đã duyệt');
+      for(const address of roster){
+        const entry=document.createElement('div');detail.append(entry);
+        line(entry,'span',address);
+        if(report)line(entry,'small',seen.has(address)?managed.has(address)?'Đã cấp':'Đã có quyền':'Chờ xác nhận');
+      }
+      if(!roster.length)line(detail,'p','Chưa có học viên được duyệt và liên kết Google.');
       if(row.baseline)line(box,'p','Đang ghi nhận tệp cũ, chưa đăng thêm.');
       const actions=[['scan','Quét lại'],['remove','Ngắt liên kết']];
+      if(c.folderAcl&&!row.folderAccess)actions.unshift(['folder','Cấp quyền cả thư mục']);
+      if(row.folderAccess&&c.folderAcl)actions.unshift(['secure','Chỉ cấp từng tệp']);
       if(!row.manageAccess&&c.accessReader)actions.unshift(['secure','Bật quyền theo Gmail']);
       for(const [act,label] of actions){
         const b=line(box,'button',label);b.type='button';b.className='secondary';b.dataset.act=act;b.dataset.classId=row.classId;b.dataset.version=row.version;
@@ -197,11 +225,18 @@ window.BioDrive=(()=>{
       request.privateFolder=$('bbPrivateSource').checked;
       request.manageAccess=request.privateFolder;
       request.onlyNew=$('bbOnlyNew').checked;
+      request.folderAccess=request.manageAccess&&$('bbWholeFolder').checked;
+      request.confirmFolder=request.folderAccess;
       if(request.manageAccess&&!cfg.accessReader)throw Error('Bấm Kết nối Drive riêng tư và chạy mã một lần trước.');
-      if(!confirm((request.onlyNew?'Chỉ đăng tệp mới sau lần quét đầu cho ':'Đăng liên kết hiện có và tệp mới cho ')+room.name+'? '+(request.manageAccess?'Cấp quyền xem từng tệp cho Gmail học viên đã duyệt trong lớp. ':'')+'Hãy kiểm tra thư mục không có tài liệu riêng.'))return false;
+      if(!confirm((request.onlyNew?'Chỉ đăng tệp mới sau lần quét đầu cho ':'Đăng liên kết hiện có và tệp mới cho ')+room.name+'? '+(request.folderAccess?'Học viên được xem toàn bộ thư mục, cả đáp án và tệp chưa đăng. ':request.manageAccess?'Cấp quyền xem từng tệp cho Gmail học viên đã duyệt trong lớp. ':'')+'Hãy kiểm tra thư mục không có tài liệu riêng.'))return false;
     }else{
       request.classId=target.dataset.classId;request.version=target.dataset.version;
-      if(act==='secure'&&!confirm('Quét thư mục này và cấp quyền xem từng tệp đã đăng cho Gmail học viên đã duyệt của lớp?'))return false;
+      if(act==='folder'){
+        const row=cfg.sources.find(s=>s.classId===request.classId);
+        if(!row||!confirm('Cấp quyền xem cả thư mục cho '+row.roster.length+' Gmail học viên đã duyệt của '+row.name+'? Bao gồm thư mục con, đáp án và mọi tệp thêm sau này.'))return false;
+        Object.assign(request,{privateFolder:true,manageAccess:true,confirmFolder:true});
+      }
+      if(act==='secure'&&!confirm('Chỉ cấp quyền xem từng tệp đã đăng? BioBling sẽ thu hồi quyền thư mục do hệ thống cấp, giữ quyền thủ công.'))return false;
       if(act==='remove'&&!confirm('Dừng đồng bộ? BioBling giữ liên kết đã đăng và thu hồi quyền do hệ thống cấp.'))return false;
     }
     await BioBling.call('/drive/source',request);return true;
@@ -237,7 +272,7 @@ window.BioDrive=(()=>{
     controls.forEach(el=>el.disabled=true);
     msg.textContent='Đang xử lý…';
     try{
-      if(['add','scan','remove','secure'].includes(act)){
+      if(['add','scan','remove','secure','folder'].includes(act)){
         if(!await sourceAction(act,target)){msg.textContent='';return;}
         if(!valid())return;
         if(act==='add'){$('bbFolderSource').value='';$('bbPrivateSource').checked=false;}

@@ -21,16 +21,20 @@ const importPath='drive/sources';
 const reserved=(cfg,value)=>[cfg.folders?.backup,cfg.folders?.playback,cfg.next?.backup,cfg.next?.playback].includes(value);
 export async function configureSource(store,body,owner){
   const cfg=await store.get('drive/setup')||{};
+  if(body.folderAccess||body.action==='folder'){
+    requireValue(cfg?.folderAcl&&cfg.hash&&cfg.owner===owner,'Cập nhật mã Apps Script để đồng bộ quyền thư mục.',409);
+    requireValue(body.confirmFolder===true&&body.manageAccess===true&&body.privateFolder===true,'Cần xác nhận chia sẻ toàn bộ thư mục.');
+  }
   if(body.manageAccess||body.action==='secure')requireValue(cfg?.accessReader&&cfg.hash&&cfg.owner===owner,'Kết nối Drive riêng tư bằng mã mới trước khi đồng bộ Gmail.',409);
   if(body.privateFolder)requireValue(cfg?.hash&&cfg.owner===owner&&cfg.folderReader,'Cập nhật kết nối Apps Script trước.',409);
   const classId=id(body.classId);
   const key='c_'+classId;
-  if(['remove','scan','secure'].includes(body.action)){
+  if(['remove','scan','secure','folder'].includes(body.action)){
     await store.transaction(importPath,rows=>{
       const row=rows?.[key];
       requireValue(row&&row.version===body.version,'Liên kết lớp đã thay đổi. Hãy kiểm tra lại.',409);
       if(body.action==='remove')delete rows[key];
-      else rows[key]={...row,due:0,version:uuid(),...(body.action==='secure'?{privateFolder:true,manageAccess:true,cursor:0}:{})};
+      else rows[key]={...row,due:0,version:uuid(),...(['secure','folder'].includes(body.action)?{privateFolder:true,manageAccess:true,folderAccess:body.action==='folder',cursor:0}:{})};
       return rows;
     });
     return {ok:true};
@@ -45,7 +49,7 @@ export async function configureSource(store,body,owner){
     requireValue(!rows?.[key],'Lớp đã có thư mục. Ngắt liên kết cũ trước khi thay thế.',409);
     requireValue(!sources.some(s=>s.folder===body.folder),'Thư mục này đã được liên kết với một lớp khác.',409);
     requireValue(sources.length<100,'Đã đạt giới hạn số lớp liên kết.');
-    return {...rows,[key]:{classId,name:room.name,folder:body.folder,version:uuid(),due:0,privateFolder:body.privateFolder===true,manageAccess:body.manageAccess===true,baseline:body.onlyNew===true}};
+    return {...rows,[key]:{classId,name:room.name,folder:body.folder,version:uuid(),due:0,privateFolder:body.privateFolder===true,manageAccess:body.manageAccess===true,baseline:body.onlyNew===true,folderAccess:body.folderAccess===true}};
   });
   return {ok:true};
 }

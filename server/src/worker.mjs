@@ -50,7 +50,21 @@ async function expireOwnDrafts(store,user,rows){
   }
 }
 const cancelledMessage='Lượt làm đã bị hủy vì rời bài quá 5 phút. Hãy bắt đầu lượt mới.';
-function owner(user,env){return admin(user) && user.uid===env.OWNER_UID;}
+const normalizedEmail=value=>String(value||'').trim().toLowerCase();
+function designated(user,env){
+  return !!env.BIOBLING_SUPER_ADMIN_EMAIL&&!!user?.uid&&normalizedEmail(user.email)===normalizedEmail(env.BIOBLING_SUPER_ADMIN_EMAIL);
+}
+function verifiedMaster(identity,env){
+  return designated(identity,env)&&identity.email_verified===true&&identity.firebase?.sign_in_provider==='google.com';
+}
+function owner(user,env,identity){
+  return admin(user)&&(user.uid===env.OWNER_UID||user.uid===identity?.uid&&designated(user,env)&&verifiedMaster(identity,env));
+}
+function profileFor(user,env,identity){
+  const profile=safeUser(user,true);
+  if(owner(user,env,identity))profile.superAdmin=true;
+  return profile;
+}
 function assertApproved(user){requireValue(user?.status==='approved','Tài khoản đang chờ giảng viên phê duyệt.',403);}
 function uidUser(accounts,uid){return Object.values(accounts||{}).find(u=>u.uid===uid);}
 function profileChanges(value){
@@ -100,7 +114,7 @@ function validateExam(input,word=false){
   for(const k of ['rawMcq','rawTf','rawSa'])e[k]=text(input[k]||'',15000);
   e.updatedAt=new Date().toISOString();e.revision=crypto.randomUUID();return e;
 }
-async function snapshot(store,user,active=false,accounts){
+async function snapshot(store,user,active=false,accounts,env,identity){
   const presence=active?store.put(`status/${user.username}`,{state:'online',lastChanged:Date.now()}):Promise.resolve();
   const elevated=admin(user);
   const [catalog,exams,attempts,legacy,live,status,legacyKeys,hidden,videoState,watermark]=await Promise.all([
@@ -110,10 +124,14 @@ async function snapshot(store,user,active=false,accounts){
   const visibleToUser=code=>elevated||!exams?.[code]?.studentHidden;
   const submissions=elevated?Object.values(attempts||{}).flatMap(x=>Object.values(x||{})):Object.values(attempts||{});
   const mine=classesOf(user);
-  const users=Object.values(accounts||{}).filter(u=>elevated||u.id===user.id||(u.status==='approved'&&classesOf(u).some(c=>mine.includes(c)))).map(u=>safeUser(u,elevated||u.id===user.id));
+  const users=Object.values(accounts||{}).filter(u=>elevated||u.id===user.id||(u.status==='approved'&&classesOf(u).some(c=>mine.includes(c)))) .map(u=>{
+    const publicUser=safeUser(u,elevated||u.id===user.id);
+    if(elevated&&admin(u)&&(u.uid===env.OWNER_UID||designated(u,env)))publicUser.superAdmin=true;
+    return publicUser;
+  });
   const userNames=new Set(users.map(u=>u.username));
   const liveRows=elevated?Object.values(live||{}).flatMap(x=>Object.values(x||{})):Object.values(live||{});
-  return {hiddenExamCodes:Object.entries(hidden||{}).filter(([,value])=>value===true).map(([code])=>code),profile:safeUser(user,true),classes:list(catalog?.classes).filter(c=>elevated||mine.includes(String(c.id))),
+  return {hiddenExamCodes:Object.entries(hidden||{}).filter(([,value])=>value===true).map(([code])=>code),profile:profileFor(user,env,identity),classes:list(catalog?.classes).filter(c=>elevated||mine.includes(String(c.id))),
     sessions:list(catalog?.sessions).filter(s=>canAccess(user,s)),media:list(catalog?.media).filter(m=>canAccess(user,m)).map(m=>m.driveKey?showVideo(m,videoState?.[m.driveKey],watermark!==false,elevated):elevated?m:documentForStudent(m)),users,
     exams:Object.values(exams||{}).filter(e=>!e.archived && visibleToUser(e.code) && canAccess(user,e,true)).map(e=>elevated?e:publicExam(e)),
     submissions:[...submissions.filter(a=>a.result&&visibleToUser(a.examCode)).map(a=>elevated?{...a.result,gradingKeys:{mcq:a.examSnapshot.mcqKeys||{},tf:a.examSnapshot.tfKeys||{},sa:a.examSnapshot.saKeys||{}}}:studentSubmission(a.result,a.examSnapshot)),...Object.values(legacy||{}).filter(s=>elevated||(String(s.userId)===String(user.id)&&visibleToUser(s.examCode))).map(s=>elevated?{...s,...(legacyKeys?.[s.id]?{gradingKeys:legacyKeys[s.id]}:{})}:studentSubmission(s,legacyKeys?.[s.id]?{...s,mcqKeys:legacyKeys[s.id].mcq,tfKeys:legacyKeys[s.id].tf,saKeys:legacyKeys[s.id].sa}:null))],
@@ -137,21 +155,31 @@ export async function dispatch(path,body,identity,env,store){
   }
   let accounts=await store.get('accounts')||{};
   let user=uidUser(accounts,identity.uid);
+  const verified=verifiedMaster(identity,env);
+  if(verified&&user&&(!admin(user)||!user.email)&&['/session','/bootstrap','/snapshot'].includes(path)){
+    accounts=await store.transaction('accounts',old=>{
+      const prior=uidUser(old,identity.uid);
+      requireValue(prior&&(!prior.email||designated(prior,env)),'Gmail quản trị không khớp với tài khoản.',403);
+      old[prior.id]={...prior,email:identity.email,role:'admin',status:'approved'};
+      return old;
+    });
+    user=uidUser(accounts,identity.uid);
+  }
   if(path==='/session'||path==='/bootstrap') {
     if(!user){
       const newId=Date.now()*100+crypto.getRandomValues(new Uint8Array(1))[0]%100;
-      const p={id:newId,uid:identity.uid,username:'hv_'+String(newId),email:identity.email,fullName:text(identity.name||'Học viên',100,true),role:'student',status:'pending',classId:'',classIds:[],avatar:'',bio:'',createdAt:new Date().toLocaleDateString('vi-VN')};
+      const p={id:newId,uid:identity.uid,username:'hv_'+String(newId),email:identity.email,fullName:text(identity.name||'Học viên',100,true),role:verified?'admin':'student',status:verified?'approved':'pending',classId:'',classIds:[],avatar:'',bio:'',createdAt:new Date().toLocaleDateString('vi-VN')};
       accounts=await store.transaction('accounts',old=>{old=old||{};if(!uidUser(old,identity.uid))old[newId]=p;return old;});user=uidUser(accounts,identity.uid);
     }
     if(path==='/bootstrap'&&user.status==='approved'){
-      const result=await snapshot(store,user,body.active===true,accounts);
+      const result=await snapshot(store,user,body.active===true,accounts,env,identity);
       return body.delta===true?snapshotDelta(result):result;
     }
-    return {profile:safeUser(user,true)};
+    return {profile:profileFor(user,env,identity)};
   }
   requireValue(user,'Hãy đăng nhập lại.',401);assertApproved(user);
   if(path==='/snapshot'){
-    const result=await snapshot(store,user,body.active===true,accounts);
+    const result=await snapshot(store,user,body.active===true,accounts,env,identity);
     return body.delta===true?snapshotDelta(result,body.revisions):result;
   }
   if(path.startsWith('/drive/'))return driveAction(path,body,user,identity,env,store);
@@ -192,10 +220,10 @@ export async function dispatch(path,body,identity,env,store){
       requireAdmin(uidUser(old,identity.uid));
       for(const proposed of body.users){
         const prior=old?.[proposed.id];requireValue(prior,'Không tạo tài khoản bằng mật khẩu cũ. Học viên cần đăng nhập Google trước.');
-        if((prior.role==='admin'||proposed.role==='admin') && !(prior.uid===identity.uid&&prior.role===proposed.role&&prior.status===proposed.status))requireValue(owner(user,env),'Chỉ chủ hệ thống quản lý giảng viên.',403);
+        if((prior.role==='admin'||proposed.role==='admin') && !(prior.uid===identity.uid&&prior.role===proposed.role&&prior.status===proposed.status))requireValue(owner(user,env,identity),'Chỉ chủ hệ thống quản lý giảng viên.',403);
         requireValue(proposed.uid===prior.uid,'Không được thay liên kết tài khoản bằng thao tác này.',403);
         requireValue(['student','admin'].includes(proposed.role)&&['approved','pending','suspended'].includes(proposed.status));
-        if(prior.uid===env.OWNER_UID)requireValue(proposed.role==='admin'&&proposed.status==='approved','Không thể khóa chủ hệ thống.');
+        if(prior.uid===env.OWNER_UID||designated(prior,env))requireValue(proposed.role==='admin'&&proposed.status==='approved','Không thể khóa chủ hệ thống.');
         const classIds=[...new Set(proposed.classIds||[proposed.classId].filter(Boolean))];requireValue(classIds.length<=100);classIds.forEach(id);
         old[prior.id]={...prior,...profileChanges(proposed),role:proposed.role,status:proposed.status,classIds,classId:classIds[0]||''};
       }
@@ -207,7 +235,7 @@ export async function dispatch(path,body,identity,env,store){
     await store.transaction('accounts',old=>{
       requireAdmin(uidUser(old,identity.uid));const source=old?.[sourceId],target=old?.[targetId];
       requireValue(source?.uid&&source.status==='pending'&&target&&!target.uid&&target.migrationRequired,'Liên kết tài khoản không hợp lệ.');
-      if(target.role==='admin')requireValue(owner(user,env),'Chỉ chủ hệ thống liên kết giảng viên.',403);
+      if(target.role==='admin')requireValue(owner(user,env,identity),'Chỉ chủ hệ thống liên kết giảng viên.',403);
       old[targetId]={...target,uid:source.uid,email:source.email,migrationRequired:false,status:'approved'};delete old[sourceId];return old;
     });return {ok:true};
   }
@@ -393,7 +421,7 @@ export function createHandler({identityVerifier=verifyIdentity,storeFactory=env=
     try{
       requireValue(!origin||allowed.includes(origin),'Nguồn yêu cầu không được phép.',403);
       if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
-      if(new URL(request.url).pathname==='/health')return reply({service:'BioBling',wordExams:true,essayGrading:true,customScoring:true,examPublication:true,documentReader:true,fastReader:true,driveSync:!!env.BIOBLING_DRIVE_EMAIL,driveFolders:true,maintenance:env.RELEASE_ENABLED!=='true'});
+      if(new URL(request.url).pathname==='/health')return reply({service:'BioBling',wordExams:true,essayGrading:true,customScoring:true,examPublication:true,documentReader:true,fastReader:true,driveSync:!!env.BIOBLING_DRIVE_EMAIL,driveFolders:true,folderPermissions:true,extraSuperAdmin:!!env.BIOBLING_SUPER_ADMIN_EMAIL,maintenance:env.RELEASE_ENABLED!=='true'});
       requireValue(request.method==='POST','Phương thức không hợp lệ.',405);
       const token=request.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1];
       const path=new URL(request.url).pathname;

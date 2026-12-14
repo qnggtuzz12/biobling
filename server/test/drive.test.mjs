@@ -280,3 +280,65 @@ test('original Drive ACL retains manual grants and gives readers access only und
   assert.deepEqual(actions,[['add',alice.email],['remove','grant01']]);
   assert.throws(()=>ctx.syncReaders_({...job,root:'unrelatedFolder'}));
 });
+
+test('additional super admin requires verified Google email and retains original owner protection',async()=>{
+  const {dispatch}=await import('../src/worker.mjs');
+  const {data,store}=setup(),config={...env,OWNER_UID:'owner',BIOBLING_SUPER_ADMIN_EMAIL:alice.email};
+  const id={uid:alice.uid,email:alice.email,email_verified:true,firebase:{sign_in_provider:'google.com'}};
+  const session=identity=>dispatch('/session',{},identity,config,store);
+  assert(!(await session({...id,email_verified:false})).profile.superAdmin);
+  await assert.rejects(session({...id,uid:bob.uid}),e=>e.status===403);
+  assert(!(await session({...id,firebase:{sign_in_provider:'password'}})).profile.superAdmin);
+  const master=(await session(id)).profile;assert.equal(master.role,'admin');assert(master.superAdmin);
+  assert((await session({uid:'owner',email:staff.email})).profile.superAdmin);
+  assert((await dispatch('/snapshot',{},id,config,store)).profile.superAdmin);
+  await dispatch('/users',{users:[{...bob,role:'admin'}]},id,config,store);
+  assert.equal(data.accounts.bob.role,'admin');
+  await assert.rejects(dispatch('/users',{users:[{...staff,status:'suspended'}]},id,config,store));
+  await assert.rejects(dispatch('/users',{users:[{...master,role:'student'}]},id,config,store));
+  await assert.rejects(dispatch('/users',{users:[{...bob,role:'student'}]},{...id,email_verified:false},config,store));
+});
+test('whole-folder sync opts in explicitly, checks current approved roster, revokes on leaving, never exposes roster to other teachers',async()=>{
+  const {call,data,bridge}=setup();
+  const {code}=await call('drive/pair',{foldersOnly:true});await bridge('connect',{code,reader:4});
+  const full={...link,folderAccess:true,privateFolder:true,manageAccess:true};
+  await assert.rejects(call('drive/source',full));
+  await call('drive/source',{...full,confirmFolder:true});
+  data.accounts.ghost={...user('ghost','student',['a']),uid:''};
+  data.accounts.blocked={...user('blocked','student',['a']),status:'suspended'};
+  const {access:[job]}=await bridge('poll',{reader:4});
+  assert(job.isFolder);assert.equal(job.file,rootID);assert.deepEqual(job.to,[alice.email]);
+  await bridge('access',{...job,managed:[{id:'perm001',address:alice.email}],readers:job.to});
+  const row=(await call('drive/settings')).sources[0];
+  assert.deepEqual(row.roster,[alice.email]);assert.deepEqual(row.folderStatus.readers,[alice.email]);
+  assert.equal((await call('drive/settings',{},'teacher')).sources,undefined);
+  await call('users',{users:[{...alice,classId:'b',classIds:['b']},{...bob,classId:'a',classIds:['a']}]});
+  const {access:[next]}=await bridge('poll',{reader:4});
+  assert.deepEqual(next.to,[bob.email]);assert.equal(next.managed[0].address,alice.email);
+  await call('drive/source',{...link,action:'secure',version:row.version});
+  const {access:[drop]}=await bridge('poll',{reader:4});assert(drop.remove&&drop.isFolder);assert.deepEqual(drop.to,[]);
+});
+test('approved grade 10 binding is exact, never guessed for multiple classes, and never restored after removal',async()=>{
+  const {driveBridge}=await import('../src/drive.mjs');
+  const {call,data,store,bridge,token}=setup();
+  const {code}=await call('drive/pair',{foldersOnly:true});await bridge('connect',{code,reader:4});
+  const poll=()=>driveBridge({op:'poll',owner:staff.email,reader:4},token,{...env,BIOBLING_DRIVE_GRADE_TEN:rootID,BIOBLING_GRADE_TEN_FOLDER_ACCESS:rootID},store);
+  data.catalog.classes.push({id:'c',name:'Lớp 10 khác'});assert(!(await poll()).access);
+  data.catalog.classes.pop();
+  const first=await poll();assert.equal(first.access[0].file,rootID);
+  const row=(await call('drive/settings')).sources[0];
+  assert(row.folderAccess&&row.baseline&&row.classId==='a');
+  await call('drive/source',{...link,action:'remove',version:row.version});assert(!(await poll()).access);
+});
+test('Apps Script changes actual folder reader list and preserves manual shares',()=>{
+  const permissions=[{id:'manual',type:'user',role:'reader',emailAddress:'manual@example.com'}];
+  const Drive={Files:{get:file=>({id:file,mimeType:'application/vnd.google-apps.folder',owners:[{emailAddress:staff.email}],capabilities:{canShare:true}})},Permissions:{
+    list:id=>({permissions}),create:(p,id,options)=>{assert.equal(id,rootID);assert.equal(options.sendNotificationEmail,false);permissions.push({...p,id:'created'});return {id:'created'};},
+    remove:(id,permission)=>{assert.equal(permission,'created');permissions.pop();}
+  }};
+  const ctx=vm.createContext({Drive});
+  vm.runInContext(readFileSync(new URL('../../drive-connector.gs',import.meta.url),'utf8').replace('__BB_PAIR__',JSON.stringify({owner:staff.email,options:{foldersOnly:true}})),ctx);
+  const job={file:rootID,isFolder:true,to:[alice.email,'manual@example.com'],managed:[]};
+  ctx.syncReaders_(job);assert.equal(job.readers.length,2);assert.equal(job.managed.length,1);
+  ctx.syncReaders_({...job,to:[]});assert.equal(permissions.length,1);assert.equal(permissions[0].id,'manual');
+});
