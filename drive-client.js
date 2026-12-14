@@ -4,7 +4,8 @@ window.BioDrive=(()=>{
   const $=id=>document.getElementById(id);
   const admin=()=>currentUser?.status==='approved'&&currentUser.role==='admin'?currentUser.uid:null;
   const button=$('bbDriveSetup');
-  const forms=new WeakMap(),accessRequests=new WeakMap();
+  const forms=new WeakMap(),accessRequests=new WeakMap(),videoAccessChecks=new WeakMap();
+  const VIDEO_ACCESS_RECHECK_MS=45000;
   let cfg=null,panel=null,session=0,expiry,version=0;
   const ensure=(user,epoch)=>{
     if(!user||admin()!==user||epoch!==session)throw Error('Phiên đăng nhập đã thay đổi.');
@@ -497,7 +498,7 @@ window.BioDrive=(()=>{
   function exitVideo(){
     if(document.fullscreenElement===player)document.exitFullscreen().catch(()=>{});
     player.classList.remove('bb-theater');
-    $('bbVideoHelp').textContent='';$('bbVideoHelp').hidden=true;
+    clearHelp($('bbVideoHelp'));
     $('bbVideoFull').hidden=true;
   }
   async function fullscreen(){
@@ -531,13 +532,21 @@ window.BioDrive=(()=>{
   function clearHelp(el){
     if(!el)return;
     accessRequests.get(el)?.abort();
-    accessRequests.delete(el);
+    accessRequests.delete(el);videoAccessChecks.delete(el);
     el.replaceChildren();el.hidden=true;
   }
   function accessHelp(el,mediaId,url,frame,video=false){
+    const address=currentUser?.email,epoch=session;
+    const supported=mediaId&&frame&&address&&currentUser?.role==='student'&&googleFile(url);
+    const prior=video&&videoAccessChecks.get(el),now=Date.now();
+    // Catalog refreshes should not restart a still-valid (or in-flight) check.
+    if(supported&&prior?.frame===frame&&prior.mediaId===String(mediaId)&&prior.url===url&&
+       prior.address===address&&prior.epoch===epoch&&!el.hidden&&now>=prior.checkedAt&&
+       now-prior.checkedAt<VIDEO_ACCESS_RECHECK_MS)return;
     clearHelp(el);
-    if(!mediaId||!frame||!googleFile(url)||currentUser?.role!=='student'||!currentUser.email)return;
-    const epoch=session,address=currentUser.email;
+    if(!supported)return;
+    const entry=video?{frame,mediaId:String(mediaId),url,address,epoch,checkedAt:now}:null;
+    if(entry)videoAccessChecks.set(el,entry);
     const label=document.createElement('span'),retry=document.createElement('button');
     label.setAttribute('role','status');
     retry.type='button';retry.className='secondary';retry.textContent='Kiểm tra quyền';
@@ -553,6 +562,7 @@ window.BioDrive=(()=>{
       accessRequests.get(el)?.abort();
       const controller=new AbortController();
       accessRequests.set(el,controller);
+      if(entry)entry.checkedAt=Date.now();
       const live=()=>accessRequests.get(el)===controller&&session===epoch&&label.isConnected&&frame.isConnected&&currentUser?.email===address;
       retry.disabled=true;label.textContent=address+' · Đang kiểm tra quyền…';
       try{
@@ -577,20 +587,31 @@ window.BioDrive=(()=>{
     const help=$('bbVideoHelp'),external=$('btnOpenExternalVideo');
     external.removeAttribute('href');external.style.display='none';
     if(!student&&url){external.href=url;external.style.display='inline-flex';}
-    help.hidden=!managed;
-    help.textContent=!managed?'':student?
-      'Nếu Google báo “Bạn cần quyền”, hãy dùng đúng tài khoản '+currentUser.email+' trong trình duyệt rồi tải lại trang.':
-      v.driveWaiting?'Đang chuẩn bị bản phát. Học viên chưa xem được video này.':'Bạn đang xem tệp nguồn. Học viên xem bản phát riêng theo lớp.';
+    if(managed){
+      const message=student?
+        'Nếu Google báo “Bạn cần quyền”, hãy dùng đúng tài khoản '+currentUser.email+' trong trình duyệt rồi tải lại trang.':
+        v.driveWaiting?'Đang chuẩn bị bản phát. Học viên chưa xem được video này.':'Bạn đang xem tệp nguồn. Học viên xem bản phát riêng theo lớp.';
+      if(help.hidden||help.textContent!==message||videoAccessChecks.has(help)){
+        clearHelp(help);help.textContent=message;help.hidden=false;
+      }
+    }else if(!student||!url){
+      if(!help.hidden||help.childElementCount)clearHelp(help);
+    }
     $('bbVideoFull').hidden=!url;
     if(!url){
-      player.replaceChildren();
-      const notice=document.createElement('p');notice.className='bb-video-wait';
-      notice.textContent='Video đang được cấp quyền. Nếu phải chờ lâu, hãy báo giảng viên.';
-      player.append(notice);return;
+      if(!player.querySelector('.bb-video-wait')){
+        const notice=document.createElement('p');notice.className='bb-video-wait';
+        notice.textContent='Video đang được cấp quyền. Nếu phải chờ lâu, hãy báo giảng viên.';
+        player.replaceChildren(notice);
+      }
+      return;
     }
     const videoSrc=forAccount(convertToDrivePreviewUrl(url),url);
-    if(player.querySelector('iframe')?.getAttribute('src')!==videoSrc){
+    const key=JSON.stringify([String(v.id),videoSrc,student,managed]);
+    const priorFrame=player.querySelector('iframe');
+    if(priorFrame?.dataset.bbVideoKey!==key){
       const frame=document.createElement('iframe');
+      frame.dataset.bbVideoKey=key;
       frame.title=v.title||'Video bài giảng';
       if(student&&managed){
         frame.allow="fullscreen 'none'; picture-in-picture 'none'";
@@ -600,6 +621,8 @@ window.BioDrive=(()=>{
       const exit=document.createElement('button');exit.type='button';exit.className='bb-video-exit';
       exit.textContent='Thu nhỏ';exit.addEventListener('click',fullscreen);
       player.replaceChildren(frame,exit);
+    }else if(priorFrame.title!==(v.title||'Video bài giảng')){
+      priorFrame.title=v.title||'Video bài giảng';
     }
     if(student&&!managed)accessHelp(help,v.id,url,player.querySelector('iframe'),true);
     let mark=player.querySelector('.bb-video-mark');

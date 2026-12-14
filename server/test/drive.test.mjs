@@ -343,7 +343,8 @@ test('Apps Script changes actual folder reader list and preserves manual shares'
   ctx.syncReaders_({...job,to:[]});assert.equal(permissions.length,1);assert.equal(permissions[0].id,'manual');
 });
 
-test('only verified class members can request a check, never supply a viewer or inspect classmates',async()=>{
+test('only verified class members can request a check, never supply a viewer or inspect classmates',async t=>{
+  let now=Date.now();t.mock.method(Date,'now',()=>now);
   const {driveAction}=await import('../src/drive.mjs');
   const {data,store,call,bridge}=setup();
   const {code}=await call('drive/pair',{foldersOnly:true});
@@ -361,6 +362,8 @@ test('only verified class members can request a check, never supply a viewer or 
   assert.equal((await check(alice)).status,'pending');
   const {access:[job]}=await bridge('poll',{reader:3});
   await bridge('access',{...job,managed:[{id:'test1',address:alice.email}]});
+  // The check is a later user action, not the same millisecond as the bridge acknowledgement.
+  now++;
   const result=await check(alice,{retry:true,address:bob.email,file:'arbitraryOtherFile'});
   assert.deepEqual(result,{status:'granted',checked:result.checked,scope:'file'});
   const {access:[retry]}=await bridge('poll',{reader:3});
