@@ -69,35 +69,92 @@ window.BioDrive=(()=>{
     throw Error('Dán liên kết thư mục Drive hoặc mã thư mục, không dùng liên kết tệp.');
   }
   const folderURL=id=>'https://drive.google.com/drive/folders/'+id;
+  const glyphs={
+    close:'M6 6l12 12M18 6 6 18',plus:'M12 5v14M5 12h14',down:'M6 9l6 6 6-6',
+    arrow:'M7 17 17 7M7 7h10v10',
+    folder:'M3 7V5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18',
+    people:'M15 20v-1a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v1M12 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M16 4.3a3.5 3.5 0 0 1 0 6.5M17 14a5 5 0 0 1 5 5v1',
+    alert:'M10.3 4a2 2 0 0 1 3.4 0l8.1 14a2 2 0 0 1-1.7 3H3.9a2 2 0 0 1-1.7-3zM12 9v4m0 4h.01',
+    sync:'M3 11a9 9 0 0 1 15-6l3 3m0-5v5h-5M21 13a9 9 0 0 1-15 6l-3-3m0 5v-5h5',
+    settings:'M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+    video:'M3 5h12v14H3zM15 10l6-4v12l-6-4',
+    file:'M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4',
+    clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
+    cloud:'M6 18a5 5 0 0 1-1-9.9 7 7 0 0 1 13.5 1.5A4.3 4.3 0 0 1 18 18M9 14l3-3 3 3m-3-3v10'
+  };
+  const icon=k=>'<svg class="bb-icon bb-i-'+k+'" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+glyphs[k]+'"/></svg>';
+  const stamp=value=>new Date(value).toLocaleString('vi-VN',{hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit',year:'numeric'});
+  function line(box,tag,txt,cls){
+    const el=document.createElement(tag);
+    if(cls)el.className=cls;
+    el.textContent=txt;box.append(el);return el;
+  }
+  function showWarnings(el,items){
+    el.hidden=!items.length;
+    const content=el.querySelector('div');content.replaceChildren();
+    if(!items.length){el.open=false;return;}
+    const grouped=new Map();
+    for(const item of items){
+      const message=item.error||'Cần kiểm tra đồng bộ';
+      if(!grouped.has(message))grouped.set(message,[]);
+      if(item.title)grouped.get(message).push(item.title);
+    }
+    // The settings response contains at most 12 recent entries.
+    el.querySelector('span').textContent=items.length===12?'Có ít nhất 12 mục cần kiểm tra':items.length+' mục cần kiểm tra';
+    for(const [message,titles] of grouped){
+      line(content,'p',message);
+      if(titles.length){
+        const names=line(content,'ul','');
+        for(const name of titles)line(names,'li',name);
+      }
+    }
+  }
   function createPanel(){
     const dialog=document.createElement('dialog');
     dialog.className='bb-drive-panel';dialog.setAttribute('aria-labelledby','bbDriveTitle');
     dialog.innerHTML=`
-      <header><div><h2 id="bbDriveTitle">Google Drive</h2><p id="bbDriveOwner"></p></div>
-      <button type="button" class="secondary" data-act="close" aria-label="Đóng">×</button></header>
+      <header>
+        <svg class="bb-drive-logo" aria-hidden="true" viewBox="0 0 36 32">
+          <path fill="#00832d" d="M0 21.3 6 32l6-10.7z"/><path fill="#00ac47" d="M12 0 0 21.3h12L18 10.7z"/>
+          <path fill="#0066da" d="M6 32h24l-6-10.7H12z"/><path fill="#ea4335" d="M24 0H12l6 10.7z"/>
+          <path fill="#ffba00" d="M24 0 18 10.7l6 10.6h12z"/><path fill="#2684fc" d="M24 21.3h12L30 32z"/>
+        </svg>
+        <div class="bb-drive-id"><h2 id="bbDriveTitle" tabindex="-1">Google Drive</h2><p id="bbDriveOwner"></p></div>
+        <button type="button" id="bbPrivateStatus" aria-controls="bbDriveConnection" title="Xem kết nối Drive"></button>
+        <button type="button" data-act="close" aria-label="Đóng Google Drive">${icon('close')}</button>
+      </header>
       <section class="bb-drive-body">
         <section class="bb-class-drive">
-          <h3>Thư mục theo lớp</h3>
-          <p>Mỗi lớp dùng một thư mục. Tạo thư mục con như <b>Buổi 01 – Di truyền</b>, rồi tải video và tài liệu vào đó. BioBling tự ghép số buổi, tạo buổi còn thiếu và đăng liên kết gốc. Hệ thống quét định kỳ, thường sau khoảng 5 phút.</p>
-          <div class="bb-drive-info" style="margin-top:14px">
-            <strong id="bbPrivateStatus">Drive riêng tư</strong>
-            <p id="bbGrantState"></p>
-            <button type="button" class="secondary" data-act="upgrade" hidden>Sao chép bản cập nhật</button>
-            <button type="button" class="secondary" data-act="privatePair">Kết nối Drive riêng tư</button>
+          <div class="bb-drive-heading">
+            <div><h3 tabindex="-1" id="bbClassHeading">Thư mục theo lớp</h3><p>Tự động quét khoảng 5 phút một lần</p></div>
+            <button class="primary" type="button" id="bbLinkToggle" aria-controls="bbLinkForm" aria-expanded="false">${icon('plus')}Liên kết lớp</button>
           </div>
-          <div id="bbGrantErrors" role="status"></div>
-          <div id="bbFolderList"></div>
+          <details class="bb-drive-alert" id="bbGrantErrors" hidden>
+            <summary>${icon('alert')}<span></span>${icon('down')}</summary><div></div>
+          </details>
+          <section id="bbLinkForm" hidden aria-label="Liên kết thư mục">
+          <strong>Liên kết thư mục mới</strong>
+          <p>Tạo thư mục con cho từng buổi, ví dụ <b>Buổi 01 – Di truyền</b>. BioBling sẽ ghép video và tài liệu vào đúng buổi, tạo buổi còn thiếu và giữ nguyên tệp trên Drive.</p>
           <label>Lớp học<select id="bbFolderClass"></select></label>
-          <label>Thư mục Drive của lớp<input type="text" id="bbFolderSource" autocomplete="off" placeholder="Dán liên kết thư mục chứa các buổi"></label>
-          <label class="bb-drive-check" id="bbUsePrivate"><input type="checkbox" id="bbPrivateSource"> Thư mục riêng tư · Cấp quyền xem tệp theo Gmail học viên</label>
-          <label class="bb-drive-check" id="bbFolderScope" hidden><input type="checkbox" id="bbWholeFolder"> Chia sẻ toàn bộ thư mục lớp trên Google Drive</label>
-          <p id="bbScopeWarning" hidden>Học viên có thể xem cả thư mục con, đáp án và tài liệu chưa đăng trên web.</p>
-          <label class="bb-drive-check"><input type="checkbox" id="bbOnlyNew"> Chỉ đăng tệp mới sau lần quét đầu</label>
-          <p>Chọn mục này nếu lớp đã có học liệu. BioBling vẫn đồng bộ quyền cho liên kết gốc đã đăng, không thêm lại tệp cũ.</p>
-          <p>Không sao chép tệp. Ở chế độ riêng tư, hãy đặt Drive ở mức Bị hạn chế. Mặc định chỉ cấp quyền từng tệp đã đăng. Tệp đáp án không hiện tự động trên web nhưng vẫn xem được khi chia sẻ cả thư mục. Kiểm tra nội dung trước khi tải lên.</p>
-          <button class="primary" data-act="add">Liên kết và tự đồng bộ</button>
+          <label>Thư mục Drive của lớp<input type="text" id="bbFolderSource" autocomplete="off" placeholder="Dán liên kết thư mục"></label>
+          <label class="bb-drive-check" id="bbUsePrivate"><input type="checkbox" id="bbPrivateSource">Cấp quyền xem từng tệp đã đăng theo Gmail học viên</label>
+          <label class="bb-drive-check" id="bbFolderScope"><input type="checkbox" id="bbWholeFolder" aria-describedby="bbScopeWarning">Cho phép xem toàn bộ thư mục lớp</label>
+          <p id="bbScopeWarning" hidden>Học viên sẽ xem được cả thư mục con, đáp án và tài liệu chưa đăng trên web.</p>
+          <label class="bb-drive-check"><input type="checkbox" id="bbOnlyNew">Chỉ đăng tệp mới sau lần quét đầu</label>
+          <p>Chọn khi lớp đã có học liệu. Các liên kết cũ vẫn được đồng bộ quyền. Với thư mục riêng tư, hãy đặt quyền trên Drive ở mức <b>Bị hạn chế</b>.</p>
+          <div class="bb-drive-actions"><button class="primary" data-act="add">Liên kết và tự đồng bộ</button><button type="button" id="bbLinkCancel">Hủy</button></div>
+          </section>
+          <div id="bbFolderList"></div>
         </section>
-        <details class="bb-drive-advanced"><summary>Sao lưu và cấp quyền khi đăng thủ công</summary>
+        <details class="bb-drive-advanced" id="bbDriveConnection">
+          <summary>${icon('settings')}Kết nối Drive${icon('down')}</summary>
+          <div class="bb-drive-options">
+            <p id="bbGrantState"></p>
+            <div class="bb-drive-actions"><button type="button" class="secondary" data-act="upgrade" hidden>Sao chép bản cập nhật</button>
+            <button type="button" class="secondary" data-act="privatePair">Kết nối Drive riêng tư</button></div>
+          </div>
+        </details>
+        <details class="bb-drive-advanced"><summary>${icon('cloud')}Sao lưu và cấp quyền khi đăng thủ công${icon('down')}</summary>
         <div class="bb-drive-info"><strong id="bbDriveStatus"></strong><p id="bbDriveStats"></p></div>
         <div id="bbDriveErrors" role="status"></div>
         <p>Chọn hai thư mục riêng tư, mỗi thư mục chỉ có mình bạn. Không chia sẻ thư mục mẹ.</p>
@@ -126,8 +183,18 @@ window.BioDrive=(()=>{
           </ol>
         </section>
       </section>
-      <footer><span role="status" id="bbDriveMessage"></span><button class="secondary" data-act="check">Kiểm tra</button></footer>`;
+      <footer><div role="status"><span id="bbDriveMessage"></span><span id="bbDriveTime"></span></div><button class="secondary" data-act="check">${icon('sync')}Kiểm tra</button></footer>`;
     document.body.append(dialog);
+    $('bbLinkToggle').onclick=()=>toggleLink($('bbLinkForm').hidden,true);
+    $('bbPrivateStatus').onclick=()=>{
+      const connection=$('bbDriveConnection');
+      connection.open=true;connection.querySelector('summary').focus();
+      connection.scrollIntoView({block:'nearest'});
+    };
+    $('bbLinkCancel').onclick=()=>toggleLink(false,true);
+    dialog.addEventListener('cancel',event=>{
+      if(!$('bbLinkForm').hidden){event.preventDefault();toggleLink(false,true);}
+    });
     dialog.addEventListener('close',()=>{
       if(dialog!==panel)return;
       version++;clearTimeout(expiry);
@@ -139,6 +206,13 @@ window.BioDrive=(()=>{
       else if(action)operate(action,event.target.closest('button'));
     });
     return dialog;
+  }
+  function toggleLink(open,focus=false){
+    const btn=$('bbLinkToggle');
+    btn.setAttribute('aria-expanded',String(open));
+    $('bbLinkForm').hidden=!open;
+    if(focus)(open?$('bbFolderClass'):btn).focus();
+    if(focus&&open)$('bbLinkForm').scrollIntoView({block:'nearest'});
   }
   function displaySources(c){
     const sources=c.sources||[],select=$('bbFolderClass'),url=$('bbFolderSource'),selected=select.value;
@@ -170,7 +244,23 @@ window.BioDrive=(()=>{
     };
     $('bbPrivateSource').onchange=scope;$('bbWholeFolder').onchange=scope;
     select.onchange=()=>{hint();$('bbWholeFolder').checked=false;scope();};scope();
-    $('bbPrivateStatus').textContent=c.accessReader?'Đã kết nối Drive riêng tư':'Kết nối riêng tư một lần';
+    const inactive=c.accessReader&&Date.now()-c.lastSeen>360000;
+    const badge=$('bbPrivateStatus');
+    badge.textContent=inactive?'Mất tín hiệu':c.accessReader?'Đã kết nối':'Chưa kết nối';
+    badge.dataset.live=String(!!c.accessReader&&!inactive);
+    $('bbDriveTime').textContent=c.lastSeen?'Kết nối gần nhất lúc '+stamp(c.lastSeen):'Chưa có lần đồng bộ nào';
+    const connection=$('bbDriveConnection');
+    if(!c.accessReader||inactive){
+      panel.querySelector('.bb-drive-body').prepend(connection);
+    }else if(connection.previousElementSibling===null)panel.querySelector('.bb-class-drive').after(connection);
+    if(!c.folderAcl||inactive)connection.open=true;
+    else if(connection.dataset.offline==='true')connection.open=false;
+    connection.dataset.offline=String(!c.folderAcl||inactive);
+    $('bbLinkToggle').hidden=!options.length;
+    if(!options.length)toggleLink(false);
+    if(!sources.length&&options.length&&!select.dataset.started)toggleLink(true);
+    if(sources.length&&select.dataset.started==='empty'&&!select.value&&!url.value)toggleLink(false);
+    select.dataset.started=sources.length?'linked':'empty';
     $('bbGrantState').textContent=c.accessReader?
       (Date.now()-c.lastSeen>360000?'Chưa nhận tín hiệu gần đây. Kiểm tra Apps Script.':c.accessFiles+' tệp đã đồng bộ quyền xem · '+new Date(c.lastSeen).toLocaleString('vi-VN')):
       'Dùng Apps Script của Gmail quản trị để đọc thư mục bị hạn chế và cấp quyền. Không cần tạo kho sao lưu.';
@@ -181,42 +271,77 @@ window.BioDrive=(()=>{
     const upgrade=panel.querySelector('[data-act=upgrade]');
     upgrade.hidden=!(c.accessReader&&!c.folderAcl);
     if(!upgrade.hidden)panel.querySelector('[data-act=privatePair]').textContent='Ghép nối lại';
-    $('bbGrantErrors').textContent=(c.problems||[]).map(v=>v.title+' — '+v.error).join(' · ');
-    const list=$('bbFolderList');list.replaceChildren();
-    const line=(box,tag,txt)=>{const el=document.createElement(tag);el.textContent=txt;box.append(el);return el;};
+    showWarnings($('bbGrantErrors'),c.problems||[]);
+    const list=$('bbFolderList'),opened=new Set();
+    for(const detail of list.querySelectorAll('details[open]'))opened.add(detail.closest('article').dataset.room+':'+detail.className);
+    list.replaceChildren();
+    if(!sources.length)line(list,'p',options.length?'Chưa liên kết thư mục nào.':'Hãy tạo lớp học trước khi liên kết thư mục.','bb-empty');
     for(const row of sources){
-      const box=document.createElement('article');
+      const box=document.createElement('article');box.dataset.room=row.classId;
       const room=classDatabase.find(s=>String(s.id)===row.classId);
-      line(box,'strong',room?.name||row.name);
-      const link=line(box,'a',row.folderName||'Mở thư mục lớp');
-      link.href=folderURL(row.folder);link.target='_blank';link.rel='noopener noreferrer';
-      line(box,'p',!row.due?'Đang chờ quét tự động…':row.lastScan?
-        'Lần quét gần nhất '+new Date(row.lastScan).toLocaleString('vi-VN')+' · '+(row.videos||0)+' video · '+(row.documents||0)+' tài liệu · thêm '+(row.added||0)+' liên kết.':'Chưa quét');
-      if(row.cursor)line(box,'p','Lượt sau sẽ tiếp tục các thư mục còn lại.');
-      for(const warning of [row.error,...(row.issues||[])].filter(Boolean))line(box,'p',warning).className='bb-drive-warn';
-      if(row.manageAccess)line(box,'p',row.folderAccess?'Quyền xem cả thư mục · Kể cả đáp án':'Đồng bộ Gmail · Chỉ quyền xem từng tệp');
-      const report=row.folderStatus;
-      const roster=row.roster||[],seen=new Set(report?.readers||[]),managed=new Set(report?.managed||[]);
-      if(report){
-        line(box,'p',report.checked?'Kiểm tra quyền lần cuối · '+new Date(report.checked).toLocaleString('vi-VN'):'Đang chờ Apps Script đồng bộ quyền thư mục.');
-        if(report.warning)line(box,'p',report.warning).className='bb-drive-warn';
+      const title=room?.name||row.name;
+      box.innerHTML=`
+        <div class="bb-folder-main">
+          <span class="bb-folder-icon">${icon('folder')}</span>
+          <div class="bb-folder-label"><h4></h4><a target="_blank" rel="noopener noreferrer">${icon('arrow')}</a></div>
+          <button type="button" data-act="scan">${icon('sync')}Quét lại</button>
+        </div>
+        <div class="bb-folder-meta"></div>
+        <details class="bb-folder-notes" hidden><summary>${icon('alert')}<span></span>${icon('down')}</summary></details>
+        <div class="bb-folder-controls">
+          <details class="bb-roster"><summary>${icon('people')}<span></span>${icon('down')}</summary></details>
+          <details class="bb-folder-manage"><summary>${icon('settings')}Quản lý${icon('down')}</summary></details>
+        </div>`;
+      box.querySelector('h4').textContent=title;
+      const link=box.querySelector('a');
+      link.prepend(row.folderName||'Mở thư mục lớp');link.href=folderURL(row.folder);
+      box.querySelector('[data-act=scan]').title='Quét lại thư mục';
+      const meta=box.querySelector('.bb-folder-meta');
+      const stat=(key,value)=>{const v=line(meta,'span',value);v.insertAdjacentHTML('afterbegin',icon(key));};
+      if(row.lastScan){
+        stat('video',(row.videos||0)+' video');
+        stat('file',(row.documents||0)+' tài liệu');
       }
-      const detail=document.createElement('details');detail.className='bb-roster';box.append(detail);
-      line(detail,'summary',report?roster.filter(a=>seen.has(a)).length+'/'+roster.length+' Gmail trong lớp có quyền trên Drive':roster.length+' Gmail học viên đã duyệt');
+      stat('clock',!row.due?'Chờ quét tự động':row.lastScan?'Đã quét lúc '+stamp(row.lastScan):'Chưa quét');
+      const report=row.folderStatus,notes=box.querySelector('.bb-folder-notes');
+      const warnings=[...new Set([row.error,report?.warning,...(row.issues||[])].filter(Boolean))];
+      if(warnings.length){
+        notes.hidden=false;
+        notes.querySelector('span').textContent=warnings.length+' lưu ý khi đồng bộ';
+        const ul=line(notes,'ul','');for(const warning of warnings)line(ul,'li',warning);
+      }
+      const controls=box.querySelector('.bb-folder-controls');
+      if(row.cursor)controls.before(line(box,'p','Lượt sau sẽ tiếp tục các thư mục còn lại.'));
+      if(row.baseline)controls.before(line(box,'p','Đang ghi nhận tệp cũ, chưa đăng thêm.'));
+      const roster=row.roster||[],seen=new Set(report?.readers||[]),managed=new Set(report?.managed||[]);
+      const detail=box.querySelector('.bb-roster'),manage=box.querySelector('.bb-folder-manage');
+      const count=roster.filter(a=>seen.has(a)).length;
+      detail.querySelector('span').textContent=report?count+'/'+roster.length+' Gmail có quyền xem':roster.length+' Gmail đã duyệt';
+      if(report){
+        detail.dataset.pending=String(count<roster.length);
+        line(detail,'p',report.checked?'Kiểm tra quyền lúc '+stamp(report.checked):'Đang chờ xác nhận quyền thư mục.');
+      }
       for(const address of roster){
-        const entry=document.createElement('div');detail.append(entry);
+        const entry=line(detail,'div','');
         line(entry,'span',address);
-        if(report)line(entry,'small',seen.has(address)?managed.has(address)?'Đã cấp':'Đã có quyền':'Chờ xác nhận');
+        if(report)line(entry,'small',seen.has(address)?managed.has(address)?'Đã cấp':'Đã có quyền':'Chờ xác nhận',seen.has(address)?'':'bb-pending');
       }
       if(!roster.length)line(detail,'p','Chưa có học viên được duyệt và liên kết Google.');
-      if(row.baseline)line(box,'p','Đang ghi nhận tệp cũ, chưa đăng thêm.');
-      const actions=[['scan','Quét lại'],['remove','Ngắt liên kết']];
+      line(manage,'p',row.folderAccess?'Học viên xem được cả thư mục, bao gồm đáp án và các tệp chưa đăng.':row.manageAccess?'Chỉ cấp quyền theo Gmail cho từng tệp đã đăng.':'Lớp đang dùng liên kết công khai.');
+      if(row.lastScan)line(manage,'p','Lần quét gần nhất đã thêm '+(row.added||0)+' liên kết.');
+      const buttons=line(manage,'div','','bb-drive-actions');
+      const actions=[['remove','Ngắt liên kết']];
       if(c.folderAcl&&!row.folderAccess)actions.unshift(['folder','Cấp quyền cả thư mục']);
       if(row.folderAccess&&c.folderAcl)actions.unshift(['secure','Chỉ cấp từng tệp']);
       if(!row.manageAccess&&c.accessReader)actions.unshift(['secure','Bật quyền theo Gmail']);
       for(const [act,label] of actions){
-        const b=line(box,'button',label);b.type='button';b.className='secondary';b.dataset.act=act;b.dataset.classId=row.classId;b.dataset.version=row.version;
+        const b=line(buttons,'button',label);b.type='button';b.dataset.act=act;
       }
+      for(const b of box.querySelectorAll('button')){
+        b.dataset.classId=row.classId;b.dataset.version=row.version;
+        b.setAttribute('aria-label',b.textContent+' · '+title);
+      }
+      for(const d of box.querySelectorAll('details'))d.open=opened.has(row.classId+':'+d.className);
       list.append(box);
     }
   }
@@ -232,7 +357,11 @@ window.BioDrive=(()=>{
       request.onlyNew=$('bbOnlyNew').checked;
       request.folderAccess=request.manageAccess&&$('bbWholeFolder').checked;
       request.confirmFolder=request.folderAccess;
-      if(request.manageAccess&&!cfg.accessReader)throw Error('Bấm Kết nối Drive riêng tư và chạy mã một lần trước.');
+      if(request.manageAccess&&!cfg.accessReader){
+        $('bbDriveConnection').open=true;
+        $('bbDriveConnection').scrollIntoView({block:'nearest'});
+        throw Error('Bấm Kết nối Drive riêng tư và chạy mã một lần trước.');
+      }
       if(!confirm((request.onlyNew?'Chỉ đăng tệp mới sau lần quét đầu cho ':'Đăng liên kết hiện có và tệp mới cho ')+room.name+'? '+(request.folderAccess?'Học viên được xem toàn bộ thư mục, cả đáp án và tệp chưa đăng. ':request.manageAccess?'Cấp quyền xem từng tệp cho Gmail học viên đã duyệt trong lớp. ':'')+'Hãy kiểm tra thư mục không có tài liệu riêng.'))return false;
     }else{
       request.classId=target.dataset.classId;request.version=target.dataset.version;
@@ -255,7 +384,7 @@ window.BioDrive=(()=>{
       c.saved+' PDF và Word đã lưu · '+c.videos+' video · '+c.pending+' tệp chờ sao lưu. Lần kết nối gần nhất '+new Date(c.lastSeen).toLocaleString('vi-VN')+'.':
       'Kết nối một lần để tự sao lưu và cấp quyền theo lớp.';
     $('bbDriveErrors').replaceChildren();
-    for(const line of [delayed?'Kiểm tra trình kích hoạt syncBioBling trong Apps Script.':'',c.error,...(c.problems||[]).map(x=>x.title+' — '+x.error)].filter(Boolean)){
+    for(const line of [delayed?'Kiểm tra trình kích hoạt syncBioBling trong Apps Script.':'',c.error].filter(Boolean)){
       const p=document.createElement('p');p.textContent=line;$('bbDriveErrors').append(p);
     }
     if(fill&&c.folders){
@@ -275,7 +404,9 @@ window.BioDrive=(()=>{
     const msg=$('bbDriveMessage');
     const controls=panel.querySelectorAll('input,select,button:not([data-act=close])');
     controls.forEach(el=>el.disabled=true);
-    msg.textContent='Đang xử lý…';
+    msg.dataset.error='false';
+    msg.textContent=act==='check'?'Đang kiểm tra…':'Đang xử lý…';
+    panel.setAttribute('aria-busy','true');
     try{
       if(['add','scan','remove','secure','folder'].includes(act)){
         if(!await sourceAction(act,target)){msg.textContent='';return;}
@@ -284,6 +415,9 @@ window.BioDrive=(()=>{
         const result=await settings();
         if(!valid())return;
         displaySources(result);
+        if(act==='add')toggleLink(false);
+        const next=[...panel.querySelectorAll('button[data-act=scan]')].find(b=>b.dataset.classId===target.dataset.classId);
+        (next||$('bbClassHeading')).focus({preventScroll:true});
         msg.textContent=act==='remove'?'Đã ngắt liên kết.':'Đã xếp lịch quét. Kiểm tra lại sau ít phút.';
         return;
       }
@@ -328,14 +462,14 @@ window.BioDrive=(()=>{
       if(!valid())return;
       display(c,!!c.connected&&!c.waiting);
       if(c.linked||act==='unpair')wipe();
-      msg.textContent=act==='retry'?'Đã yêu cầu đồng bộ vào lượt tiếp theo.':c.waiting?'Hãy kiểm tra lại sau khoảng một phút.':c.connected?'Đã cập nhật trạng thái.':'';
-    }catch(error){if(valid())msg.textContent=error.message;}
-    finally{controls.forEach(el=>{el.disabled=el.id==='bbFolderClass'&&el.options.length<2;});}
+      msg.textContent=act==='retry'?'Đã yêu cầu đồng bộ vào lượt tiếp theo.':c.waiting?'Hãy kiểm tra lại sau khoảng một phút.':'';
+    }catch(error){if(valid()){msg.dataset.error='true';msg.textContent=error.message;}}
+    finally{if(valid())panel.removeAttribute('aria-busy');controls.forEach(el=>{el.disabled=el.id==='bbFolderClass'&&el.options.length<2;});}
   }
   button.addEventListener('click',()=>{
     if(!cfg?.canSetup||!admin())return;
     if(!panel)panel=createPanel();
-    display(cfg,true);panel.showModal();operate('check');
+    display(cfg,true);panel.showModal();$('bbDriveTitle').focus({preventScroll:true});operate('check');
   });
   function base64(bytes){
     if(bytes.toBase64)return bytes.toBase64();

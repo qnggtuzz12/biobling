@@ -917,31 +917,151 @@ body:has(#liveSignalStatus:not(:empty)) #toast{bottom:76px}
 
 /* Private Google Drive settings and classroom video */
 #bbDriveSetup[hidden],.bb-drive-panel [hidden],.bb-drive-hint[hidden],.bb-drive-hint [hidden],#bbVideoFull[hidden],#bbVideoHelp[hidden]{display:none!important}
-.bb-drive-panel{color:#1b3b32;background:#fff;border:1px solid #d7e5dd;border-radius:20px;width:min(580px,94vw);max-height:90dvh;padding:0;box-shadow:0 24px 80px #102e2450;overflow:hidden;font:inherit;font-size:14px;line-height:1.55}
-.bb-drive-panel[open]{display:flex;flex-direction:column}
-.bb-drive-panel::backdrop{background:#0a211c88}
-.bb-drive-panel :is(header,footer){display:flex;align-items:center;justify-content:space-between;gap:12px;flex-shrink:0;padding:16px 22px;background:#f8fbf9}
-.bb-drive-panel header{border-bottom:1px solid #e3ebe7}
-.bb-drive-panel footer{border-top:1px solid #e3ebe7;font-size:13px;overflow-wrap:anywhere}
-.bb-drive-panel h2,.bb-drive-panel p{margin:0}
-.bb-drive-panel h2{font-size:21px;line-height:1.35;letter-spacing:-.025em}
-.bb-drive-panel header p,.bb-drive-panel .bb-drive-body p{font-size:13px;color:#49665a;margin-top:3px;overflow-wrap:anywhere}
-.bb-drive-panel button{min-height:40px;flex-shrink:0;font-size:13px}
-.bb-drive-panel header button{font-size:22px;line-height:1;width:40px;padding:0;justify-content:center}
-.bb-drive-body{padding:20px 22px;overflow-y:auto;overscroll-behavior:contain}
 .bb-drive-info,.bb-drive-hint,#bbVideoHelp{border:1px solid #d1e7dc;border-radius:12px;padding:12px 14px;background:#f0f9f4;color:#1a5741;margin:0 0 14px;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
-.bb-drive-body label,.bb-drive-hint label{display:block;font-weight:650;margin:16px 0 4px}
-.bb-drive-panel input[type=text],#bbConnector{display:block;box-sizing:border-box;width:100%;min-width:0;border:1px solid #c4d6cd;border-radius:10px;font:inherit;padding:10px 12px;margin:6px 0;background:#fff;color:#152d26}
-.bb-drive-panel :focus-visible{outline:3px solid #178756;outline-offset:2px}
-.bb-drive-panel label.bb-drive-check,.bb-drive-hint label{display:flex;align-items:center;gap:10px;font-weight:500;font-size:13px;cursor:pointer}
-.bb-drive-panel input[type=checkbox],.bb-drive-hint input[type=checkbox]{width:18px;height:18px;accent-color:#167552;flex-shrink:0;margin:0}
-.bb-drive-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
-#bbDriveErrors p,#bbDriveMessage{color:#78440d}
-#bbDriveCode{margin-top:18px;border-top:1px solid #d7e5dd;padding-top:18px}
+.bb-drive-hint label{display:block;font-weight:650;margin:16px 0 4px}
+.bb-drive-hint label{display:flex;align-items:center;gap:10px;font-weight:500;font-size:13px;cursor:pointer}
+.bb-drive-hint input[type=checkbox]{width:18px;height:18px;accent-color:#167552;flex-shrink:0;margin:0}
+/* The Drive manager shares BioBling's surface, typography and action tokens. */
+dialog.bb-drive-panel {
+  --warning:#894612; --warning-bg:#fff8eb; --warning-line:#f2d7a8;
+  margin:auto; width:min(760px,95vw); max-width:none; max-height:min(92dvh,960px);
+  box-sizing:border-box; border:1px solid var(--line); border-radius:18px;
+  color:var(--ink); background:#fff; padding:0; overflow:hidden;
+  box-shadow:0 24px 80px #102e243b; font:inherit; font-size:14px; line-height:1.5;
+}
+.bb-drive-panel[open]{display:flex;flex-direction:column}
+.bb-drive-panel::backdrop{background:#112d25a1}
+.bb-drive-panel *{box-sizing:border-box;min-width:0}
+.bb-drive-panel :is(h2,h3,h4,p,ul){margin:0;overflow-wrap:anywhere}
+.bb-drive-panel :is(h2,h3,h4){font-family:inherit;color:var(--green-dark);letter-spacing:-.02em;line-height:1.35;font-weight:680}
+.bb-drive-panel h2{font-size:21px}
+.bb-drive-panel h3{font-size:18px}
+.bb-drive-panel h4{font-size:16px}
+.bb-drive-panel p{font-size:13px;line-height:1.55;color:#53675d;margin-top:4px}
+.bb-drive-panel .bb-icon{width:17px;height:17px;flex:none;display:block}
+.bb-drive-panel :where(header,footer,.bb-drive-heading,.bb-folder-main,.bb-drive-actions,.bb-folder-meta){display:flex;align-items:center;gap:12px}
+.bb-drive-panel :is(header,footer){flex:none;background:#fff;padding:18px 24px}
+.bb-drive-panel header{border-bottom:1px solid var(--line)}
+.bb-drive-panel .bb-drive-logo{width:35px;flex:none;margin-right:2px}
+.bb-drive-id{flex:1}
+.bb-drive-id p{margin:1px 0 0}
+#bbPrivateStatus{position:relative;min-height:0;border:0;display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;border-radius:20px;padding:5px 10px;color:var(--warning);background:var(--warning-bg)}
+#bbPrivateStatus:after{content:"";position:absolute;inset:-9px 0}
+#bbPrivateStatus:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+#bbPrivateStatus[data-live=true]{color:#1b6946;background:#e5f5eb}
+.bb-drive-panel :where(button,summary,.bb-folder-label a){display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;touch-action:manipulation;line-height:1.4;min-height:44px;font:inherit;font-size:13px;font-weight:600}
+.bb-drive-panel button{padding:9px 14px;white-space:normal;overflow-wrap:anywhere;max-width:100%;color:var(--green-dark);background:#fff;border:1px solid #cfdbd3;border-radius:9px;box-shadow:none}
+.bb-drive-panel button.primary{background:var(--green);color:#fff;border-color:var(--green)}
+.bb-drive-panel button[data-act=close]{width:44px;flex:none;padding:0;background:transparent;border-color:transparent;color:#4d6056}
+.bb-drive-panel [data-act=close] .bb-icon{width:21px;height:21px}
+.bb-drive-panel button:is([data-act=remove],[data-act=unpair]){color:#9d3932}
+.bb-drive-panel button:disabled{opacity:.58;cursor:wait}
+.bb-drive-panel :is(button,summary,a,input,select,textarea):focus-visible{outline:3px solid #287851;outline-offset:2px}
+.bb-drive-panel [tabindex="-1"]:focus{outline:none}
+.bb-drive-panel summary{list-style:none;user-select:none;color:var(--green);text-align:left}
+.bb-drive-panel summary::-webkit-details-marker{display:none}
+.bb-drive-panel summary .bb-i-down{width:15px;height:15px;flex:none}
+.bb-drive-panel details[open]>summary .bb-i-down{transform:rotate(180deg)}
+.bb-drive-body{padding:20px 24px 14px;overflow:auto;overscroll-behavior:contain;scroll-padding:14px;min-height:0}
+.bb-drive-heading{justify-content:space-between;margin-bottom:16px}
+.bb-drive-heading p{margin-top:2px}
+#bbLinkToggle{flex:none}
+#bbLinkToggle[aria-expanded=true] .bb-icon{transform:rotate(45deg)}
+.bb-drive-alert,#bbLinkForm,#bbFolderList article,#bbDriveCode{border:1px solid var(--line);border-radius:var(--radius);margin:0 0 12px;overflow-wrap:anywhere}
+.bb-drive-alert{border-color:var(--warning-line);background:var(--warning-bg)}
+.bb-drive-panel .bb-drive-alert summary,.bb-drive-advanced>summary{width:100%;justify-content:flex-start;gap:10px}
+.bb-drive-alert summary{color:var(--warning);padding:10px 14px}
+.bb-drive-alert summary span,.bb-folder-notes summary span{flex:1}
+.bb-drive-alert>div{padding:0 16px 14px}
+.bb-drive-alert p,.bb-drive-panel .bb-folder-notes summary,.bb-drive-panel .bb-folder-notes ul,#bbDriveErrors p,#bbScopeWarning,#bbDriveMessage[data-error=true]{color:var(--warning)}
+.bb-drive-alert p{margin:0 0 8px}
+.bb-drive-alert ul{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0}
+.bb-drive-alert li{background:#fff;border:1px solid var(--warning-line);color:#734117;border-radius:6px;padding:3px 8px;font-size:12px}
+.bb-drive-alert ul+p{margin-top:14px}
+#bbFolderList article{padding:16px 16px 0;box-shadow:var(--shadow);background:#fff}
+.bb-folder-main{align-items:flex-start}
+.bb-folder-label{flex:1}
+.bb-folder-icon{display:grid;place-items:center;color:var(--green);background:var(--mint);border-radius:10px;width:42px;height:42px;flex:none}
+.bb-folder-icon .bb-icon{width:23px;height:23px}
+.bb-drive-panel .bb-folder-label a{color:var(--green);text-decoration:none;justify-content:flex-start;min-height:26px;max-width:100%;font-weight:500;gap:3px}
+.bb-folder-label a .bb-icon{width:14px;height:14px}
+.bb-folder-main button{flex:none}
+.bb-drive-panel .bb-folder-meta{flex-wrap:wrap;gap:6px 20px;font-size:13px;color:#50665a;padding:10px 0 12px}
+.bb-folder-meta span{display:inline-flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums}
+.bb-folder-meta .bb-icon{width:15px;height:15px;color:var(--muted)}
+#bbFolderList article>p{padding:0 0 10px}
+.bb-folder-notes{border-top:1px solid var(--line)}
+.bb-folder-notes ul{font-size:13px;padding:0 0 12px 20px}
+.bb-folder-controls{border-top:1px solid var(--line);display:flex;flex-wrap:wrap;align-items:flex-start;gap:0 12px}
+.bb-folder-controls details{max-width:100%;padding:2px 0}
+.bb-folder-controls details[open]{width:100%;padding-bottom:14px}
+.bb-folder-controls details[open] summary{width:100%;justify-content:flex-start}
+.bb-folder-controls details[open] summary .bb-i-down,.bb-drive-advanced .bb-i-down{margin-left:auto}
+.bb-roster[data-pending=true] summary,.bb-roster small.bb-pending{color:var(--warning)}
+.bb-roster div{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;padding:9px 0;font-size:13px;border-bottom:1px solid var(--line)}
+.bb-roster small{color:var(--green);font-size:12px;font-weight:600}
+.bb-folder-manage{margin-left:auto}
+.bb-folder-manage summary{color:#4b6056}
+.bb-drive-advanced{border-top:1px solid var(--line);padding:3px 0}
+.bb-drive-advanced[open]{padding-bottom:16px}
+.bb-drive-body>#bbDriveConnection:first-child{border-top:0;border-bottom:1px solid var(--line);margin-bottom:18px}
+.bb-drive-advanced>summary{color:var(--green-dark);font-size:14px}
+.bb-drive-actions{flex-wrap:wrap;margin-top:14px}
+.bb-drive-panel #bbDriveCode,.bb-drive-panel #bbLinkForm{padding:16px;background:var(--mint-2)}
+.bb-drive-panel label{display:block;font-weight:600;margin-top:14px}
+.bb-drive-panel :is(input[type=text],select,textarea){display:block;width:100%;min-height:44px;padding:10px 12px;margin:6px 0;background:#fff;color:var(--ink);font:inherit;font-weight:400;border:1px solid #bfcfc4;border-radius:9px}
+.bb-drive-panel label.bb-drive-check{display:flex;align-items:center;cursor:pointer;gap:10px;font-weight:500;font-size:14px;min-height:44px;margin-top:4px}
+.bb-drive-panel input[type=checkbox]{width:18px;height:18px;accent-color:var(--green);flex:none;margin:0}
+.bb-drive-panel #bbScopeWarning{background:var(--warning-bg);border-radius:8px;padding:10px}
+.bb-drive-panel footer{justify-content:space-between;border-top:1px solid var(--line);padding-block:12px;background:var(--mint-2);font-size:13px;color:#50665a;overflow-wrap:anywhere}
+.bb-drive-panel footer button{flex:none}
+#bbDriveMessage:not(:empty)+#bbDriveTime{display:none}
 #bbDriveCode ol{padding-left:20px;margin:12px 0 0}
 #bbDriveCode li+li{margin-top:7px}
-#bbDriveCode a{color:#166644;font-weight:650;text-decoration:underline}
+#bbDriveCode a,#bbDriveMessage a{color:var(--green);font-weight:600;text-decoration:underline}
 #bbConnector{font:12px/1.5 monospace;resize:vertical}
+.bb-drive-panel p.bb-empty{margin:12px 0 18px}
+@media(hover:hover){
+  .bb-drive-panel button:not(.primary):enabled:hover{background:var(--mint);border-color:#b6cbbc;color:var(--green-dark)}
+  .bb-drive-panel button.primary:enabled:hover{background:var(--green-dark)}
+  .bb-drive-panel :is(a,summary):hover{text-decoration:underline;text-underline-offset:3px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .bb-drive-panel :is(button,.bb-i-down,.bb-i-plus){transition:color .15s,background-color .15s,border-color .15s,transform .16s}
+  .bb-drive-panel[aria-busy=true] [data-act=check] .bb-icon{animation:bb-checking .95s linear infinite}
+}
+@keyframes bb-checking{to{transform:rotate(360deg)}}
+@media(max-width:580px){
+  dialog.bb-drive-panel{width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0}
+  dialog.bb-drive-panel header{display:grid;grid-template-columns:auto 1fr auto;gap:4px 10px;padding:calc(12px + env(safe-area-inset-top)) 16px 12px}
+  .bb-drive-panel .bb-drive-logo{width:27px}
+  .bb-drive-panel header button[data-act=close]{grid-column:3;grid-row:1}
+  .bb-drive-panel h2{font-size:19px}
+  #bbPrivateStatus{grid-column:2/4;justify-self:start;padding:3px 8px}
+  .bb-drive-body{padding:16px;flex:1}
+  .bb-drive-panel footer{padding:10px 16px calc(10px + env(safe-area-inset-bottom));font-size:12px}
+  .bb-drive-panel h3{font-size:16px}
+  .bb-drive-panel button{padding-inline:10px}
+  .bb-drive-heading p{font-size:12px}
+  .bb-drive-panel .bb-drive-heading{gap:8px}
+  .bb-drive-panel #bbLinkToggle{gap:4px}
+  .bb-drive-panel :is(input[type=text],select){font-size:16px}
+  #bbFolderList article{padding:12px 12px 0}
+  .bb-drive-panel .bb-folder-main{display:grid;grid-template-columns:auto 1fr auto;align-items:start;gap:6px 10px}
+  .bb-folder-icon{width:35px;height:35px}
+  .bb-drive-panel .bb-folder-main button{grid-column:3;grid-row:1;padding:0;width:44px;font-size:0;gap:0}
+  .bb-drive-panel .bb-folder-label a{min-height:44px}
+  .bb-folder-controls{gap:0 8px}
+  .bb-folder-controls summary{gap:4px;font-size:12px}
+  .bb-drive-panel .bb-folder-meta{gap:6px 14px;padding-top:4px}
+  .bb-drive-panel .bb-drive-actions button{flex:1 1 150px}
+}
+@media(max-height:480px){
+  dialog.bb-drive-panel{height:100dvh;max-height:100dvh;border-radius:0}
+  .bb-drive-panel :is(header,footer){padding-block:6px}
+  .bb-drive-body{padding-block:12px}
+}
+
 .bb-video-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
 #driveVideoContainer:fullscreen,#driveVideoContainer.bb-theater{background:#000;width:100vw;height:100dvh;max-width:none;max-height:none;aspect-ratio:auto;border-radius:0}
 #driveVideoContainer.bb-theater{position:fixed;inset:0;z-index:2147483646}
@@ -952,28 +1072,9 @@ body:has(.bb-theater){overflow:hidden}
 .bb-video-mark{pointer-events:none;user-select:none;position:absolute;z-index:2;left:6%;top:18%;max-width:72%;overflow-wrap:anywhere;color:#fff;text-shadow:0 1px 4px #000,0 0 2px #000;font-size:clamp(11px,1.2vw,16px);font-weight:600;line-height:1.45;opacity:.57;animation:bb-watermark 32s ease-in-out infinite alternate;will-change:transform}
 @keyframes bb-watermark{0%{transform:translate(0,0)}45%{transform:translate(22%,8vh)}75%{transform:translate(8%,3vh)}100%{transform:translate(24%,6vh)}}
 @media(prefers-reduced-motion:reduce){.bb-video-mark{animation:none}}
-@media(max-width:520px){.bb-drive-panel :is(header,footer),.bb-drive-body{padding:14px}.bb-drive-panel input[type=text]{font-size:16px}.bb-drive-panel{max-height:94dvh}.bb-drive-panel h2{font-size:18px}}
-
-.bb-class-drive h3{font-size:17px;color:#173e31;line-height:1.4;margin:0 0 6px}
-.bb-class-drive select{display:block;margin:6px 0;width:100%;font:inherit;font-weight:500;background:white;color:#234539;border:1px solid #c4d6cd;min-height:44px;border-radius:10px;padding:8px}
-.bb-class-drive>[data-act=add]{width:100%;justify-content:center;margin:14px 0}
-#bbFolderList article{padding:14px;margin-top:12px;background:#f1f8f4;border:1px solid #d0e6d9;border-radius:12px;overflow-wrap:anywhere}
-#bbFolderList :is(a,strong){display:block}
-#bbFolderList a{font-size:13px;color:#146142;text-decoration:underline;margin:2px 0 6px}
-#bbFolderList button{margin:10px 6px 0 0}
-#bbFolderList .bb-drive-warn{color:#8d420d}
-.bb-drive-advanced{border-top:1px solid #dbe7e0;margin-top:4px}
-.bb-drive-advanced summary{cursor:pointer;color:#345849;font-weight:600;padding:14px 0 4px}
-.bb-drive-advanced[open] summary{padding-bottom:16px}
-
 #bbDocHelp[hidden],#bbVideoHelp[hidden]{display:none!important}
 .bb-access:not([hidden]){display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 16px;padding:8px 16px;background:#f0f8f4;color:#23533e;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 .bb-access details{margin-left:auto}
 .bb-access details[open]{width:100%}
 .bb-access summary{cursor:pointer;font-weight:650}
 .bb-access button.secondary{font-size:12px;padding:6px 10px;margin-left:8px}
-#bbFolderList .bb-roster {margin:12px 0 2px;border-top:1px solid #d3e4db;padding-top:10px}
-#bbFolderList .bb-roster summary {font-weight:650;cursor:pointer;color:#165a3d}
-#bbFolderList .bb-roster div {display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:6px;margin-top:8px;font-size:13px}
-#bbFolderList .bb-roster small {font-size:12px;color:#355f4c}
-#bbGrantErrors,#bbScopeWarning {color:#8d420d;overflow-wrap:anywhere}
