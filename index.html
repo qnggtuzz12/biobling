@@ -4837,14 +4837,46 @@
       return String(a.id||'').localeCompare(String(b.id||''));
     }
     function examSubmissionsFor(examCode, userId = null) {
-      return studentSubmissions.filter(s=>String(s.examCode)===String(examCode) &&
-        (userId===null || String(s.userId)===String(userId))).sort(compareExamSubmissions);
+      const entry=examSubmissionIndex(examCode);
+      if(!entry)return [];
+      return userId===null?entry.rows:entry.byUser.get(String(userId))?.rows||[];
+    }
+    let submissionIndexSource,submissionIndexLength=-1,submissionsByExam=new Map();
+    function resetExamSubmissionIndex(){
+      submissionIndexSource=null;submissionIndexLength=-1;submissionsByExam.clear();
+    }
+    function examSubmissionIndex(examCode) {
+      // Snapshots and submit receipts replace the source array. Build each
+      // exam's ordering only when needed, then reuse it for every table row.
+      if(submissionIndexSource!==studentSubmissions||submissionIndexLength!==studentSubmissions.length){
+        submissionIndexSource=studentSubmissions;submissionIndexLength=studentSubmissions.length;
+        submissionsByExam=new Map();
+        for(const row of studentSubmissions){
+          if(!row)continue;
+          const key=String(row.examCode);
+          if(!submissionsByExam.has(key))submissionsByExam.set(key,{rows:[]});
+          submissionsByExam.get(key).rows.push(row);
+        }
+      }
+      const entry=submissionsByExam.get(String(examCode));
+      if(!entry||entry.byUser)return entry;
+      entry.rows.sort(compareExamSubmissions);
+      entry.byUser=new Map();entry.positions=new Map();
+      for(const [i,row] of entry.rows.entries()){
+        const uid=String(row.userId),id=String(row.id);
+        if(!entry.byUser.has(uid))entry.byUser.set(uid,{rows:[],positions:new Map()});
+        const user=entry.byUser.get(uid);
+        user.rows.push(row);
+        if(!user.positions.has(id))user.positions.set(id,user.rows.length);
+        if(!entry.positions.has(id))entry.positions.set(id,i+1);
+      }
+      return entry;
     }
     function attemptNumberFor(sub) {
       if (!sub) return 0;
-      const own = examSubmissionsFor(sub.examCode,sub.userId);
-      const pos = own.findIndex(x=>String(x.id)===String(sub.id));
-      return pos>=0 ? pos+1 : (Number(sub.attemptNo)||1);
+      const entry=examSubmissionIndex(sub.examCode);
+      const index=sub.userId==null?entry?.positions:entry?.byUser.get(String(sub.userId))?.positions;
+      return index?.get(String(sub.id)) || Number(sub.attemptNo) || 1;
     }
     function selectedExamSubmissions(examCode,mode='latest') {
       const subs = examSubmissionsFor(examCode);
@@ -4856,7 +4888,7 @@
         else if(mode==='latest') byUser.set(id,s);
         else if(mode==='best') {
           const prev=byUser.get(id);
-          const v=Number(s.score), p=Number(prev.score);
+          const v=s.score==null?NaN:Number(s.score), p=prev.score==null?NaN:Number(prev.score);
           if(!s.practiceOnly && !s.essayPending && Number.isFinite(v) && (prev.essayPending || prev.practiceOnly || !Number.isFinite(p) || v>=p)) byUser.set(id,s);
           else if(s.practiceOnly && prev.practiceOnly) byUser.set(id,s);
         }
@@ -4965,6 +4997,37 @@
       }
     }
 
+    const scorePages=new WeakMap();
+    function scorePage(host,key,rows,size){
+      let state=scorePages.get(host);
+      if(!state||state.key!==key){state={key,page:0};scorePages.set(host,state);}
+      const pages=Math.max(1,Math.ceil(rows.length/size));
+      state.page=Math.min(state.page,pages-1);
+      const offset=state.page*size;
+      return {state,pages,offset,length:rows.length,items:rows.slice(offset,offset+size)};
+    }
+    function mountScorePager(host,result,label,repaint){
+      if(result.pages<=1)return;
+      const nav=document.createElement('nav');
+      nav.setAttribute('aria-label',label);
+      nav.style.cssText='display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:8px 0;';
+      const status=document.createElement('span');status.setAttribute('role','status');
+      status.textContent='Lượt '+(result.offset+1)+'–'+(result.offset+result.items.length)+' / '+result.length;
+      const controls=document.createElement('div');controls.style.cssText='display:flex;gap:8px;';
+      for(const [step,title] of [[-1,'Trang trước'],[1,'Trang sau']]){
+        const b=document.createElement('button');
+        b.type='button';b.className='secondary';b.dataset.scorePage=String(step);b.textContent=title;
+        b.disabled=result.state.page+step<0||result.state.page+step>=result.pages;
+        b.onclick=()=>{
+          if(scorePages.get(host)!==result.state||b.disabled)return;
+          result.state.page+=step;repaint();
+          (host.querySelector('[data-score-page="'+step+'"]:not(:disabled)')||
+            host.querySelector('[data-score-page]:not(:disabled)'))?.focus({preventScroll:true});
+        };
+        controls.append(b);
+      }
+      nav.append(status,controls);host.prepend(nav);
+    }
     function openExamAttemptHistory(examCode) {
       if(!currentUser) return;
       const exam = examsList.find(e=>String(e.code)===String(examCode));
@@ -4976,16 +5039,21 @@
       const container=document.getElementById('examAttemptHistoryBody');
       if(!own.length) container.innerHTML='<div class="notice">Bạn chưa nộp lượt làm nào.</div>';
       else {
-        const nums=own.filter(s=>!s.practiceOnly && Number.isFinite(Number(s.score)) && s.score!==null).map(s=>Number(s.score));
-        const best=nums.length?Math.max(...nums):null;
+        const page=scorePage(container,JSON.stringify([currentUser.uid,currentUser.id,examCode]),own,25);
+        const best=own.reduce((max,s)=>!s.practiceOnly&&s.score!=null&&Number.isFinite(Number(s.score))&&
+          (max===null||Number(s.score)>max)?Number(s.score):max,null);
         container.innerHTML=`${best!==null?`<div class="exam-v8-stats-grid"><div class="exam-v8-stat"><strong>${own.length}</strong><span>Tổng số lượt</span></div><div class="exam-v8-stat"><strong>${best.toFixed(2)}</strong><span>Điểm cao nhất</span></div><div class="exam-v8-stat"><strong>${own[own.length-1].practiceOnly?'—':(own[own.length-1].score==null?'—':Number(own[own.length-1].score).toFixed(2))}</strong><span>Điểm lượt gần nhất</span></div></div>`:''}
           <div style="overflow-x:auto"><table class="exam-v8-tbl" style="min-width:580px"><thead><tr><th>Lượt</th><th>Thời gian nộp</th><th>Kết quả</th><th>Xem bài</th></tr></thead><tbody>
-          ${own.map((s,i)=>`<tr><td><b>Lần ${i+1}</b></td><td>${escapeHTML(formatExamSubmittedAt(s))}</td><td>${s.essayMax?essayMarkText(s):s.practiceOnly?'Đã hoàn thành':(s.score===null||s.score===undefined?'—':escapeHTML(s.score)+' điểm')}</td><td><button type="button" class="secondary" style="padding:6px 9px;font-size:11px" onclick="closeExamAttemptHistory();openReviewExamDirectly(${escapeHTML(JSON.stringify(String(examCode)))},null,${escapeHTML(JSON.stringify(String(s.id)))})">Xem lượt này ↗</button>${essayActions(s)}</td></tr>`).join('')}
+          ${page.items.map((s,i)=>`<tr><td><b>Lần ${page.offset+i+1}</b></td><td>${escapeHTML(formatExamSubmittedAt(s))}</td><td>${s.essayMax?essayMarkText(s):s.practiceOnly?'Đã hoàn thành':(s.score===null||s.score===undefined?'—':escapeHTML(s.score)+' điểm')}</td><td><button type="button" class="secondary" style="padding:6px 9px;font-size:11px" onclick="closeExamAttemptHistory();openReviewExamDirectly(${escapeHTML(JSON.stringify(String(examCode)))},null,${escapeHTML(JSON.stringify(String(s.id)))})">Xem lượt này ↗</button>${essayActions(s)}</td></tr>`).join('')}
           </tbody></table></div>`;
+        mountScorePager(container,page,'Trang lịch sử làm bài',()=>openExamAttemptHistory(examCode));
       }
       document.getElementById('examAttemptHistoryModal').classList.add('open');
     }
-    function closeExamAttemptHistory(){document.getElementById('examAttemptHistoryModal').classList.remove('open');}
+    function closeExamAttemptHistory(){
+      scorePages.delete(document.getElementById('examAttemptHistoryBody'));
+      document.getElementById('examAttemptHistoryModal').classList.remove('open');
+    }
     function setExamScoreboardTab(tab) {
       scoreboardV8Tab=tab==='questions'?'questions':'students';
       renderAdminScoreboardContent();
@@ -5093,6 +5161,7 @@
     }
 
     function closeAdminScoreboardModal() {
+      scorePages.delete(document.getElementById('adminScoreboardTableWrapper'));
       document.getElementById('adminScoreboardModal').classList.remove('open');
     }
 
@@ -5211,6 +5280,7 @@
         button.onclick=()=>{document.getElementById('v8ScoreAttemptFilter').value='all';renderAdminScoreboardContent();};
         summary.append(button);
       }
+      const page=scorePage(wrapper,JSON.stringify([currentUser?.uid,currentUser?.id,examCode,mode]),subs,50);
       wrapper.innerHTML = `
         <table style="width:100%;border-collapse:collapse;font-size:12px;text-align:left;min-width:840px;">
           <thead><tr style="background:#f1f5f9;color:#475569;border-bottom:2px solid #cbd5e1;">
@@ -5218,7 +5288,7 @@
             <th style="padding:10px 12px">Phần I · Trắc nghiệm</th><th style="padding:10px 12px">Phần II · Đ/S</th>
             <th style="padding:10px 12px">Phần III · TL ngắn</th><th style="padding:10px 12px">Kết quả</th><th style="padding:10px 12px">Xem</th>
           </tr></thead><tbody>
-          ${subs.map(sub=>{
+          ${page.items.map(sub=>{
             const m = examSubmissionMetrics(sub,exam);
             const dateStr=escapeHTML(formatExamSubmittedAt(sub));
             const mark = sub.essayMax ? essayMarkText(sub)+essayActions(sub,true) : sub.practiceOnly ? '<span class="tag session-badge">Hoàn thành</span>' : `<strong style="color:#2563eb">${sub.score !== null && sub.score !== undefined ? escapeHTML(sub.score) : '—'}</strong>`;
@@ -5233,6 +5303,7 @@
             </tr>`;
           }).join('')}
           </tbody></table>`;
+      mountScorePager(wrapper,page,'Trang bảng điểm',renderAdminScoreboardContent);
     }
 
     function findExamByCodeSafe(examCode) {
@@ -10278,6 +10349,7 @@
     function handleChangePassword(e) { e.preventDefault();safeAlert('BioBling dùng đăng nhập Google. Bạn quản lý mật khẩu trong tài khoản Google.'); }
 
     function clearPrivateWorkspace(){
+      resetExamSubmissionIndex();
       queuedViews.clear();mediaPager?.disconnect();mediaPager=null;
       membershipWrites.clear();avatarWrite=null;avatarRead++;cropImgObj=new Image();
       clearTimeout(memberSearchTimer);clearTimeout(examSearchTimer);clearTimeout(mediaSearchTimer);
