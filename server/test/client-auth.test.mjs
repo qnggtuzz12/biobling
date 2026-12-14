@@ -240,3 +240,20 @@ test('an unconfirmed presence update does not postpone the next retry',async()=>
  await h.api.refresh();assert.equal(requested,true);
  h.context.fetch=normal;await h.api.refresh();assert.equal(h.requestBodies.at(-1).active,true);
 });
+
+
+test('only an authenticated session triggers the login loader, and failure releases it',async()=>{
+ const h=harness(),events=[];
+ h.api.onSessionLoading=()=>events.push('loading');
+ h.api.onReady=()=>events.push('ready');
+ h.auth.currentUser=null;
+ await h.observe();assert.deepEqual(events,['ready']);
+ h.auth.currentUser=h.user;
+ const regular=h.context.fetch;
+ h.context.fetch=async()=>{throw Error('Temporary outage');};
+ await h.observe();assert.deepEqual(events,['ready','loading','ready']);
+ h.context.fetch=regular;
+ await h.api.refresh();
+ assert.equal(h.api.profile.uid,'student');
+ assert.deepEqual(events,['ready','loading','ready','ready']);
+});

@@ -228,6 +228,7 @@ window.BioBling = (() => {
     init(){
       auth=firebase.auth();preparePersistence();auth.onAuthStateChanged(async user=>{
         clear();if(!user){BioBling.onReady?.();return;}
+        BioBling.onSessionLoading?.();
         needsBootstrap=true;await bootstrap(user);
       });
       const wake=()=>{if(!document.hidden&&window.navigator?.onLine!==false)return refresh();};

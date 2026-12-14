@@ -2508,6 +2508,31 @@
 </style><link rel="stylesheet" href="mature-theme.css">
 <script src="profile-themes.js"></script><script src="word-import-preview.js" defer></script></head>
 <body class="landing-visible">
+  <dialog id="sessionLoadingScreen" class="bb-loading-screen bb-loading-session" aria-labelledby="sessionLoadingTitle" aria-describedby="sessionLoadingDetail" hidden tabindex="-1">
+    <div class="bb-loading-card">
+      <div class="bb-loading-brand">
+        <img src="favicon.png" width="76" height="76" alt="BioBling">
+        <span>LMS · 2B</span>
+      </div>
+      <div role="status" aria-atomic="true">
+        <h1 class="bb-loading-title" id="sessionLoadingTitle">Đang mở lớp học</h1>
+        <p class="bb-loading-detail" id="sessionLoadingDetail">Đang khôi phục phiên đăng nhập của bạn.</p>
+      </div>
+      <div class="bb-loading-track" role="progressbar" aria-label="Tiến trình mở lớp học">
+        <span class="bb-loading-runner" aria-hidden="true"><svg viewBox="0 0 48 18" width="48" height="18" fill="none" focusable="false">
+          <rect width="48" height="18" rx="9" fill="#284313"/>
+          <path d="M8 9h16" stroke="#c5ff72" stroke-linecap="round"/>
+          <path d="M21 9c3-5 7-7 15-6-1 5-6 8-15 6Z" fill="#c5ff72"/>
+          <path d="M24 10c4 0 8 1 10 5-5 1-9-1-10-5Z" fill="white"/>
+        </svg></span>
+      </div>
+      <div id="sessionLoadingRetry" style="margin-top:20px" hidden>
+        <p class="bb-loading-detail" role="status">Kết nối đang mất nhiều thời gian hơn bình thường.</p>
+        <button class="bb-loading-retry" onclick="location.reload()">Thử tải lại</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- AUTH OVERLAY & PUBLIC MENTOR SHOWCASE LANDING -->
   <div id="authOverlay">
     <!-- Topbar ngoài trang chủ với nút Đăng nhập & Tạo tài khoản ở góc phải màn hình -->
@@ -10444,7 +10469,21 @@
         if(attempt===activeDraftAttemptId&&!examSubmitting&&!examDraftCompleted)
           showExamDraftStatus((examDraftStoredOnDevice?'Đã lưu trên thiết bị. ':'Chưa lưu được trên máy. Đừng tải lại trang. ')+'Chưa đồng bộ: '+e.message,true);
       };
+      const sessionLoading=document.getElementById('sessionLoadingScreen');
+      const sessionRetry=document.getElementById('sessionLoadingRetry');
+      let sessionLoadingTimer;
+      sessionLoading.addEventListener('cancel',event=>event.preventDefault());
+      BioBling.onSessionLoading=()=>{
+        clearTimeout(sessionLoadingTimer);
+        sessionRetry.hidden=true;
+        sessionLoading.hidden=false;
+        if(typeof sessionLoading.showModal==='function'&&!sessionLoading.open)sessionLoading.showModal();
+        sessionLoadingTimer=setTimeout(()=>{if(!sessionLoading.hidden)sessionRetry.hidden=false;},12000);
+      };
       BioBling.onReady=()=>{
+        clearTimeout(sessionLoadingTimer);
+        if(sessionLoading.open)sessionLoading.close();
+        sessionLoading.hidden=true;
         clearTimeout(window.startupWaitTimer);
         document.getElementById('startupScreen').hidden=true;
         document.querySelectorAll('[data-startup-gate]').forEach(button=>{button.disabled=false;});
