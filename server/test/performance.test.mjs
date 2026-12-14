@@ -189,3 +189,26 @@ function videoCommentsHarness(){
   pick:id=>{ctx.nextId=id;vm.runInContext("commentVideoId=nextId;document.getElementById('videoCommentSend').disabled=videoCommentWrites.has(nextId);",ctx);}
  };
 }
+
+test('public intro is visible before Firebase initializes and private shell/auth actions stay gated',async()=>{
+ const {parseHTML}=await import('linkedom');
+ const {document}=parseHTML(source);
+ const landing=document.getElementById('authOverlay');
+ assert.ok(landing);
+ assert.doesNotMatch(landing.getAttribute('style')||'',/display\s*:\s*none/);
+ assert.ok(document.body.classList.contains('landing-visible'));
+ assert.match(source,/body\.landing-visible\s*>\s*\.app/);
+ const startup=document.getElementById('startupScreen');
+ assert.ok(landing.contains(startup));
+ assert.ok(document.getElementById('startupRetry').hasAttribute('hidden'));
+ assert.ok(Array.from(landing.querySelectorAll('button[onclick^="openAuthPopup"]')).every(b=>b.hasAttribute('disabled')&&b.hasAttribute('data-startup-gate')));
+ assert.ok(source.indexOf('id="startupScreen"')<source.indexOf('firebase-app-compat.js'));
+ const icons=Array.from(document.querySelectorAll('link[rel="stylesheet"]')).filter(l=>/fonts.googleapis|font-awesome/.test(l.getAttribute('href')));
+ assert.equal(icons.length,2);
+ assert.ok(icons.every(l=>l.getAttribute('media')==='print'));
+ const fragment=source.slice(source.indexOf('      BioBling.onReady='),source.indexOf('      BioBling.init();checkAuthSession();'));
+ const c={BioBling:{},document,window:{},clearTimeout(){}};
+ vm.runInNewContext(fragment,c);c.BioBling.onReady();
+ assert.ok(startup.hasAttribute('hidden'));
+ assert.ok(Array.from(landing.querySelectorAll('[data-startup-gate]')).every(b=>!b.disabled));
+});

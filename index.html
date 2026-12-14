@@ -15,8 +15,8 @@
   
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" media="print" onload="this.media='all'">
 <style>
     .status-dot {
       width: 8px;
@@ -840,6 +840,11 @@
       padding: 0;
       color: #f8fafc;
     }
+    body.landing-visible > .app,body.landing-visible > .top-strip { display:none!important; }
+    .landing-startup { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; margin-top:10px; font-size:13px; color:#d4e4dd; }
+    .landing-startup[hidden],.landing-startup [hidden] { display:none!important; }
+    .landing-startup button { padding:4px 10px; }
+    #authOverlay [data-startup-gate]:disabled { opacity:.65;cursor:wait; }
     .landing-topbar {
       position: sticky;
       top: 0;
@@ -2502,34 +2507,9 @@
 .exam-folded{margin-top:16px;border:1px solid #d9e7df;border-radius:14px;overflow:hidden;background:white}.exam-folded>summary{cursor:pointer;padding:14px 18px;background:#edf6f0;color:#23533c;font:700 13px/1.5 Inter,system-ui,sans-serif}.exam-folded[open]>summary{border-bottom:1px solid #d9e7df}
 </style><link rel="stylesheet" href="mature-theme.css">
 <script src="profile-themes.js"></script><script src="word-import-preview.js" defer></script></head>
-<body>
-  <div id="startupScreen" class="bb-loading-screen bb-loading-session">
-    <div class="bb-loading-card">
-      <div class="bb-loading-brand">
-        <img src="favicon.png" width="76" height="76" alt="BioBling">
-        <span>LMS · 2B</span>
-      </div>
-      <div role="status" aria-atomic="true">
-        <h1 class="bb-loading-title">Đang mở lớp học</h1>
-        <p class="bb-loading-detail">Đang khôi phục phiên đăng nhập của bạn.</p>
-      </div>
-      <div class="bb-loading-track" role="progressbar" aria-label="Tiến trình mở lớp học">
-        <span class="bb-loading-runner" aria-hidden="true"><svg viewBox="0 0 48 18" width="48" height="18" fill="none" focusable="false">
-          <rect width="48" height="18" rx="9" fill="#284313"/>
-          <path d="M8 9h16" stroke="#c5ff72" stroke-linecap="round"/>
-          <path d="M21 9c3-5 7-7 15-6-1 5-6 8-15 6Z" fill="#c5ff72"/>
-          <path d="M24 10c4 0 8 1 10 5-5 1-9-1-10-5Z" fill="white"/>
-        </svg></span>
-      </div>
-      <div id="startupRetry" hidden>
-        <p class="bb-loading-detail" role="status">Kết nối đang mất nhiều thời gian hơn bình thường.</p>
-        <button class="bb-loading-retry" onclick="location.reload()">Thử tải lại</button>
-      </div>
-    </div>
-  </div><script>window.startupWaitTimer=setTimeout(function(){document.getElementById('startupRetry').hidden=false;},12000);</script>
-
+<body class="landing-visible">
   <!-- AUTH OVERLAY & PUBLIC MENTOR SHOWCASE LANDING -->
-  <div id="authOverlay" style="display:none;">
+  <div id="authOverlay">
     <!-- Topbar ngoài trang chủ với nút Đăng nhập & Tạo tài khoản ở góc phải màn hình -->
     <header class="landing-topbar">
       <div class="landing-brand">
@@ -2543,11 +2523,11 @@
       </div>
 
       <div class="landing-corner-actions">
-        <a href="#landingContact" class="corner-btn-login" onclick="landingMotion.jump(event)">Liên hệ</a>
-        <button type="button" class="corner-btn-login" onclick="openAuthPopup('login')">
+        <a href="#landingContact" class="corner-btn-login" onclick="if(typeof landingMotion!=='undefined')landingMotion.jump(event)">Liên hệ</a>
+        <button type="button" class="corner-btn-login" data-startup-gate disabled onclick="openAuthPopup('login')">
           <i class="fa-solid fa-right-to-bracket"></i> Đăng nhập
         </button>
-        <button type="button" class="corner-btn-register" onclick="openAuthPopup('register')">
+        <button type="button" class="corner-btn-register" data-startup-gate disabled onclick="openAuthPopup('register')">
           <i class="fa-solid fa-user-plus"></i> Tạo tài khoản
         </button>
       </div>
@@ -2574,10 +2554,16 @@
         <p>
           Ôn thi THPT, HSG và chuyên Sinh cùng Nguyễn Quang Tú và Trần Đức Anh. Học 1:1 hoặc nhóm nhỏ, có video để xem lại và đề luyện tập ngay trên BioBling.
         </p>
-        <div class="landing-quick-cta"><a href="#landingContact" class="cta-social-btn fb" onclick="landingMotion.jump(event)">Liên hệ tư vấn <span aria-hidden="true">↓</span></a><button type="button" class="cta-social-btn" onclick="openAuthPopup('login')" style="background:rgba(255,255,255,0.14);border-color:rgba(255,255,255,0.35);">
+        <div class="landing-quick-cta"><a href="#landingContact" class="cta-social-btn fb" onclick="if(typeof landingMotion!=='undefined')landingMotion.jump(event)">Liên hệ tư vấn <span aria-hidden="true">↓</span></a><button type="button" class="cta-social-btn" data-startup-gate disabled onclick="openAuthPopup('login')" style="background:rgba(255,255,255,0.14);border-color:rgba(255,255,255,0.35);">
             <i class="fa-solid fa-laptop-medical"></i> Đã có tài khoản? Vào lớp →
           </button></div>
-        <div class="landing-bottom-line"><a href="#meetMentors" onclick="landingMotion.jump(event)">Gặp Mentor <span aria-hidden="true">↓</span></a><button type="button" id="landingMotionToggle" aria-pressed="false" onclick="landingMotion.toggle()">Tạm dừng hiệu ứng</button></div>
+        <div class="landing-startup" id="startupScreen">
+          <span role="status" id="startupStatus">Đang kết nối đăng nhập Google…</span>
+          <button type="button" class="secondary" id="startupRetry" hidden onclick="location.reload()">Thử tải lại</button>
+          <noscript>Bật JavaScript để đăng nhập. Bạn vẫn có thể xem thông tin và liên hệ bên dưới.</noscript>
+        </div>
+        <script>window.startupWaitTimer=setTimeout(function(){document.getElementById('startupStatus').textContent='Đăng nhập đang mất nhiều thời gian hơn bình thường.';document.getElementById('startupRetry').hidden=false;},12000);</script>
+        <div class="landing-bottom-line"><a href="#meetMentors" onclick="if(typeof landingMotion!=='undefined')landingMotion.jump(event)">Gặp Mentor <span aria-hidden="true">↓</span></a><button type="button" id="landingMotionToggle" data-startup-gate disabled aria-pressed="false" onclick="landingMotion.toggle()">Tạm dừng hiệu ứng</button></div>
       </div>
 
       <div class="landing-mentor-intro" id="meetMentors"><div><span>NGƯỜI ĐỒNG HÀNH</span><h2>THÔNG TIN MENTOR</h2></div></div>
@@ -2708,7 +2694,7 @@
     <footer class="biobling-footer" id="landingContact" aria-label="Liên hệ BioBling">
       <div class="biobling-footer-grid">
         <div class="footer-brand"><img src="favicon.png" alt="BioBling" width="64" height="64"><h2>BioBling - 2B</h2></div>
-        <div class="footer-links"><h3>Thông tin</h3><a href="#meetMentors" onclick="landingMotion.jump(event)">Đội ngũ Mentor</a><a href="#teachingTitle" onclick="landingMotion.jump(event)">Đối tượng & hình thức học</a><button type="button" onclick="openAuthPopup('login')">Đăng nhập BioBling LMS</button><button type="button" onclick="openAuthPopup('register')">Đăng ký tài khoản</button></div>
+        <div class="footer-links"><h3>Thông tin</h3><a href="#meetMentors" onclick="if(typeof landingMotion!=='undefined')landingMotion.jump(event)">Đội ngũ Mentor</a><a href="#teachingTitle" onclick="if(typeof landingMotion!=='undefined')landingMotion.jump(event)">Đối tượng & hình thức học</a><button type="button" data-startup-gate disabled onclick="openAuthPopup('login')">Đăng nhập BioBling LMS</button><button type="button" data-startup-gate disabled onclick="openAuthPopup('register')">Đăng ký tài khoản</button></div>
         <div class="footer-person"><h3>Nguyễn Quang Tú</h3><a href="tel:0868285730">0868 285 730</a><a href="mailto:castanguyen13@gmail.com">castanguyen13@gmail.com</a><a href="https://web.facebook.com/ngcasta" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-facebook" aria-hidden="true"></i> Facebook Quang Tú ↗</a></div>
         
       </div>
@@ -8150,7 +8136,7 @@
       let paused=safeStorage.getItem(preference)==='off';
       let observer=null,active=false;
       const targets=root.querySelectorAll([
-        '.landing-hero > *', '.landing-mentor-intro',
+        '.landing-mentor-intro',
         '.mentor-banner', '.mentor-sec-block', '.mentor-grade-box',
         '.biobling-study-grid article', '.biobling-footer-grid > div', '.footer-bottom'
       ].join(','));
@@ -10386,7 +10372,11 @@
         if(attempt===activeDraftAttemptId&&!examSubmitting&&!examDraftCompleted)
           showExamDraftStatus((examDraftStoredOnDevice?'Đã lưu trên thiết bị. ':'Chưa lưu được trên máy. Đừng tải lại trang. ')+'Chưa đồng bộ: '+e.message,true);
       };
-      BioBling.onReady=()=>{clearTimeout(window.startupWaitTimer);document.getElementById('startupScreen').hidden=true;};
+      BioBling.onReady=()=>{
+        clearTimeout(window.startupWaitTimer);
+        document.getElementById('startupScreen').hidden=true;
+        document.querySelectorAll('[data-startup-gate]').forEach(button=>{button.disabled=false;});
+      };
       BioBling.init();checkAuthSession();
     });
   </script>
