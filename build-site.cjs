@@ -10,6 +10,8 @@ html=html.replace(/data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]{1000,})/g,
  const bytes=Buffer.from(base64,'base64'),name=crypto.createHash('sha256').update(bytes).digest('hex').slice(0,20)+'.'+(type==='jpeg'?'jpg':type);
  fs.writeFileSync(path.join(assets,name),bytes);return '/assets/'+name;
 });
+const wordSample=emitAsset(fs.readFileSync(path.join(__dirname,'word-import-sample.docx')),'docx');
+html=html.replace('data-word-sample="word-import-sample.docx"',`data-word-sample="${wordSample}"`);
 // Preserve source order and classic-script semantics while caching unchanged code.
 html=html.replace(/<style>([\s\S]*?)<\/style>/g,(_,css)=>`<link rel="stylesheet" href="${emitAsset(css,'css')}">`);
 html=html.replace(/<script>([\s\S]*?)<\/script>/g,(_,js)=>`<script src="${emitAsset(js,'js')}"></script>`);

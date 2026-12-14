@@ -102,3 +102,90 @@ test('local notes remain separate when two accounts use one browser',async()=>{
  assert.match(document.getElementById('notesContainer').textContent,/Private note/);
  assert.match(store.get('old'),/unassigned/);
 });
+
+test('the Word sample is a versioned download and is not loaded with startup scripts',()=>{
+ const html=readFileSync(new URL('dist/index.html',root),'utf8');
+ const importer=readFileSync(new URL('word-import-preview.js',root),'utf8');
+ const sample=html.match(/data-word-sample="(\/assets\/[a-f\d]{20}\.docx)"/)?.[1];
+ assert.ok(sample);
+ assert.ok(!html.includes('href="'+sample+'"'));
+ assert.ok(!html.includes('src="'+sample+'"'));
+ assert.match(importer,/<a class="link" id="downloadSample" download="BioBling-Mau-18-4.docx"/);
+ assert.doesNotMatch(importer,/UEsDBBQAAAA/);
+ const bytes=readFileSync(new URL('dist'+sample,root));
+ assert.ok(bytes.equals(readFileSync(new URL('word-import-sample.docx',root))));
+ assert.ok(bytes.includes(Buffer.from('word/document.xml')));
+});
+
+test('rapid switching and catalog refreshes share or cancel video comment reads',async()=>{
+ const h=videoCommentsHarness();
+ h.pick('a');
+ const first=h.ctx.loadVideoComments();
+ await h.ctx.loadVideoComments();
+ assert.equal(h.calls.length,1);
+ h.pick('b');
+ const second=h.ctx.loadVideoComments();
+ assert.ok(h.calls[0].signal.aborted);
+ h.calls[0].resolve({comments:[]});await first;
+ assert.equal(h.el('videoCommentStatus').textContent,'Đang tải bình luận…');
+ h.calls[1].resolve({comments:[h.comment('current list')]});await second;
+ assert.match(h.el('videoCommentList').innerHTML,/current list/);
+ assert.equal(h.el('videoCommentStatus').textContent,'');
+});
+
+test('sending a comment in one video does not lock another video or repaint it on completion',async()=>{
+ const h=videoCommentsHarness();
+ h.pick('a');
+ h.el('videoCommentText').value=' first ';
+ const first=h.ctx.sendVideoComment(h.event);
+ assert.ok(h.el('videoCommentSend').disabled);
+ h.pick('b');
+ assert.equal(h.el('videoCommentSend').disabled,false);
+ h.el('videoCommentText').value='second';
+ const second=h.ctx.sendVideoComment(h.event);
+ h.calls[0].resolve({});await first;
+ assert.equal(h.el('videoCommentText').value,'second');
+ assert.equal(h.el('videoCommentStatus').textContent,'Đang gửi…');
+ assert.ok(h.el('videoCommentSend').disabled);
+ h.calls[1].resolve({});await second;
+ assert.equal(h.el('videoCommentSend').disabled,false);
+ assert.equal(h.el('videoCommentText').value,'');
+ assert.equal(h.calls[2].path,'/comments/list');
+ assert.equal(h.calls[2].body.mediaId,'b');
+ h.calls[2].resolve({comments:[h.comment('second')]});await new Promise(setImmediate);
+ assert.match(h.el('videoCommentList').innerHTML,/second/);
+});
+
+test('an uncertain comment send can be retried without a duplicate and cannot repaint after account reset',async()=>{
+ const h=videoCommentsHarness();
+ h.pick('a');
+ const input=h.el('videoCommentText');
+ input.value='same';
+ const first=h.ctx.sendVideoComment(h.event);
+ h.calls[0].reject(Error('Kết nối chậm'));await first;
+ assert.equal(input.value,'same');assert.equal(h.el('videoCommentSend').disabled,false);
+ const retry=h.ctx.sendVideoComment(h.event);
+ assert.equal(h.calls[0].body.commentId,h.calls[1].body.commentId);
+ vm.runInContext('clearVideoPlayer();videoCommentDrafts.clear();videoCommentWrites.clear()',h.ctx);
+ h.pick('a');input.value='new account';
+ h.calls[1].resolve({});await retry;
+ assert.equal(h.calls.length,2);
+ assert.equal(input.value,'new account');
+});
+
+function videoCommentsHarness(){
+ const els=new Map(),calls=[];
+ function el(id){
+  if(!els.has(id))els.set(id,{value:'',textContent:'',innerHTML:'',style:{},replaceChildren(){this.innerHTML='';},removeAttribute(){}});
+  return els.get(id);
+ }
+ const ctx=vm.createContext({
+  document:{getElementById:el},window:{},AbortController,mediaViews:new WeakMap(),escapeHTML:x=>x,setElText(){},
+  crypto:{randomUUID:()=>String(calls.length)},
+  BioBling:{call:(path,body,options)=>new Promise((resolve,reject)=>calls.push({path,body,signal:options?.signal,resolve,reject}))}
+ });
+ vm.runInContext(source.slice(source.indexOf('    let commentVideoId='),source.indexOf('    function initVideosView()')),ctx);
+ return {calls,ctx,el,event:{preventDefault(){}},comment:content=>({createdAt:0,name:'Test',content}),
+  pick:id=>{ctx.nextId=id;vm.runInContext("commentVideoId=nextId;document.getElementById('videoCommentSend').disabled=videoCommentWrites.has(nextId);",ctx);}
+ };
+}

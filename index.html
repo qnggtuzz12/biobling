@@ -2864,7 +2864,7 @@
                   <button onclick="openAdminScoreboardModal()" class="secondary" style="color:#1e40af; border-color:#bfdbfe; background:#eff6ff;">
                     <i class="fa-solid fa-chart-simple"></i> Bảng Điểm Học Viên
                   </button>
-                  <button id="adminWordImportPreview" type="button" class="secondary"><i class="fa-solid fa-file-word" aria-hidden="true"></i> Nhập đề từ Word</button>
+                  <button id="adminWordImportPreview" data-word-sample="word-import-sample.docx" type="button" class="secondary"><i class="fa-solid fa-file-word" aria-hidden="true"></i> Nhập đề từ Word</button>
                   <button onclick="openCreateExamModal()" class="primary">
                     <i class="fa-solid fa-circle-plus"></i> Thêm Đề Thi Mới
                   </button>
@@ -9029,11 +9029,11 @@
       }).join('');
     }
 
-    let commentVideoId=null,commentLoadVersion=0,commentSendVersion=0,lastCommentsRead=0;
+    let commentVideoId=null,videoCommentRead=null,lastCommentsRead=0;
     let currentVideoSource='';
     function clearVideoPlayer(){
       currentVideoSource='';window.BioDrive?.exitVideo();
-      commentLoadVersion++;commentSendVersion++;commentVideoId=null;lastCommentsRead=0;
+      stopVideoCommentRead();commentVideoId=null;lastCommentsRead=0;
       document.getElementById('driveVideoContainer').replaceChildren();
       document.getElementById('videoCommentList').replaceChildren();
       document.getElementById('videoCommentText').value='';
@@ -9046,33 +9046,54 @@
       document.getElementById('videoPlaylistContainer').replaceChildren();
       window.loadDriveVideoPlayer=null;
     }
-    const videoCommentDrafts=new Map();
-    async function loadVideoComments(){
-      const mediaId=commentVideoId,version=++commentLoadVersion;if(!mediaId)return;
-      const status=document.getElementById('videoCommentStatus');status.textContent='Đang tải bình luận…';
-      try{const result=await BioBling.call('/comments/list',{mediaId});if(version!==commentLoadVersion||mediaId!==commentVideoId)return;renderVideoComments(result.comments);lastCommentsRead=Date.now();status.textContent='';}
-      catch(e){if(version===commentLoadVersion)status.textContent=e.message;}
+    const videoCommentDrafts=new Map(),videoCommentWrites=new Map();
+    function stopVideoCommentRead(){
+      const request=videoCommentRead;videoCommentRead=null;request?.controller.abort();
+    }
+    async function loadVideoComments(refresh=false){
+      const mediaId=commentVideoId;if(!mediaId)return;
+      if(!refresh&&videoCommentRead?.mediaId===mediaId)return;
+      stopVideoCommentRead();
+      const request={mediaId,controller:new AbortController()};
+      videoCommentRead=request;
+      const status=document.getElementById('videoCommentStatus');
+      status.textContent=videoCommentWrites.has(mediaId)?'Đang gửi…':'Đang tải bình luận…';
+      const valid=()=>videoCommentRead===request&&commentVideoId===mediaId;
+      try{
+        const result=await BioBling.call('/comments/list',{mediaId},{signal:request.controller.signal});
+        if(!valid())return;
+        renderVideoComments(result.comments);lastCommentsRead=Date.now();
+        if(!videoCommentWrites.has(mediaId))status.textContent='';
+      }catch(e){if(valid()&&!videoCommentWrites.has(mediaId))status.textContent=e.message;}
+      finally{if(videoCommentRead===request)videoCommentRead=null;}
     }
     function renderVideoComments(comments){
       document.getElementById('videoCommentList').innerHTML=comments.length?comments.map(c=>`<article class="account-approval-card" style="margin:0"><div class="account-approval-head"><div class="account-person-copy"><strong>${window.socialAvatar?window.socialAvatar(c):''} ${escapeHTML(c.name)} ${c.teacher?'<span class="account-badge is-teacher">Giảng viên</span>':''}</strong><small>${escapeHTML(new Date(c.createdAt).toLocaleString('vi-VN'))}</small></div></div><p style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;margin:0">${escapeHTML(c.content)}</p></article>`).join(''):'<div class="account-empty">Chưa có bình luận. Hãy mở đầu cuộc trao đổi về bài học!</div>';
     }
     async function sendVideoComment(event){
       event.preventDefault();const mediaId=commentVideoId,input=document.getElementById('videoCommentText'),content=input.value.trim(),button=document.getElementById('videoCommentSend');
-      if(!mediaId||!content||button.disabled)return;
-      const version=++commentSendVersion;button.disabled=true;
+      if(!mediaId||!content||videoCommentWrites.has(mediaId))return;
+      button.disabled=true;
       const status=document.getElementById('videoCommentStatus');status.textContent='Đang gửi…';
-      const prior=videoCommentDrafts.get(mediaId);const commentId=prior?.content===content&&prior.commentId?prior.commentId:crypto.randomUUID();videoCommentDrafts.set(mediaId,{content,commentId});
+      const prior=videoCommentDrafts.get(mediaId);
+      const commentId=prior?.content===content&&prior.commentId?prior.commentId:crypto.randomUUID();
+      const write={content,commentId};
+      videoCommentDrafts.set(mediaId,write);videoCommentWrites.set(mediaId,write);
       try{
         await BioBling.call('/comments/add',{mediaId,content,commentId});
-        if(version!==commentSendVersion)return;
-        if(videoCommentDrafts.get(mediaId)?.commentId===commentId)videoCommentDrafts.delete(mediaId);
+        if(videoCommentWrites.get(mediaId)!==write)return;
+        if(videoCommentDrafts.get(mediaId)===write)videoCommentDrafts.delete(mediaId);
+        videoCommentWrites.delete(mediaId);
         if(commentVideoId===mediaId){
           if(input.value.trim()===content)input.value='';
-          await loadVideoComments();
+          button.disabled=false;
+          void loadVideoComments(true);
         }
       }catch(e){
-        if(version===commentSendVersion&&commentVideoId===mediaId)status.textContent=e.message;
-      }finally{if(version===commentSendVersion)button.disabled=false;}
+        if(videoCommentWrites.get(mediaId)!==write)return;
+        videoCommentWrites.delete(mediaId);
+        if(commentVideoId===mediaId){status.textContent=e.message;button.disabled=false;}
+      }
     }
     function initVideosView() {
       const playlist = document.getElementById('videoPlaylistContainer');
@@ -9132,9 +9153,13 @@
         if(changed){
           if(commentVideoId){
             const written=document.getElementById('videoCommentText').value;
-            if(written.trim()!==videoCommentDrafts.get(commentVideoId)?.content)videoCommentDrafts.set(commentVideoId,{content:written});
+            if(written.trim()!==videoCommentDrafts.get(commentVideoId)?.content){
+              if(written.trim())videoCommentDrafts.set(commentVideoId,{content:written});
+              else videoCommentDrafts.delete(commentVideoId);
+            }
           }
-          commentVideoId=String(v.id);
+          commentVideoId=String(v.id);lastCommentsRead=0;
+          document.getElementById('videoCommentSend').disabled=videoCommentWrites.has(commentVideoId);
           document.getElementById('videoCommentText').value=videoCommentDrafts.get(commentVideoId)?.content||'';
           document.getElementById('videoCommentList').replaceChildren();
         }
@@ -10217,7 +10242,7 @@
       for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
       for(const form of document.querySelectorAll('.page form,.modal-wrap form'))form.reset();
       document.dispatchEvent(new Event('biobling-session-reset'));
-      videoCommentDrafts.clear();notesDatabase=[];pendingExamToStart=null;historyExamCode=null;
+      videoCommentDrafts.clear();videoCommentWrites.clear();notesDatabase=[];pendingExamToStart=null;historyExamCode=null;
       currentDocClassFilter=currentVidClassFilter=currentClassViewId=currentExamClassFilter=selectedCurriculumClassId='';
       currentVidFilter=currentDocFilter=currentMemberStatusFilter='all';
       currentMemberSearchQuery=currentExamSearchQuery='';levelSyncAfter=0;
