@@ -18,17 +18,18 @@ function setup({saveData=false}={}){
   const calls=[],timers=new Map();
   const ctx={
     document,window:{},currentUser:{id:4,uid:'alice',role:'student',status:'approved',classIds:['c']},
-    navigator:{connection:{saveData}},innerWidth:1200,innerHeight:900,AbortController,queueMicrotask,URL,
+    navigator:{connection:{saveData}},innerWidth:1200,innerHeight:900,AbortController,queueMicrotask,URL,atob,Blob,
     safeWebUrl:value=>value?new URL(value).href:'',
-    setTimeout:(fn,delay)=>{timers.set(fn,delay);return fn;},clearTimeout:fn=>timers.delete(fn),
+    setTimeout:(fn,delay)=>{if(delay===0)queueMicrotask(fn);else timers.set(fn,delay);return fn;},clearTimeout:fn=>timers.delete(fn),
     Image:function(){const img=document.createElement('img');img.decode=async()=>{};return img;},
     rowsById:rows=>new Map(rows.map(x=>[x.id,x])),mediaDatabase:[item],openMediaId:null,
     canUserAccessMedia:()=>true,showToast:()=>{},closeDocViewer:()=>{ctx.window.DocumentReader.close();el('docViewerModal').classList.remove('open');},
     BioBling:{refresh:async()=>{},call:(path,body,{signal})=>new Promise((resolve,reject)=>{
-      calls.push({path,body,signal,resolve:()=>resolve({image:'dGVzdA=='}),reject});
+      calls.push({path,body,signal,resolve:(value={image:'dGVzdA=='})=>resolve(value),reject});
     })}
   };
-  vm.runInNewContext(source.replace('return {setup,enabled,open,save,','return {encodePage,setup,enabled,open,save,'),ctx);
+  vm.runInNewContext(source.replace("import('/reader/pdf-lib.js')",'loadPdfLib()')
+    .replace('return {setup,enabled,open,save,','return {decode,encodePage,setup,enabled,open,save,'),ctx);
   const api=ctx.window.DocumentReader;
   const tick=delay=>{for(const [fn,ms] of [...timers])if(ms===delay){timers.delete(fn);fn();}};
   el('documents').classList.add('active');
@@ -148,4 +149,186 @@ test('jumping past a page releases a stuck image decode and does not replace the
  assert.equal(stage.firstChild.alt,'Trang 1 / 12');
  calls[2].resolve();await third;release();await flush();
  assert.equal(stage.firstChild.alt,'Trang 3 / 12');api.close();
+});
+
+function documentLibrary({ctx,api,el,tick}){
+  const section=(a,b)=>{
+    const start=html.indexOf(a),end=html.indexOf(b,start+1);
+    assert.ok(start!==-1&&end>start,a);
+    return html.slice(start,end);
+  };
+  Object.assign(ctx,{DocumentReader:api,classDatabase:[{id:'c',name:'Test'}],sessionDatabase:[]});
+  vm.runInContext([
+    section('function escapeHTML(','const rowIndexes='),
+    section('function getAssignedClassIds(','function getAssignedClassNames('),
+    section('function getUserEnrolledClassIds(','function isUserInClass('),
+    section('function canUserAccessMedia(','async function commitRtdbList('),
+    section('function getUserAccessibleClasses(','function countExamsForClass('),
+    section('function formatDeadline(','/* ================= KHO'),
+    section('let currentVidClassFilter','let commentVideoId='),
+    section('function initDocumentsView()','// V6:'),
+    section('function mediaClassSessionId(','function mediaSessionLabelForAdmin(')
+  ].join('\n'),ctx);
+  const list=el('docCardsContainer');
+  return rows=>{
+    ctx.mediaDatabase=rows;
+    api.reconcile(ctx.rowsById(rows));
+    ctx.initDocumentsView();
+    list.firstElementChild.getBoundingClientRect=()=>({top:10,bottom:200,width:320});
+    tick(220);
+    return list;
+  };
+}
+
+test('unrelated catalog updates keep document nodes and reuse the same pending first page',async()=>{
+  const h=setup(),render=documentLibrary(h);
+  const rows=Array.from({length:24},(_,i)=>({...h.item,id:String(i),title:'Title '+i}));
+  const list=render(rows),buttons=[...list.querySelectorAll('button')];
+  assert.equal(buttons.length,24);
+  for(let i=0;i<10;i++)render([...rows.map(x=>({...x})),{id:'v',type:'drive_video',title:String(i)}]);
+  assert.equal(h.calls.length,1);
+  assert.equal(h.calls[0].signal.aborted,false);
+  assert.ok(buttons.every(b=>b.isConnected));
+  h.api.open(rows[0]);assert.equal(h.calls.length,1);
+  h.calls[0].resolve();await flush();
+  assert.equal(h.stage.firstChild.alt,'Trang 1 / 12');h.api.close();
+});
+
+test('document cards follow edits, order, class, policy, session, deadline and empty filters',()=>{
+  const h=setup({saveData:true}),render=documentLibrary(h);
+  const a=h.item,b={...a,id:'b',title:'B',classIds:['c'],sessionId:'s'},c={...a,id:'c',title:'C'};
+  const deadline='2030-09-01T08:00:00Z';
+  let time=Date.parse(deadline)-100;
+  h.ctx.Date=class extends Date{static now(){return time;}};
+  h.ctx.sessionDatabase=[{id:'s',classId:'c',title:'Buổi 1'}];
+  const rows=[a,b,c],list=render(rows),[first,second,last]=list.children;
+  const ids=()=>[...list.querySelectorAll('button')].map(b=>b.dataset.openMedia);
+  const changed={...b,title:'B <mới>',note:'Chương 2',allowDownload:true,deadline};
+  render([c,changed,a]);
+  assert.deepEqual(ids(),['c','b','a']);assert.ok(first.isConnected&&last.isConnected&&!second.isConnected);
+  const card=list.children[1];
+  for(const word of ['Buổi 1','B <mới>','Chương 2','Tải PDF','Hạn:'])assert.ok(card.textContent.includes(word),word);
+  time+=200;h.ctx.initDocumentsView();
+  assert.match(list.children[1].textContent,/Đã quá hạn/);
+  h.ctx.sessionDatabase=[{id:'s',classId:'c',title:'Buổi 2'}];
+  vm.runInContext("currentDocFilter='s';initDocumentsView()",h.ctx);
+  assert.deepEqual(ids(),['b']);assert.match(list.textContent,/Buổi 2/);
+  render([{...changed,classIds:['other']},a]);assert.deepEqual(ids(),['a']);
+  render([]);assert.deepEqual(ids(),[]);
+  render([c,a]);assert.deepEqual(ids(),['c','a']);
+  h.ctx.currentUser.classIds=[];render(rows);assert.deepEqual(ids(),[]);
+});
+
+test('changing the selected document version discards its warm image even if the card text was unchanged',()=>{
+  const h=setup(),render=documentLibrary(h);
+  render([h.item]);render([{...h.item,documentKey:'replacement'}]);
+  assert.equal(h.calls[0].signal.aborted,true);assert.equal(h.calls.length,2);
+  assert.equal(h.calls[1].body.documentKey,'replacement');
+  h.api.resetWarm();
+});
+
+test('PDF decoding preserves byte values, including padding, on native and legacy readers',()=>{
+  const {api,ctx}=setup();
+  const bytes=Buffer.from(Array.from({length:65537},(_,i)=>i%256)),input=bytes.toString('base64');
+  ctx.Uint8Array=class extends Uint8Array{static fromBase64=undefined;};
+  assert.deepEqual(Buffer.from(api.decode(input)),bytes);
+  let native=0;
+  ctx.Uint8Array=class extends Uint8Array{
+    static fromBase64(text){native++;return new Uint8Array(Buffer.from(text,'base64'));}
+  };
+  assert.deepEqual(Buffer.from(api.decode(input)),bytes);assert.equal(native,1);
+});
+
+test('a hung PDF download or module load can be retried without clearing a page error or exporting stale bytes',async()=>{
+  const {api,ctx,item,el,calls,tick,next,stage}=setup({saveData:true});
+  const button=el('readerDownload'),status=el('readerStatus');
+  let release,created=0;
+  const pdf={PDFDocument:{async create(){created++;throw Error('No stale document');}}};
+  ctx.loadPdfLib=()=>new Promise(resolve=>release=()=>resolve(pdf));
+  api.open(item);await button.onclick();
+  assert.equal(button.hidden,true);assert.equal(calls.length,1);api.close();
+  api.open({...item,allowDownload:true});calls[1].resolve();await flush();
+  const failedPage=next();calls[2].reject(Error('offline'));await failedPage;
+  const pageRetry=status.querySelector('button');
+  const first=button.onclick();await button.onclick();
+  assert.equal(calls.length,4);assert.equal(calls[3].path,'/documents/download');
+  calls[3].resolve({pages:['dGVzdA==']});tick(60000);await flush();
+  assert.equal(button.disabled,false);assert.equal(calls[3].signal.aborted,true);
+  assert.ok(pageRetry.isConnected);assert.equal(stage.firstChild.alt,'Trang 1 / 12');
+  release();await first;assert.equal(created,0);
+  ctx.loadPdfLib=()=>Promise.resolve(pdf);
+  const stalled=button.onclick();tick(60000);await stalled;
+  assert.equal(button.disabled,false);assert.equal(calls[4].signal.aborted,true);
+  const closing=button.onclick();api.close();await closing;
+  assert.equal(calls[5].signal.aborted,true);
+  calls[4].resolve({pages:[]});calls[5].resolve({pages:[]});await flush();
+  assert.equal(created,0);
+});
+
+test('a permitted PDF download includes every page, and a denied request closes the viewer',async()=>{
+  const {api,ctx,item,el,calls,stage}=setup({saveData:true});
+  const pages=[],links=[],button=el('readerDownload');
+  const doc={setTitle(){},async embedJpg(bytes){pages.push(bytes[0]);return {width:100,height:200};},
+    addPage(){return {drawImage(){}};},async save(){return new Uint8Array([1]);}};
+  ctx.loadPdfLib=()=>Promise.resolve({PDFDocument:{async create(){return doc;}}});
+  ctx.URL={createObjectURL:()=>'blob:local',revokeObjectURL(){}};
+  const make=ctx.document.createElement.bind(ctx.document);
+  ctx.document.createElement=tag=>{const el=make(tag);if(tag==='a')el.click=()=>links.push(decodeURIComponent(el.download));return el;};
+  api.open({...item,allowDownload:true,title:'Bài: 1.pdf'});calls[0].resolve();await flush();
+  const job=button.onclick();calls[1].resolve({pages:['AQ==','Ag==','Aw==']});await job;
+  assert.deepEqual(pages,[1,2,3]);assert.deepEqual(links,['Bài_ 1.pdf']);assert.equal(button.disabled,false);
+  const denied=button.onclick();calls[2].reject(Object.assign(Error('denied'),{status:403}));await denied;
+  assert.equal(stage.firstChild,null);assert.equal(links.length,1);
+});
+
+test('Escape closes the reader even with the page number focused; arrow keys still edit the field',()=>{
+  const {api,item,ctx,el,calls}=setup();
+  api.open(item);
+  const send=key=>{const event=new ctx.document.defaultView.Event('keydown',{bubbles:true});event.key=key;el('readerPage').dispatchEvent(event);};
+  send('ArrowRight');assert.equal(calls.length,1);
+  send('Escape');assert.ok(el('bbReader').hidden);assert.equal(calls[0].signal.aborted,true);
+});
+
+test('filtering to an empty session cancels the pending first-page preview',()=>{
+  const h=setup(),render=documentLibrary(h);
+  render([h.item]);assert.equal(h.calls.length,1);
+  h.el('docCardsContainer').replaceChildren();
+  h.api.prepareList(h.el('docCardsContainer'));h.tick(220);
+  assert.equal(h.calls[0].signal.aborted,true);
+});
+
+test('holding an arrow skips intermediate fetches; release, idle, edges, reversal and closing are safe',async()=>{
+  const {api,ctx,item,el,calls,tick,stage}=setup({saveData:true});
+  const key=(key='ArrowRight',repeat=true,type='keydown')=>{
+    const event=new ctx.document.defaultView.Event(type,{bubbles:true});
+    event.key=key;event.repeat=repeat;stage.dispatchEvent(event);
+  };
+  api.open(item);calls[0].resolve();await flush();
+  key('ArrowRight',false);assert.equal(calls[1].body.page,2);
+  for(let n=3;n<=9;n++)key();
+  assert.equal(calls[1].signal.aborted,true);
+  assert.equal(el('readerPage').value,'9');assert.equal(calls.length,2);
+  key('ArrowRight',false,'keyup');await flush();
+  assert.equal(calls[2].body.page,9);
+  calls[2].resolve();await flush();assert.equal(stage.firstChild.alt,'Trang 9 / 12');
+  key();tick(85);await flush();assert.equal(calls[3].body.page,10);
+  key('ArrowLeft');await flush();assert.equal(calls[3].signal.aborted,true);
+  assert.equal(stage.firstChild.alt,'Trang 9 / 12');
+  key();key();key();key();await flush();assert.equal(calls[4].body.page,12);
+  calls[4].resolve();await flush();assert.equal(stage.firstChild.alt,'Trang 12 / 12');
+  key('ArrowLeft');api.close();key('ArrowLeft',false,'keyup');tick(85);await flush();
+  assert.equal(calls.length,5);assert.equal(stage.firstChild,null);
+});
+
+test('switching account while preparing a PDF never starts a download',async()=>{
+  const {api,ctx,item,el,calls}=setup({saveData:true});
+  let read=0,links=0;
+  ctx.loadPdfLib=()=>Promise.resolve({PDFDocument:{async create(){return {
+    setTitle(){},async embedJpg(){read++;ctx.currentUser.uid='new';return {width:32,height:32};},
+    addPage(){return {drawImage(){}};},async save(){return new Uint8Array([1]);}
+  };}}});
+  ctx.URL={createObjectURL:()=>{links++;return 'blob:test';}};
+  api.open({...item,allowDownload:true});calls[0].resolve();await flush();
+  const job=el('readerDownload').onclick();calls[1].resolve({pages:['AQ==','Ag==']});await job;
+  assert.equal(read,1);assert.equal(links,0);api.close();
 });

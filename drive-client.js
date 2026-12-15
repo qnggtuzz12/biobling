@@ -565,8 +565,16 @@ window.BioDrive=(()=>{
       if(entry)entry.checkedAt=Date.now();
       const live=()=>accessRequests.get(el)===controller&&session===epoch&&label.isConnected&&frame.isConnected&&currentUser?.email===address;
       retry.disabled=true;label.textContent=address+' · Đang kiểm tra quyền…';
+      // Include token acquisition: a stalled session check must not lock Retry.
+      const timeout=setTimeout(()=>controller.abort(),20000);
+      const stopped=new Promise((_,reject)=>controller.signal.addEventListener('abort',()=>{
+        clearTimeout(timeout);reject(Error('Đã ngừng kiểm tra quyền.'));
+      },{once:true}));
       try{
-        const result=await BioBling.call('/drive/my-access',{mediaId:String(mediaId),retry:force},{signal:controller.signal});
+        const result=await Promise.race([
+          BioBling.call('/drive/my-access',{mediaId:String(mediaId),retry:force},{signal:controller.signal}),
+          stopped
+        ]);
         if(!live())return;
         const state={granted:result.scope==='folder'?'Đã có quyền thư mục':'Đã được cấp quyền tệp',
           pending:'Chờ Drive xác nhận',problem:'Chưa xác nhận được quyền. Hãy báo giảng viên.',
@@ -576,6 +584,7 @@ window.BioDrive=(()=>{
         if(force&&result.status==='granted'&&!video)frame.src=frame.src;
       }catch{if(live())label.textContent=address+' · Chưa kiểm tra được quyền Drive';}
       finally{
+        clearTimeout(timeout);
         if(live())retry.disabled=false;
         if(accessRequests.get(el)===controller)accessRequests.delete(el);
       }

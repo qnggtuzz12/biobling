@@ -123,7 +123,13 @@ window.DocumentReader=(()=>{
       throw error;
     }finally{canvas.width=0;await task.destroy();}
   }
-  const decode=b64=>Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+  // Avoid a character iterator and a temporary array of numbers for large PDFs.
+  function decode(b64){
+    if(Uint8Array.fromBase64)return Uint8Array.fromBase64(b64);
+    const binary=atob(b64),bytes=new Uint8Array(binary.length);
+    for(let i=0;i<bytes.length;i++)bytes[i]=binary.charCodeAt(i);
+    return bytes;
+  }
   async function save(form,item){
     const {choice,file,url}=fields(form),old=activeForms.get(form);
     const account=currentUser?.uid,initial=session;
@@ -268,11 +274,11 @@ window.DocumentReader=(()=>{
     // or issue an image request for every offscreen document.
     listTimer=setTimeout(()=>{
       if(!$('documents').classList.contains('active')||!canPrepare()||active)return;
-      const button=container.querySelector('[data-open-media]');
-      if(!button)return;
-      // Filters may have changed while a preview was being prepared.
+      // Filters may have removed all cards, including a pending preview.
       for(const [id,row] of warm)if(!row.button.isConnected)forget(id);
       if(warm.size)return;
+      const button=container.querySelector('[data-open-media]');
+      if(!button)return;
       const rect=button.closest('.card').getBoundingClientRect();
       if(rect.bottom>0&&rect.top<innerHeight&&rect.width>0)prepare(button);
     },220);
@@ -330,9 +336,10 @@ window.DocumentReader=(()=>{
   }
   function stopLoading(s){
     clearTimeout(s.hint);clearTimeout(s.slow);
+    s.flushTurn?.();s.flushTurn=null;
     stage.removeAttribute('aria-busy');root.classList.remove('reader-busy');notice('');
   }
-  async function showPage(n,retry=false){
+  async function showPage(n,retry=false,held=false){
     const s=active;
     if(!s)return;
     if(!Number.isInteger(n)||n<1||n>s.count){controls(s);return;}
@@ -343,6 +350,18 @@ window.DocumentReader=(()=>{
     for(const [k,row] of s.cache)if(row.loading&&k!==n)discard(s,k);
     if(n!==s.page)s.direction=n>s.page?1:-1;
     s.page=n;s.pending=true;controls(s);
+    // A held arrow can emit dozens of events per second. Update the number
+    // immediately, but only fetch its final uncached target on release/settle.
+    if(held&&n>1&&n<s.count&&!s.cache.has(n)){
+      stage.setAttribute('aria-busy','true');
+      await new Promise(resolve=>{
+        const timer=setTimeout(resolve,85);
+        s.flushTurn=()=>{clearTimeout(timer);resolve();};
+      });
+      if(active!==s||s.turn!==turn)return;
+      s.flushTurn=null;
+      if(s.account!==owner())return closeDocViewer();
+    }
     const row=request(s,n);
     if(row.loading){
       stage.setAttribute('aria-busy','true');
@@ -428,35 +447,51 @@ window.DocumentReader=(()=>{
   download.onclick=async()=>{
     const s=active;if(!s?.allowed||download.disabled)return;
     download.disabled=true;download.textContent='Đang tạo…';
-    const controller=s.saving=new AbortController();
+    const controller=s.saving=new AbortController(),signal=controller.signal;
+    const current=()=>active===s&&s.account===owner()&&!signal.aborted;
+    // The API fetch timeout does not cover token lookup or the PDF module.
+    const timeout=setTimeout(()=>controller.abort(),60000);
+    const stopped=new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('Đã ngừng tải PDF.')),{once:true}));
     try{
-      const [{pages},{PDFDocument}]=await Promise.all([
-        BioBling.call('/documents/download',s.ref,{signal:controller.signal}),
+      const [{pages},{PDFDocument}]=await Promise.race([Promise.all([
+        BioBling.call('/documents/download',s.ref,{signal}),
         import('/reader/pdf-lib.js')
-      ]);
-      if(active!==s)return;
+      ]),stopped]);
+      clearTimeout(timeout);
+      if(!current())return;
       const doc=await PDFDocument.create();
       doc.setTitle(s.title);
-      let processed=0;
+      let processed=0,yieldAt=Date.now()+12;
       for(const image of pages){
-        if(processed&&processed%5===0){
+        if(!current())return;
+        if(processed&&(processed%5===0||Date.now()>=yieldAt)){
           download.textContent=processed+' / '+pages.length;
           await new Promise(resolve=>setTimeout(resolve,0));
+          if(!current())return;
+          yieldAt=Date.now()+12;
         }
-        if(active!==s)return;
         processed++;
         const jpg=await doc.embedJpg(decode(image));
+        if(!current())return;
         const scale=842/Math.max(jpg.width,jpg.height),width=jpg.width*scale,height=jpg.height*scale;
         doc.addPage([width,height]).drawImage(jpg,{x:0,y:0,width,height});
       }
       const bytes=await doc.save();
-      if(active!==s)return;
+      if(!current())return;
       const link=document.createElement('a');
       link.href=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
       link.download=(s.title.replace(/[\\/:*?"<>|]/g,'_').replace(/\.pdf$/i,'').slice(0,110)||'BioBling')+'.pdf';
       link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
-    }catch(error){if(active===s)failure(error,()=>download.click());}
-    finally{if(active===s){download.textContent='Tải PDF';download.disabled=false;}}
+    }catch(error){
+      controller.abort();
+      if(active!==s)return;
+      // Do not replace a page's loading message or its retry action.
+      if(denied(error))failure(error);
+      else showToast('Chưa tải được PDF. Kiểm tra kết nối rồi bấm Tải PDF để thử lại.');
+    }finally{
+      clearTimeout(timeout);
+      if(active===s){s.saving=null;download.textContent='Tải PDF';download.disabled=false;}
+    }
   };
   $('readerPrev').onclick=()=>showPage(active.page-1);
   $('readerNext').onclick=()=>showPage(active.page+1);
@@ -474,9 +509,13 @@ window.DocumentReader=(()=>{
   $('readerMinus').onclick=()=>zoom(active.zoom-25);
   $('readerFit').onclick=()=>zoom(100);
   document.addEventListener('keydown',e=>{
-    if(!active||e.target.tagName==='INPUT'||e.altKey||e.metaKey||e.ctrlKey)return;
-    if(e.key==='Escape')closeDocViewer();
-    else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();showPage(active.page+(e.key==='ArrowRight'?1:-1));}
+    if(!active||e.altKey||e.metaKey||e.ctrlKey||e.isComposing)return;
+    if(e.key==='Escape')return closeDocViewer();
+    if(e.target.tagName==='INPUT')return;
+    if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();showPage(active.page+(e.key==='ArrowRight'?1:-1),false,e.repeat);}
+  });
+  document.addEventListener('keyup',e=>{
+    if(e.key==='ArrowLeft'||e.key==='ArrowRight')active?.flushTurn?.();
   });
   document.addEventListener('biobling-session-reset',()=>{session++;resetWarm();close();});
   setup(document.querySelector('#class_admin .upload-studio-panel form'));

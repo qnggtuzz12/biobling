@@ -505,6 +505,10 @@
     @supports (content-visibility:auto) {
       #docCardsContainer .card { content-visibility:auto; contain-intrinsic-block-size:auto 185px; }
       #videoPlaylistContainer .playlist-item { content-visibility:auto; contain-intrinsic-block-size:auto 65px; }
+      #liveExamModal.has-word .word-question:not(.question-map-target) {
+        content-visibility:auto; contain-intrinsic-block-size:auto 210px;
+      }
+      #proctorMultiWallContainer .proctor-wall-card { content-visibility:auto; contain-intrinsic-block-size:auto 320px; }
     }
     @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
     
@@ -5999,6 +6003,19 @@
 
       const cards=new Map(Array.from(wallEl.children,card=>[card.dataset.liveSession,card]));
       const template=document.createElement('template');
+      // Share sorted question lists across all attempts for the same exam in this refresh.
+      const layouts=new Map(),missingExam={};
+      function layoutFor(exam){
+        if(!layouts.has(exam)){
+          const mcq=exam.mcqKeys||exam.keys||{},tf=exam.tfKeys||{},sa=exam.saKeys||{};
+          const ordered=keys=>Object.keys(keys).sort((a,b)=>Number(a)-Number(b));
+          layouts.set(exam,{
+            mcq,tf,sa,mcqOrder:ordered(mcq),tfOrder:ordered(tf),saOrder:ordered(sa),
+            stamp:JSON.stringify([exam.revision,mcq,tf,sa,exam.scoring,exam.practiceOnly,exam.essayMax])
+          });
+        }
+        return layouts.get(exam);
+      }
       const place=(card,index)=>{
         const at=wallEl.children[index]||null;
         if(at===card)return;
@@ -6008,42 +6025,70 @@
       filtered.forEach((s,index)=>{
         const existing=cards.get(s.sessionKey);
         cards.delete(s.sessionKey);
-        const examObj=examsByCode.get(String(s.examCode))||{};
-        const stamp=JSON.stringify([s.attemptId,s.status,s.fullName,s.username,s.classNames,s.examTitle,s.answers,
-          s.totalCount,s.answeredCount,s.scoring,examObj.revision,examObj.practiceOnly,examObj.essayMax]);
-        if(existing&&existing._wallStamp===stamp){
+        const examObj=examsByCode.get(String(s.examCode))||missingExam;
+        const layout=layoutFor(examObj);
+        const frame=JSON.stringify([s.attemptId,s.status,s.fullName,s.username,s.classNames,s.examTitle,s.examCode,s.scoring]);
+        const stamp=JSON.stringify([s.answers,s.totalCount,s.answeredCount]);
+        const sameFrame=existing&&existing._wallFrame===frame&&existing._wallLayout===layout.stamp;
+        if(sameFrame&&existing._wallStamp===stamp){
           place(existing,index);
           return;
         }
         const isActive = s.status === 'active';
         const pct = s.totalCount ? Math.round(((s.answeredCount || 0) / s.totalCount) * 100) : 0;
-        const mcqKeys = examObj.mcqKeys || examObj.keys || {};
-        const tfKeys = examObj.tfKeys || {};
-        const saKeys = examObj.saKeys || {};
+        const {mcq:mcqKeys,tf:tfKeys,sa:saKeys}=layout;
         const ans = s.answers || { mcq: {}, tf: {}, sa: {} };
         const calc = computeScoreForAnswersAndKeys(ans, mcqKeys, tfKeys, saKeys, !!examObj.practiceOnly,s.scoring||examObj.scoring);
-
-        const miniCells = [];
-        Object.keys(mcqKeys).sort((a,b)=>Number(a)-Number(b)).forEach(q => {
-          const pick = ans.mcq && ans.mcq[q];
-          if (!pick) miniCells.push(`<span class="wall-mini-cell c-blank" title="Câu ${q}: Chưa làm">${q}:⚪</span>`);
-          else if (pick === mcqKeys[q]) miniCells.push(`<span class="wall-mini-cell c-ok" title="Câu ${q}: Đúng (${pick})">${q}:${escapeHTML(pick)}</span>`);
-          else miniCells.push(`<span class="wall-mini-cell c-err" title="Câu ${q}: Chọn ${pick} (Đ/A: ${mcqKeys[q]})">${q}:${escapeHTML(pick)}</span>`);
-        });
-        Object.keys(tfKeys).sort((a,b)=>Number(a)-Number(b)).forEach(q => {
-          const subMap = (ans.tf && ans.tf[q]) || {};
-          const doneSubs = ['a','b','c','d'].filter(k => !!subMap[k]).length;
-          if (doneSubs === 0) miniCells.push(`<span class="wall-mini-cell c-blank">ĐS${q}:⚪</span>`);
-          else miniCells.push(`<span class="wall-mini-cell ${doneSubs===4?'c-ok':'c-blank'}">ĐS${q}:${doneSubs}/4</span>`);
-        });
-        Object.keys(saKeys).sort((a,b)=>Number(a)-Number(b)).forEach(q => {
-          const val = ans.sa && ans.sa[q];
-          if (!val || String(val).trim() === '') miniCells.push(`<span class="wall-mini-cell c-blank">TL${q}:⚪</span>`);
-          else {
-            const ok = normalizeShortExamAnswer(val) === normalizeShortExamAnswer(saKeys[q]);
-            miniCells.push(`<span class="wall-mini-cell ${ok?'c-ok':'c-err'}">TL${q}:${escapeHTML(String(val).slice(0,5))}</span>`);
+        const score=calc.finalScore!==null?(examObj.essayMax?'Tự động: ':'')+calc.finalScore+' đ':'Luyện tập';
+        const progress=(s.answeredCount||0)+'/'+(s.totalCount||0);
+        const miniCells=[],values=[];
+        // A new answer shouldn't replace every cell, scroll container, or clock.
+        const grid=sameFrame&&existing.querySelector('.wall-mini-grid');
+        function changed(value){
+          const i=values.push(value)-1;
+          return !sameFrame||existing._wallValues[i]!==value;
+        }
+        function cell(state,text,title=''){
+          if(!sameFrame){
+            miniCells.push('<span class="wall-mini-cell '+state+'"'+(title?' title="'+escapeHTML(title)+'"':'')+'>'+escapeHTML(text)+'</span>');
+            return;
           }
-        });
+          const el=grid.children[values.length-1];
+          el.className='wall-mini-cell '+state;
+          if(title)el.title=title;
+          el.textContent=text;
+        }
+        for(const q of layout.mcqOrder){
+          const pick=ans.mcq?.[q];
+          if(!changed(pick))continue;
+          if(!pick)cell('c-blank',q+':⚪','Câu '+q+': Chưa làm');
+          else if(pick===mcqKeys[q])cell('c-ok',q+':'+pick,'Câu '+q+': Đúng ('+pick+')');
+          else cell('c-err',q+':'+pick,'Câu '+q+': Chọn '+pick+' (Đ/A: '+mcqKeys[q]+')');
+        }
+        for(const q of layout.tfOrder){
+          const done=['a','b','c','d'].filter(k=>!!ans.tf?.[q]?.[k]).length;
+          if(changed(done))cell(done===4?'c-ok':'c-blank','ĐS'+q+':'+(done?done+'/4':'⚪'));
+        }
+        for(const q of layout.saOrder){
+          const value=String(ans.sa?.[q]??'');
+          if(!changed(value))continue;
+          if(!value.trim())cell('c-blank','TL'+q+':⚪');
+          else cell(normalizeShortExamAnswer(value)===normalizeShortExamAnswer(saKeys[q])?'c-ok':'c-err','TL'+q+':'+value.slice(0,5));
+        }
+        if(sameFrame){
+          existing._wallStamp=stamp;
+          existing._wallValues=values;
+          const points=existing.querySelector('[data-wall-score]');
+          if(points.textContent!==score)points.textContent=score;
+          const answered=existing.querySelector('[data-wall-answered]');
+          if(answered.textContent!==progress){
+            answered.textContent=progress;
+            existing.querySelector('[data-wall-percent]').textContent='('+pct+'%)';
+            existing.querySelector('[data-wall-progress]').style.width=pct+'%';
+          }
+          place(existing,index);
+          return;
+        }
 
         const statusBadge = isActive
           ? `<span class="badge-online"><span class="status-dot status-online"></span>Đang thi Live</span>`
@@ -6061,16 +6106,16 @@
 
             <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:9px; padding:6px 10px; font-size:11.5px; display:flex; justify-content:space-between; align-items:center;">
               <span style="font-weight:700; color:#1e40af; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:62%;">${escapeHTML(s.examTitle || s.examCode)}</span>
-              <strong style="color:#1d4ed8;">${calc.finalScore !== null ? (examObj.essayMax?'Tự động: ':'') + calc.finalScore + ' đ' : 'Luyện tập'}</strong>
+              <strong data-wall-score style="color:#1d4ed8;">${score}</strong>
             </div>
 
             <div>
               <div style="display:flex; justify-content:space-between; font-size:11px; color:#475569; margin-bottom:4px;">
-                <span>Tiến độ: <strong>${s.answeredCount || 0}/${s.totalCount || 0}</strong> câu (${pct}%)</span>
+                <span>Tiến độ: <strong data-wall-answered>${progress}</strong> câu <span data-wall-percent>(${pct}%)</span></span>
                 <strong data-mentor-timer role="timer" style="font-variant-numeric:tabular-nums;color:#126047">${mentorCountdown(s,Date.now()+mentorClockOffset)}</strong>
               </div>
               <div style="width:100%; height:6px; background:#e2e8f0; border-radius:99px; overflow:hidden;">
-                <div style="width:${pct}%; height:100%; background:${isActive ? '#2563eb' : '#94a3b8'}; transition:width .25s;"></div>
+                <div data-wall-progress style="width:${pct}%; height:100%; background:${isActive ? '#2563eb' : '#94a3b8'}; transition:width .25s;"></div>
               </div>
             </div>
 
@@ -6108,6 +6153,9 @@
           existing.querySelector('.wall-mini-grid').scrollTop=y;
         }
         card._wallStamp=stamp;
+        card._wallFrame=frame;
+        card._wallLayout=layout.stamp;
+        card._wallValues=values;
         mentorTimers.set(s.sessionKey,card.querySelector('[data-mentor-timer]'));
         place(card,index);
       });
@@ -6418,7 +6466,7 @@
     }
     const DRAFT_GRACE_MS=5*60*1000;
     const draftTimeouts=new Map();
-    let awaySince=null,examDraftStoredOnDevice=true;
+    let awaySince=null,examDraftStoredOnDevice=true,acknowledgedDraftAttempt=null;
     function stopDraftTimeout(key){
       clearTimeout(draftTimeouts.get(key));
       draftTimeouts.delete(key);
@@ -6484,7 +6532,7 @@
     function timeLeftInExam(){
       return activeDraftExpiresAt==null?Infinity:activeDraftExpiresAt-Date.now()-examServerOffset;
     }
-    function persistExamDraft(leaving=false) {
+    function persistExamDraft(leaving=false,heartbeat=false) {
       if (!activeExam || isLiveReviewMode || examDraftCompleted || !currentUser) return false;
       const key = examDraftKey();
       if (!key) return false;
@@ -6511,9 +6559,19 @@
         if(leaving)trackDraftTimeout(key,snapshot);
         else stopDraftTimeout(key);
         const remaining=timeLeftInExam();
-        // queueDraft takes its own snapshot before waiting, even if storage is blocked.
-        if(!examSubmitting&&remaining>0)BioBling.queueDraft(activeDraftAttemptId,snapshot.answers,leaving||document.hidden||remaining<=10000);
-        if(examDraftStoredOnDevice)showExamDraftStatus('Đã lưu trên thiết bị · đang đồng bộ…');
+        // Keep the local grace timestamp and live status fresh without uploading the
+        // same acknowledged answers every 15s. Real edits, exits and reconnects always save.
+        const unchanged=heartbeat&&!leaving&&!document.hidden&&activeDraftAttemptId&&acknowledgedDraftAttempt===activeDraftAttemptId;
+        if(!examSubmitting&&remaining>0){
+          if(unchanged)syncStudentLiveExamStateToRtdb();
+          else{
+            acknowledgedDraftAttempt=null;
+            BioBling.queueDraft(activeDraftAttemptId,snapshot.answers,leaving||document.hidden||remaining<=10000);
+          }
+        }
+        if(examDraftStoredOnDevice){
+          if(!unchanged)showExamDraftStatus('Đã lưu trên thiết bị · đang đồng bộ…');
+        }
         else showExamDraftStatus('Trình duyệt không lưu được bản nháp trên máy. Đừng tải lại trang khi chưa đồng bộ.',true);
         return examDraftStoredOnDevice;
       } catch(err) {
@@ -6810,7 +6868,7 @@
         persistExamDraft();
         stopExamDraftHeartbeat();
         examDraftHeartbeat = setInterval(()=>{
-          if(!document.hidden&&!examSubmitting&&timeLeftInExam()>0)persistExamDraft();
+          if(!document.hidden&&!examSubmitting&&timeLeftInExam()>0)persistExamDraft(false,true);
         },15000);
       } else {
         stopExamDraftHeartbeat();
@@ -6970,7 +7028,13 @@
       const statsBanner = document.getElementById('liveReviewStatsBanner');
       if (!container || !activeExam) return;
       if(!changed)container.replaceChildren();
-      const needsRow=(part,q)=>!changed||changed.has(examQuestionTargetId(part,q));
+      const repainted=[];
+      const needsRow=(part,q)=>{
+        if(!changed)return true;
+        if(!changed.has(examQuestionTargetId(part,q)))return false;
+        repainted.push([part,q]);
+        return true;
+      };
       function placeRow(list,row){
         if(!changed)list.appendChild(row);
         else document.getElementById(row.id)?.replaceWith(row);
@@ -7237,7 +7301,8 @@
         }
       }
 
-      updateLiveProgress();
+      if(!changed)updateLiveProgress();
+      else for(const [part,q] of repainted)updateLiveProgress(part,q);
     }
 
     function makeExamSectionTitle(exam,part,title,count) {
@@ -7377,12 +7442,15 @@
         const description=questionLabels[item.type]+', câu '+item.q+', '+state+(marked?', đã đánh dấu':'');
         if(button.getAttribute('aria-label')!==description){button.setAttribute('aria-label',description);button.title=description;}
     }
+    let highlightedQuestion=null,questionHighlightTimer=null;
     function jumpToExamQuestion(type,q) {
       if(document.getElementById('liveExamRightPanel').classList.contains('collapsed'))toggleExamWideDocMode();
       const target=document.getElementById(examQuestionTargetId(type,q));if(!target)return;
-      document.querySelectorAll('.question-map-target').forEach(el=>el.classList.remove('question-map-target'));
+      clearTimeout(questionHighlightTimer);
+      highlightedQuestion?.classList.remove('question-map-target');
+      highlightedQuestion=target;
       target.classList.add('question-map-target');target.scrollIntoView({block:'nearest',behavior:'auto'});target.focus({preventScroll:true});
-      setTimeout(()=>target.classList.remove('question-map-target'),1500);
+      questionHighlightTimer=setTimeout(()=>{target.classList.remove('question-map-target');highlightedQuestion=null;},1500);
     }
     let mapDone=0,mapTotal=0;
     function updateLiveProgress(type,q) {
@@ -7531,7 +7599,14 @@
             retryTimedSubmission(attempt);
           }else showExamDraftStatus('Chưa nộp được bài. '+err.message,true);
         }else{
-          showExamDraftStatus('Chưa nộp được. Bản nháp trên thiết bị vẫn được giữ.',true);
+          // Manual submission cancels the debounced save. On transient failure, restore
+          // the last draft immediately while the server can still accept it.
+          if(!err.status||err.status>=500){
+            acknowledgedDraftAttempt=null;
+            BioBling.queueDraft(attempt,studentLiveAnswers,true);
+          }
+          showExamDraftStatus(examDraftStoredOnDevice?'Chưa nộp được. Bản nháp trên thiết bị vẫn được giữ.':
+            'Chưa nộp được và không lưu được trên máy. Đừng tải lại trang. Hãy thử nộp lại.',true);
           safeAlert(err.message);
         }
       }
@@ -9330,6 +9405,7 @@
 
     function initDocumentsView() {
       const container = document.getElementById('docCardsContainer');
+      const oldCards=mediaViews.get(container)?.cards;
       DocumentReader.prepareList(container);
       if(reuseMediaView(container,currentDocClassFilter,currentDocFilter))return;
       const accessibleClasses = getUserAccessibleClasses();
@@ -9363,10 +9439,42 @@
         container.innerHTML = '<div class="notice" style="grid-column:1/-1;text-align:center;padding:24px;">Lớp / buổi học này hiện chưa có tài liệu nào.</div>';
         return;
       }
-      container.innerHTML = filtered.map(doc => `<div class="card"><div class="card-top"><div class="file-icon icon-violet"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i></div><span class="tag session-badge">${escapeHTML(sessionTitleForMedia(doc, selectedClassId))}</span></div>
-        <h3>${escapeHTML(doc.title)}</h3><p>${escapeHTML(doc.note || 'Tài liệu học tập chuẩn.')}</p>
-        ${getDeadlineBadgeHTML(doc.deadline)}<div class="card-foot"><span class="tag status-class">${doc.documentKey?(doc.allowDownload?'Tải PDF':'Chỉ xem'):doc.folderFormat?escapeHTML(doc.folderFormat)+' · Drive':'Word / PPTX / PDF'}</span>
-        <button class="primary" style="padding:6px 12px;font-size:11.5px;" data-open-media="${escapeHTML(doc.id)}">👁️ Xem tài liệu</button></div></div>`).join('');
+      // A media snapshot also changes for videos and other classes. Keep the
+      // matching buttons mounted (focus + pending first-page preview), but use
+      // the current, access-filtered rows for every reorder, edit and removal.
+      const cards=mediaViews.get(container).cards=new Map(),fresh=[];
+      const now=Date.now();
+      for(const doc of filtered){
+        const id=String(doc.id),session=sessionTitleForMedia(doc,selectedClassId);
+        const access=doc.documentKey?(doc.allowDownload?'Tải PDF':'Chỉ xem'):doc.folderFormat?doc.folderFormat+' · Drive':'Word / PPTX / PDF';
+        const fields=[doc.title,doc.note,session,access,doc.deadline,!!doc.deadline&&now>new Date(doc.deadline).getTime()];
+        const previous=oldCards?.get(id);
+        if(previous?.node.parentNode===container&&fields.every((v,i)=>v===previous.fields[i])){
+          cards.set(id,previous);
+          continue;
+        }
+        cards.set(id,{fields});
+        fresh.push(`<div class="card"><div class="card-top"><div class="file-icon icon-violet"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i></div><span class="tag session-badge">${escapeHTML(session)}</span></div>
+          <h3>${escapeHTML(doc.title)}</h3><p>${escapeHTML(doc.note || 'Tài liệu học tập chuẩn.')}</p>
+          ${getDeadlineBadgeHTML(doc.deadline)}<div class="card-foot"><span class="tag status-class">${escapeHTML(access)}</span>
+          <button class="primary" style="padding:6px 12px;font-size:11.5px;" data-open-media="${escapeHTML(id)}">👁️ Xem tài liệu</button></div></div>`);
+      }
+      // Parse new cards in one batch. A full first render still uses one DOM write.
+      if(fresh.length===cards.size){
+        container.innerHTML=fresh.join('');
+        let node=container.firstElementChild;
+        for(const card of cards.values()){card.node=node;node=node.nextElementSibling;}
+        return;
+      }
+      for(const [id,card] of oldCards)if(cards.get(id)!==card)card.node.remove();
+      const batch=fresh.length?document.createElement('div'):null;
+      if(batch)batch.innerHTML=fresh.join('');
+      let anchor=container.firstElementChild;
+      for(const card of cards.values()){
+        if(!card.node)card.node=batch.firstElementChild;
+        if(card.node===anchor)anchor=anchor.nextElementSibling;
+        else container.insertBefore(card.node,anchor);
+      }
     }
 
     // V6: Danh sách buổi thuộc một lớp, không dùng chung sessionId giữa các lớp.
@@ -10466,6 +10574,7 @@
       BioBling.onError=e=>showAuthNotice(e.code?.startsWith('auth/')?BioBling.loginError(e).message:e.message,false);
       BioBling.onDraftSaved=attempt=>{
         if(attempt!==activeDraftAttemptId||examSubmitting||examDraftCompleted)return;
+        acknowledgedDraftAttempt=attempt;
         showExamDraftStatus(examDraftStoredOnDevice?'Đã lưu trên thiết bị và máy chủ':
           'Đáp án đã đồng bộ với máy chủ. Cờ đánh dấu không lưu được trên máy.',!examDraftStoredOnDevice);
         syncStudentLiveExamStateToRtdb();

@@ -269,3 +269,94 @@ test('blocked browser storage still queues the server save and warns on the exam
   assert.match(h.el('examDraftSaveStatus').textContent,/không lưu được bản nháp/);
   assert.equal(h.c.readExamDraft(h.c.activeExam).answers.tf['1'].a,'Đ');
 });
+
+test('acknowledged idle heartbeats keep local recovery and live supervision without resending unchanged answers',async()=>{
+  const h=harness(),callbacks=[],live=[],server=h.c.BioBling;
+  h.c.setInterval=(cb,ms)=>{callbacks.push({cb,ms});return callbacks.length;};
+  h.c.syncStudentLiveExamStateToRtdb=()=>live.push(h.c.activeDraftAttemptId);
+  h.run(html.slice(html.indexOf('      BioBling.onDraftSaved='),html.indexOf("      const sessionLoading=document.getElementById(")));
+  await h.c.prepareExamRoom(fixtureExam);
+  const pulse=callbacks.find(t=>t.ms===15000).cb;
+  assert.equal(h.drafts.length,1);
+  server.onDraftSaved('attempt-1');
+  for(let i=0;i<20;i++)pulse();
+  assert.equal(h.drafts.length,1);
+  assert.equal(live.length,21);
+  assert.equal(h.writes.local,21);
+  h.c.pickLiveOption('1','B');
+  server.onDraftSaved('old-attempt');
+  server.onDraftError(Error('Offline'),'attempt-1');
+  pulse();
+  assert.equal(h.drafts.length,3);
+  assert.equal(h.drafts.at(-1)[1].mcq[1],'B');
+  server.onDraftSaved('attempt-1');pulse();
+  assert.equal(h.drafts.length,3);
+  h.document.hidden=true;pulse();
+  assert.equal(h.drafts.length,3);
+  h.c.persistExamDraft(true);
+  assert.equal(h.drafts.length,4);
+  assert.equal(h.drafts.at(-1)[2],true);
+  h.document.hidden=false;
+  server.onDraftSaved('attempt-1');h.c.persistExamDraft();
+  assert.equal(h.drafts.length,5);
+});
+
+test('interrupted manual submit restores the newest draft urgently but never writes past the deadline or on denial',async()=>{
+  const source=parseHTML(html).document;
+  for(const [status,expired,expected] of [[503,false,1],[0,false,1],[403,false,0],[503,true,0]]){
+    const h=harness();
+    h.document.body.insertAdjacentHTML('beforeend',source.getElementById('examGradingProgress').outerHTML);
+    const progress=h.el('examGradingProgress');
+    progress.showModal=()=>{progress.open=true;};progress.close=()=>{progress.open=false;};
+    h.c.examServerOffset=0;
+    h.c.activeDraftExpiresAt=Date.now()+(expired?-1:5000);
+    h.c.studentLiveAnswers.sa[1]='0,25';
+    h.c.BioBling.submit=async()=>{throw Object.assign(Error('Không thể nộp'),{status});};
+    h.run(html.slice(html.indexOf('    async function submitLiveExam()'),html.indexOf('    function exitExamToHome()')));
+    await h.c.submitLiveExam();
+    assert.equal(h.drafts.length,expected);
+    if(expected){
+      const [id,answers,urgent]=h.drafts[0];
+      assert.equal(id,'attempt-1');assert.equal(answers.sa[1],'0,25');assert.equal(urgent,true);
+    }
+    assert.equal(h.el('btnLiveSubmitExam').disabled,false);
+    assert.equal(h.c.examDraftCompleted,false);
+    assert.equal(h.c.readExamDraft(h.c.activeExam).answers.sa[1],'0,25');
+  }
+});
+
+test('spectator changes paint only the affected navigation items and keep totals exact',()=>{
+  const h=harness();
+  h.c.isLiveReviewMode=h.c.isLiveSpectatorMode=true;
+  h.c.renderLiveExamAnswerSheet();
+  const paint=h.c.paintQuestionItem,calls=[];
+  h.c.paintQuestionItem=item=>{calls.push(item.type+item.q);paint(item);};
+  h.c.studentLiveAnswers={mcq:{1:'A'},tf:{1:{a:'Đ',b:'S'}},sa:{1:'0'}};
+  const ids=parts=>new Set(parts.map(part=>'exam-question-'+part+'-1'));
+  h.c.renderLiveExamAnswerSheet(ids(['mcq','tf','sa']));
+  assert.deepEqual(calls,['mcq1','tf1','sa1']);
+  assert.equal(h.el('liveAnsweredCount').textContent,'2');
+  assert.ok(h.el('map-exam-question-tf-1').classList.contains('partial'));
+  calls.length=0;
+  h.c.studentLiveAnswers={tf:{1:{a:'Đ',b:'S',c:'Đ',d:'S'}},sa:{1:'0'}};
+  h.c.renderLiveExamAnswerSheet(ids(['mcq','tf']));
+  assert.deepEqual(calls,['mcq1','tf1']);
+  assert.equal(h.el('liveAnsweredCount').textContent,'2');
+  assert.ok(h.el('map-exam-question-tf-1').classList.contains('done'));
+  assert.ok(!h.el('map-exam-question-mcq-1').classList.contains('done'));
+});
+
+test('rapid navigation keeps a single active highlight until the last jump times out',()=>{
+  const h=harness();h.c.renderLiveExamAnswerSheet();
+  const a=h.el('exam-question-mcq-1'),b=h.el('exam-question-sa-1');
+  a.scrollIntoView=b.scrollIntoView=()=>{};
+  h.c.jumpToExamQuestion('mcq',1);
+  h.c.jumpToExamQuestion('sa',1);
+  h.c.jumpToExamQuestion('sa',1);
+  assert.ok(!a.classList.contains('question-map-target'));
+  assert.ok(b.classList.contains('question-map-target'));
+  const pending=[...h.timers.values()].filter(t=>t.ms===1500);
+  assert.equal(pending.length,1);
+  pending[0].cb();
+  assert.ok(!b.classList.contains('question-map-target'));
+});
