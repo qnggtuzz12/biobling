@@ -12,12 +12,18 @@ if(createButton){
 }
 // This deferred module installs Word support after the classic exam scripts.
 // Existing documents continue to use the original room, timer and grading hooks.
-function installWordRoom(){
-  if(typeof window.prepareExamRoom!=='function')return;
+let wordFonts;
+function ensureWordFonts(){
+  if(wordFonts)return;
   const fonts=document.createElement('link');
   fonts.rel='stylesheet';
   fonts.href='https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700&family=Noto+Sans:wght@400;500;600;700&display=swap';
+  fonts.onerror=()=>{fonts.remove();wordFonts=null;};
+  wordFonts=fonts;
   document.head.append(fonts);
+}
+function installWordRoom(){
+  if(typeof window.prepareExamRoom!=='function')return;
   const {previewExamDocQuickly:preview,prepareExamRoom:prepare,
     loadExamDocument:loadDoc,renderLiveExamAnswerSheet:render}=window;
   window.editAdminExam=function(code){
@@ -220,6 +226,7 @@ window.renderWordExam=function(exam,changed=null){
   const word=exam?.format==='word';
   document.getElementById('liveExamModal').classList.toggle('has-word',word);
   if(!word)return;
+  ensureWordFonts();
   if(!changed&&exam.wordItems?.length)renderEssaySection(exam);
   for(const item of exam.wordItems||[]){
     if(item.type==='essay')continue;
@@ -252,6 +259,7 @@ let dialog,closeButton,prepareEditor,editTarget;
 window.editWordExam=exam=>{editTarget=exam;trigger.click();editTarget=null;};
 trigger.addEventListener('click', () => {
  if (trigger.closest('#adminExamBtnContainer') && (currentUser?.role !== 'admin'||currentUser.status!=='approved')) return;
+ ensureWordFonts();
  if(!dialog){
   const host=document.createElement('div');document.body.append(host);
   const surface=host.attachShadow({mode:'open'});

@@ -226,3 +226,42 @@ test('first paint shows the loader before Firebase, with the intro and private s
  timeout();assert.equal(retry.hidden,false);
  c.BioBling.onReady();assert.ok(session.hidden);assert.equal(closed,2);assert.ok(retry.hidden);
 });
+
+test('the shared logo and Font Awesome faces are compact, local and versioned',()=>{
+ const dist=new URL('dist/',root);
+ const html=readFileSync(new URL('index.html',dist),'utf8');
+ const logo=html.match(/rel="icon" type="image\/png" href="(\/assets\/[a-f\d]{20}\.png)"/)?.[1];
+ assert.ok(logo);
+ assert.equal(html.split('src="'+logo+'"').length-1,source.split('src="favicon.png"').length-1);
+ const image=readFileSync(new URL(logo.slice(1),dist));
+ assert.deepEqual([image.readUInt32BE(16),image.readUInt32BE(20)],[256,256]);
+ assert.ok(image.length<20000,'Do not ship the full-size logo on startup');
+ assert.doesNotMatch(html,/font-awesome\/[^"]+\/css\/all\.min\.css/);
+ const css=[...html.matchAll(/href="\/(assets\/[a-f\d]{20}\.css)"/g)]
+   .map(([,file])=>readFileSync(new URL(file,dist),'utf8')).join('\n');
+ const faces=[...css.matchAll(/@font-face\{font-family:"Font Awesome 6 (Free|Brands)";[^}]*?font-weight:(\d+);[^}]*?src:url\(\/(assets\/[a-f\d]{20}\.woff2)\)[^}]*?unicode-range:([^}]+)\}/g)];
+ assert.equal(faces.length,3);
+ let bytes=0;
+ for(const [,family,weight,file,range] of faces){
+   const font=readFileSync(new URL(file,dist));
+   assert.equal(font.toString('ascii',0,4),'wOF2');
+   bytes+=font.length;
+   // Google login, the session reminder and the teacher's document action.
+   const expected=family==='Brands'?'f1a0':weight==='400'?'f274':'f1c2';
+   assert.ok(range.split(',').includes('U+'+expected));
+ }
+ assert.ok(bytes<32000,'Recheck icon usage instead of serving entire font families');
+ assert.ok(existsSync(new URL('fontawesome-LICENSE.txt',dist)));
+});
+
+test('Word web fonts are lazy, shared across renders and retryable after a failed load',()=>{
+ const source=readFileSync(new URL('word-import-preview.js',root),'utf8');
+ const links=[];
+ const ctx={document:{createElement:()=>({remove(){}}),head:{append:link=>links.push(link)}}};
+ vm.runInNewContext(source.slice(source.indexOf('let wordFonts;'),source.indexOf('function installWordRoom(')),ctx);
+ assert.equal(links.length,0);
+ ctx.ensureWordFonts();ctx.ensureWordFonts();
+ assert.equal(links.length,1);
+ assert.match(links[0].href,/Noto\+Sans/);
+ links[0].onerror();ctx.ensureWordFonts();assert.equal(links.length,2);
+});

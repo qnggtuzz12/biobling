@@ -44,8 +44,10 @@ fs.copyFileSync(path.join(__dirname,'node_modules/pdf-lib/dist/pdf-lib.esm.min.j
 fs.copyFileSync(path.join(__dirname,'node_modules/pdf-lib/LICENSE.md'),path.join(reader,'pdf-lib-LICENSE.txt'));
 const mediaActions=emitAsset(fs.readFileSync(path.join(__dirname,'media-shortcuts.js')),'js');
 html=html.replace('</body>',`<script src="${mediaActions}"></script></body>`);
-fs.writeFileSync(path.join(out,'index.html'),html);
-// The temporary preview URL now uses the exact production application.
-fs.writeFileSync(path.join(out,'security-preview.html'),html);
-fs.writeFileSync(path.join(out,'404.html'),'<!doctype html><html lang="vi"><meta charset="utf-8"><title>Không tìm thấy trang</title><p>Không tìm thấy trang này. <a href="/">Về BioBling</a></p></html>');
-console.log('Built only the public website assets. Private backups and server tools are excluded.');
+require('./build-startup.cjs')(html,out,emitAsset).then(html=>{
+  fs.writeFileSync(path.join(out,'index.html'),html);
+  // The temporary preview URL now uses the exact production application.
+  fs.writeFileSync(path.join(out,'security-preview.html'),html);
+  fs.writeFileSync(path.join(out,'404.html'),'<!doctype html><html lang="vi"><meta charset="utf-8"><title>Không tìm thấy trang</title><p>Không tìm thấy trang này. <a href="/">Về BioBling</a></p></html>');
+  console.log('Built only the public website assets. Private backups and server tools are excluded.');
+}).catch(error=>{console.error(error);process.exitCode=1;});
