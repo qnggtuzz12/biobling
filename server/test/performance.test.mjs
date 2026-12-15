@@ -190,24 +190,25 @@ function videoCommentsHarness(){
  };
 }
 
-test('public intro is visible before Firebase initializes and private shell/auth actions stay gated',async()=>{
+test('first paint shows the loader before Firebase, with the intro and private shell gated',async()=>{
  const {parseHTML}=await import('linkedom');
  const {document}=parseHTML(source);
  const landing=document.getElementById('authOverlay');
  assert.ok(landing);
- assert.doesNotMatch(landing.getAttribute('style')||'',/display\s*:\s*none/);
+ assert.match(source,/#sessionLoadingScreen\[open\] ~ #authOverlay\s*\{ visibility:hidden/);
  assert.ok(document.body.classList.contains('landing-visible'));
  assert.match(source,/body\.landing-visible\s*>\s*\.app/);
- const startup=document.getElementById('startupScreen');
- assert.ok(landing.contains(startup));
- assert.ok(document.getElementById('startupRetry').hasAttribute('hidden'));
  assert.ok(Array.from(landing.querySelectorAll('button[onclick^="openAuthPopup"]')).every(b=>b.hasAttribute('disabled')&&b.hasAttribute('data-startup-gate')));
- assert.ok(source.indexOf('id="startupScreen"')<source.indexOf('firebase-app-compat.js'));
+ assert.ok(source.indexOf('id="sessionLoadingScreen"')<source.indexOf('id="authOverlay"'));
+ assert.ok(source.indexOf('window.startupWaitTimer=setTimeout')<source.indexOf('firebase-app-compat.js'));
  const icons=Array.from(document.querySelectorAll('link[rel="stylesheet"]')).filter(l=>/fonts.googleapis|font-awesome/.test(l.getAttribute('href')));
  assert.equal(icons.length,2);
  assert.ok(icons.every(l=>l.getAttribute('media')==='print'));
  const session=document.getElementById('sessionLoadingScreen'),retry=document.getElementById('sessionLoadingRetry');
- assert.ok(session.hasAttribute('hidden'));
+ assert.ok(session.hasAttribute('open'));
+ assert.ok(!session.hasAttribute('hidden'));
+ assert.ok(retry.hasAttribute('hidden'));
+ session.open=true;
  assert.equal(landing.contains(session),false);
  assert.ok(session.querySelector('.bb-loading-runner svg'));
  let timeout,opened=0,closed=0;
@@ -216,11 +217,12 @@ test('public intro is visible before Firebase initializes and private shell/auth
  const fragment=source.slice(source.indexOf("      const sessionLoading=document.getElementById('sessionLoadingScreen');"),source.indexOf('      BioBling.init();checkAuthSession();'));
  const c={BioBling:{},document,window:{},clearTimeout(){},setTimeout:cb=>{timeout=cb;return 1;}};
  vm.runInNewContext(fragment,c);
+ c.BioBling.onSessionLoading();
+ assert.equal(opened,0);assert.ok(session.open);
  c.BioBling.onReady();
- assert.ok(startup.hasAttribute('hidden'));
- assert.equal(opened,0);
+ assert.ok(session.hidden);assert.equal(closed,1);assert.ok(!session.hasAttribute('open'));
  assert.ok(Array.from(landing.querySelectorAll('[data-startup-gate]')).every(b=>!b.disabled));
- c.BioBling.onSessionLoading();assert.ok(!session.hidden);assert.equal(opened,1);assert.ok(retry.hidden);
+ c.BioBling.onSessionLoading('google');assert.ok(!session.hidden);assert.equal(opened,1);assert.ok(retry.hidden);
  timeout();assert.equal(retry.hidden,false);
- c.BioBling.onReady();assert.ok(session.hidden);assert.equal(closed,1);
+ c.BioBling.onReady();assert.ok(session.hidden);assert.equal(closed,2);assert.ok(retry.hidden);
 });

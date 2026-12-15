@@ -841,9 +841,8 @@
       color: #f8fafc;
     }
     body.landing-visible > .app,body.landing-visible > .top-strip { display:none!important; }
-    .landing-startup { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; margin-top:10px; font-size:13px; color:#d4e4dd; }
-    .landing-startup[hidden],.landing-startup [hidden] { display:none!important; }
-    .landing-startup button { padding:4px 10px; }
+    /* The first paint stays on the same loader through Firebase and the classroom request. */
+    #sessionLoadingScreen[open] ~ #authOverlay { visibility:hidden; pointer-events:none; }
     #authOverlay [data-startup-gate]:disabled { opacity:.65;cursor:wait; }
     .landing-topbar {
       position: sticky;
@@ -2508,7 +2507,7 @@
 </style><link rel="stylesheet" href="mature-theme.css">
 <script src="profile-themes.js"></script><script src="word-import-preview.js" defer></script></head>
 <body class="landing-visible">
-  <dialog id="sessionLoadingScreen" class="bb-loading-screen bb-loading-session" aria-labelledby="sessionLoadingTitle" aria-describedby="sessionLoadingDetail" hidden tabindex="-1">
+  <dialog id="sessionLoadingScreen" class="bb-loading-screen bb-loading-session" aria-labelledby="sessionLoadingTitle" aria-describedby="sessionLoadingDetail" open tabindex="-1">
     <div class="bb-loading-card">
       <div class="bb-loading-brand">
         <img src="favicon.png" width="76" height="76" alt="BioBling">
@@ -2533,6 +2532,12 @@
     </div>
   </dialog>
 
+  <noscript><style>#sessionLoadingScreen[open]{display:none!important}#sessionLoadingScreen[open] ~ #authOverlay{visibility:visible;pointer-events:auto}</style></noscript>
+  <script>
+    window.startupWaitTimer=setTimeout(function(){
+      if(document.getElementById('sessionLoadingScreen').open)document.getElementById('sessionLoadingRetry').hidden=false;
+    },12000);
+  </script>
   <!-- AUTH OVERLAY & PUBLIC MENTOR SHOWCASE LANDING -->
   <div id="authOverlay">
     <!-- Topbar ngoài trang chủ với nút Đăng nhập & Tạo tài khoản ở góc phải màn hình -->
@@ -2582,12 +2587,7 @@
         <div class="landing-quick-cta"><a href="#landingContact" class="cta-social-btn fb" onclick="if(typeof landingMotion!=='undefined')landingMotion.jump(event)">Liên hệ tư vấn <span aria-hidden="true">↓</span></a><button type="button" class="cta-social-btn" data-startup-gate disabled onclick="openAuthPopup('login')" style="background:rgba(255,255,255,0.14);border-color:rgba(255,255,255,0.35);">
             <i class="fa-solid fa-laptop-medical"></i> Đã có tài khoản? Vào lớp →
           </button></div>
-        <div class="landing-startup" id="startupScreen">
-          <span role="status" id="startupStatus">Đang kết nối đăng nhập Google…</span>
-          <button type="button" class="secondary" id="startupRetry" hidden onclick="location.reload()">Thử tải lại</button>
-          <noscript>Bật JavaScript để đăng nhập. Bạn vẫn có thể xem thông tin và liên hệ bên dưới.</noscript>
-        </div>
-        <script>window.startupWaitTimer=setTimeout(function(){document.getElementById('startupStatus').textContent='Đăng nhập đang mất nhiều thời gian hơn bình thường.';document.getElementById('startupRetry').hidden=false;},12000);</script>
+        <noscript>Bật JavaScript để đăng nhập. Bạn vẫn có thể xem thông tin và liên hệ bên dưới.</noscript>
         <div class="landing-bottom-line"><a href="#meetMentors" onclick="if(typeof landingMotion!=='undefined')landingMotion.jump(event)">Gặp Mentor <span aria-hidden="true">↓</span></a><button type="button" id="landingMotionToggle" data-startup-gate disabled aria-pressed="false" onclick="landingMotion.toggle()">Tạm dừng hiệu ứng</button></div>
       </div>
 
@@ -8344,8 +8344,13 @@
       const original=buttons.map(button=>button.innerHTML);
       const notice=document.getElementById('authNoticeBox');if(notice)notice.style.display='none';
       buttons.forEach(button=>{button.disabled=true;button.setAttribute('aria-busy','true');button.innerHTML='<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>Đang chờ Google…';});
-      try { await BioBling.login(); }
-      catch(err){const notice=BioBling.loginError(err);showAuthNotice(notice.message,false,notice.neutral);}
+      try {
+        BioBling.onSessionLoading?.('google');
+        await BioBling.login();
+      }catch(err){
+        if(!BioBling.auth?.currentUser)BioBling.onReady?.();
+        const notice=BioBling.loginError(err);showAuthNotice(notice.message,false,notice.neutral);
+      }
       finally{buttons.forEach((button,i)=>{button.disabled=false;button.removeAttribute('aria-busy');button.innerHTML=original[i];});loginUiBusy=false;}
     }
 
@@ -10471,21 +10476,24 @@
       };
       const sessionLoading=document.getElementById('sessionLoadingScreen');
       const sessionRetry=document.getElementById('sessionLoadingRetry');
-      let sessionLoadingTimer;
+      const sessionDetail=document.getElementById('sessionLoadingDetail');
       sessionLoading.addEventListener('cancel',event=>event.preventDefault());
-      BioBling.onSessionLoading=()=>{
-        clearTimeout(sessionLoadingTimer);
+      BioBling.onSessionLoading=phase=>{
+        sessionDetail.textContent=phase==='google'?'Đang chờ bạn đăng nhập với Google…':'Đang tải dữ liệu lớp học…';
+        if(sessionLoading.open)return;
         sessionRetry.hidden=true;
         sessionLoading.hidden=false;
-        if(typeof sessionLoading.showModal==='function'&&!sessionLoading.open)sessionLoading.showModal();
-        sessionLoadingTimer=setTimeout(()=>{if(!sessionLoading.hidden)sessionRetry.hidden=false;},12000);
+        if(typeof sessionLoading.showModal==='function')sessionLoading.showModal();
+        else sessionLoading.setAttribute('open','');
+        clearTimeout(window.startupWaitTimer);
+        window.startupWaitTimer=setTimeout(()=>{if(sessionLoading.open)sessionRetry.hidden=false;},12000);
       };
       BioBling.onReady=()=>{
-        clearTimeout(sessionLoadingTimer);
-        if(sessionLoading.open)sessionLoading.close();
-        sessionLoading.hidden=true;
         clearTimeout(window.startupWaitTimer);
-        document.getElementById('startupScreen').hidden=true;
+        if(sessionLoading.open&&typeof sessionLoading.close==='function')sessionLoading.close();
+        sessionLoading.removeAttribute('open');
+        sessionLoading.hidden=true;
+        sessionRetry.hidden=true;
         document.querySelectorAll('[data-startup-gate]').forEach(button=>{button.disabled=false;});
       };
       BioBling.init();checkAuthSession();
