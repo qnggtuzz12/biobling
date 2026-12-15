@@ -397,3 +397,30 @@ test('old file grants remain until the folder confirms all approved Gmail addres
     {...alice,email_verified:true,firebase:{sign_in_provider:'google.com'}},env,store);
   assert.equal(result.status,'granted');assert.equal(result.scope,'folder');
 });
+
+test('Drive manager requires approved admin, exact handle and verified Google identity; owner remains the source',async()=>{
+  const {driveAction,driveBridge}=await import('../src/drive.mjs');
+  const {store,data,token,call}=setup();
+  const config={...env,BIOBLING_DRIVE_MANAGER_EMAIL:teacher.email,BIOBLING_DRIVE_MANAGER_USERNAME:'@teacher'};
+  const verified={uid:teacher.uid,email:teacher.email,email_verified:true,firebase:{sign_in_provider:'google.com'}};
+  const run=(path,body={},profile=teacher,identity=verified)=>driveAction('/drive/'+path,body,profile,identity,config,store);
+  const bridge=(op,body={})=>driveBridge({op,owner:staff.email,...body},token,config,store);
+  assert.equal((await run('settings')).canSetup,true);
+  assert.equal((await run('settings')).delegated,true);
+  assert.equal((await run('settings')).owner,staff.email);
+  for(const change of [{email_verified:false},{firebase:{}},{email:alice.email},{uid:alice.uid}])
+    await forbid(run('pair',folder,teacher,{...verified,...change}));
+  for(const change of [{role:'student'},{username:'different'},{status:'suspended'}])
+    await forbid(run('pair',folder,{...teacher,...change}));
+  const {code,owner}=await run('pair',folder);
+  assert.equal(owner,staff.email);
+  await bridge('connect',{code,reader:4});
+  await bridge('poll',{reader:4});
+  await run('retry');
+  await run('options',folder);
+  assert.equal((await call('drive/settings')).canSetup,true);
+  assert.equal((await run('settings')).connected,true);
+  await forbid(bridge('poll',{owner:teacher.email}));
+  data.accounts.teacher.status='suspended';
+  await forbid(bridge('poll',{reader:4}));
+});

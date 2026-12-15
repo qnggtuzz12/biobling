@@ -10,8 +10,14 @@ const invalid='Không có quyền kết nối Google Drive.';
 const uuid=x=>typeof x==='string'&&/^[a-f0-9-]{36}$/.test(x);
 const fileId=x=>{requireValue(typeof x==='string'&&/^[\w-]{10,180}$/.test(x),'Mã tệp Drive không hợp lệ.');return x;};
 const validEmail=x=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x);
-export const driveOwner=(user,identity,env)=>admin(user)&&!!ownerAddress(env)&&user.uid===identity.uid&&
-  email(identity.email)===ownerAddress(env)&&email(user.email)===ownerAddress(env);
+const handle=value=>email(value).replace(/^@/,'');
+function driveManager(user,env){
+  const address=email(env.BIOBLING_DRIVE_MANAGER_EMAIL),name=handle(env.BIOBLING_DRIVE_MANAGER_USERNAME);
+  return !!address&&!!name&&!!user?.uid&&admin(user)&&email(user.email)===address&&handle(user.username)===name;
+}
+export const driveOwner=(user,identity,env)=>admin(user)&&!!ownerAddress(env)&&!!identity?.uid&&user.uid===identity.uid&&
+  email(identity.email)===email(user.email)&&(email(user.email)===ownerAddress(env)||
+    (identity.email_verified===true&&identity.firebase?.sign_in_provider==='google.com'&&driveManager(user,env)));
 const cfgPath='drive/setup';
 const jobsPath='drive/jobs';
 const ledgerPath='drive/videos';
@@ -40,7 +46,7 @@ async function status(store,env,user,identity){
   const [jobs,videos,sources,grants]=await Promise.all([store.get(jobsPath),store.get(ledgerPath),store.get('drive/sources'),store.get('drive/accessState')]);
   const [accounts,classes]=await Promise.all([store.get('accounts'),store.get('catalog/classes')]);
   const failed=[...list(jobs),...list(videos),...list(grants)].filter(x=>x.error);
-  return {...base,owner:ownerAddress(env),folders:cfg.folders||null,waiting:!!cfg.next,
+  return {...base,delegated:email(user.email)!==ownerAddress(env),owner:ownerAddress(env),folders:cfg.folders||null,waiting:!!cfg.next,
     sources:list(sources).map(s=>sourceOverview(s,grants,accounts,classes)),folderAcl:cfg.folderAcl===true&&cfg.owner===ownerAddress(env),accessReader:!!cfg.accessReader&&cfg.owner===ownerAddress(env),linked:!!cfg.hash&&cfg.owner===ownerAddress(env),
     accessFiles:list(grants).filter(v=>!v.isFolder&&!v.error&&v.active).length,folderReader:cfg.folderReader===true,sourceHint:env.BIOBLING_DRIVE_SOURCE||'',gradeTenHint:env.BIOBLING_DRIVE_GRADE_TEN||'',
     error:cfg.error||'',saved:cfg.saved||0,pending:list(jobs).filter(x=>x.ready).length,
@@ -234,6 +240,10 @@ export async function driveBridge(body,token,env,store){
   if(body.op==='connect'){
     requireValue(typeof body.code==='string'&&body.code.length===72,invalid,403);
     const pairing=await contentVersion(body.code);
+    const pending=await store.get(cfgPath);
+    requireValue(pending?.pair?.hash===pairing&&pending.pair.until>now,invalid,403);
+    const author=await store.get('accounts/'+id(pending.pair.adminId));
+    requireValue(admin(author)&&author.uid===pending.pair.uid&&(email(author.email)===owner||driveManager(author,env)),invalid,403);
     await store.transaction(cfgPath,c=>{
       requireValue(c?.pair?.hash===pairing&&c.pair.until>now,invalid,403);
       const directories=c.pair.options.foldersOnly?c.folders:c.pair.options;
@@ -243,7 +253,7 @@ export async function driveBridge(body,token,env,store){
   const cfg=await store.get(cfgPath);
   requireValue(cfg?.hash===hash&&cfg.owner===owner,invalid,403);
   const activeOwner=await store.get('accounts/'+id(cfg.adminId));
-  requireValue(admin(activeOwner)&&activeOwner.uid===cfg.uid&&email(activeOwner.email)===owner,invalid,403);
+  requireValue(admin(activeOwner)&&activeOwner.uid===cfg.uid&&(email(activeOwner.email)===owner||driveManager(activeOwner,env)),invalid,403);
   if(body.op==='access')return accessReceipt(store,body,now);
   if(body.op==='scan')return importClass(store,body,cfg,now,sourceId);
   if(body.op==='poll'){
@@ -310,6 +320,7 @@ async function accessWork(store,now,folderAcl,env){
     const confirmed=current.filter(address=>seen.has(address)).length;
     console.log('BB_DRIVE_STATUS acl='+Number(folderAcl)+',enabled='+Number(!!watched.folderAccess)+
       ',users='+current.length+',confirmed='+confirmed+',failed='+Number(!!grant?.error)+
+      ',manager='+Number(list(accounts).some(u=>driveManager(u,env)))+
       ',age='+(grant?.checked?Math.floor((now-grant.checked)/60000):-1));
   }
   const wanted=new Map();

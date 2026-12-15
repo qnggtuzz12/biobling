@@ -54,7 +54,7 @@ window.BioDrive=(()=>{
       (item?.driveKey?'Video được cấp quyền theo lớp. Thay liên kết để tạo bản sao mới. ':
       convert?'Giữ nguyên liên kết và bỏ trống ô bên dưới để tiếp tục cách chia sẻ cũ. ':
       'Video được sao lưu riêng và cấp quyền xem theo lớp. ')+
-      'Dùng video Drive do bạn sở hữu. '+(cfg.canSetup?'Để tệp gốc ở chế độ Bị hạn chế.':'Cho '+cfg.contact+' xem và sao chép tệp gốc.'):
+      'Dùng video Drive do bạn sở hữu. '+(cfg.canSetup&&!cfg.delegated?'Để tệp gốc ở chế độ Bị hạn chế.':'Cho '+cfg.contact+' xem và sao chép tệp gốc.'):
       'Khi đăng bản đọc mới, tệp PDF sẽ được sao lưu vào Drive riêng của quản trị viên.';
   }
   function folder(value){
@@ -378,7 +378,7 @@ window.BioDrive=(()=>{
   }
   function display(c,fill){
     displaySources(c);
-    $('bbDriveOwner').textContent=c.owner;
+    $('bbDriveOwner').textContent=c.delegated?'Quản lý Drive của '+c.owner:c.owner;
     const delayed=c.connected&&Date.now()-c.lastSeen>6*60000;
     $('bbDriveStatus').textContent=!c.connected?'Chưa kết nối':delayed?'Chưa nhận tín hiệu gần đây':c.waiting?'Đang xác minh thư mục mới':'Đã kết nối';
     $('bbDriveStats').textContent=c.connected?
