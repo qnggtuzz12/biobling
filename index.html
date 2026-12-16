@@ -4517,6 +4517,16 @@
 
     function setElText(id, text) { const el = document.getElementById(id); if (el) el.textContent = text; }
     function escapeHTML(str) { return String(str??'').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]); }
+
+    // Avoid tearing down a focused class button, quick selector or add button.
+    const toolbarViews = new WeakMap();
+    function setStableToolbar(node, html) {
+      if (!node) return;
+      const first = node.firstElementChild;
+      if (first ? toolbarViews.get(first) === html : !html) return;
+      node.innerHTML = html;
+      if (node.firstElementChild) toolbarViews.set(node.firstElementChild, html);
+    }
     
     // Tương thích dữ liệu cũ classId/targetClassId và dữ liệu mới classIds/targetClassIds.
     // A new snapshot replaces entire arrays. Index each one once without retaining old snapshots.
@@ -8590,11 +8600,14 @@
       if (!deadline) return '';
       const d = new Date(deadline);
       if (Number.isNaN(d.getTime())) return '';
-      return d.toLocaleString('vi-VN', {
+      deadlineFormatter ??= new Intl.DateTimeFormat('vi-VN', {
         hour: '2-digit', minute: '2-digit',
         day: '2-digit', month: '2-digit', year: 'numeric'
       });
+      return deadlineFormatter.format(d);
     }
+    // One formatter for a whole list instead of resolving the locale per row.
+    let deadlineFormatter;
 
     function getDeadlineBadgeHTML(deadline) {
       if (!deadline) return '';
@@ -8750,16 +8763,6 @@
       return counts;
     }
 
-    // Avoid tearing down a focused class button, quick selector or add button.
-    const memberToolbarViews = new WeakMap();
-    function setMemberToolbar(node, html) {
-      if (!node) return;
-      const first = node.firstElementChild;
-      if (first ? memberToolbarViews.get(first) === html : !html) return;
-      node.innerHTML = html;
-      if (node.firstElementChild) memberToolbarViews.set(node.firstElementChild, html);
-    }
-
     function renderMemberClassButtons(counts) {
       const bar = document.getElementById('memberClassButtonsBar');
       if (!bar) return;
@@ -8806,7 +8809,7 @@
         }).join('');
       }
 
-      setMemberToolbar(bar, buttonsHtml);
+      setStableToolbar(bar, buttonsHtml);
     }
 
     function initMyClassView() {
@@ -8821,7 +8824,7 @@
 
       if (isAdmin) {
         selectorWrap.style.display = 'flex';
-        setMemberToolbar(selector, `<option value="">-- Chọn lớp để quản lý --</option>` +
+        setStableToolbar(selector, `<option value="">-- Chọn lớp để quản lý --</option>` +
           classDatabase.map(c => `<option value="${escapeHTML(c.id)}">🏫 ${escapeHTML(c.name)} (${counts.get(String(c.id)) || 0} HV)</option>`).join('') +
           `<option value="unassigned">⏳ Học viên chưa xếp lớp (${counts.get('unassigned') || 0})</option>` +
           `<option value="all_users">👥 Toàn bộ tài khoản (${userDatabase.length})</option>`);
@@ -8878,7 +8881,7 @@
       }
 
       const targetClass = classDatabase.find(c => String(c.id) === currentClassViewId);
-      setMemberToolbar(headerActions, isAdmin && targetClass ? `
+      setStableToolbar(headerActions, isAdmin && targetClass ? `
             <button type="button" id="btnOpenAddMemberModal" class="primary" style="padding:7px 13px; font-size:12px;" onclick="openAssignMemberModal('${escapeHTML(targetClass.id)}')">
               <i class="fa-solid fa-user-plus"></i> Thêm học viên vào lớp này
             </button>
@@ -9270,15 +9273,15 @@
       const fnName = mediaType === 'drive_video' ? 'selectVideoClassFilter' : 'selectDocClassFilter';
       const unitLabel = mediaType === 'drive_video' ? 'video' : 'tài liệu';
 
-      bar.innerHTML = accessible.map(c => {
+      setStableToolbar(bar, accessible.map(c => {
         const cid = String(c.id);
         const active = cid === String(selectedClassId);
         const cnt = currentUser?.role==='admin'?countMediaForClass(cid,mediaType):0;
-        return `<button type="button" class="class-chip-btn ${active ? 'active' : ''}" onclick="${fnName}('${escapeHTML(cid)}')">
+        return `<button type="button" class="class-chip-btn ${active ? 'active' : ''}" data-class-id="${escapeHTML(cid)}" onclick="${fnName}(this.dataset.classId)">
           <span>🏫 ${escapeHTML(c.name)}</span>
           ${currentUser?.role === 'admin' ? `<span class="chip-count">${cnt} ${unitLabel}</span>` : ''}
         </button>`;
-      }).join('');
+      }).join(''));
 
       return selectedClassId;
     }
@@ -9323,9 +9326,9 @@
       else currentDocFilter = chosen;
       const update = type === 'video' ? 'initVideosView' : 'initDocumentsView';
       const curr = type === 'video' ? 'currentVidFilter' : 'currentDocFilter';
-      el.innerHTML = !sessions.length ? '' : `<button class="pill ${chosen === 'all' ? 'active' : ''}" onclick="${curr}='all';${update}();">Tất cả buổi của lớp (${items.length})</button>` + sessions.map(s => {
-        return `<button class="pill ${chosen === s.id ? 'active' : ''}" onclick="${curr}='${escapeHTML(s.id)}';${update}();">${escapeHTML(s.title)}</button>`;
-      }).join('');
+      setStableToolbar(el, !sessions.length ? '' : `<button class="pill ${chosen === 'all' ? 'active' : ''}" onclick="${curr}='all';${update}();">Tất cả buổi của lớp (${items.length})</button>` + sessions.map(s => {
+        return `<button class="pill ${chosen === s.id ? 'active' : ''}" data-session-id="${escapeHTML(s.id)}" onclick="${curr}=this.dataset.sessionId;${update}();">${escapeHTML(s.title)}</button>`;
+      }).join(''));
     }
 
     let commentVideoId=null,videoCommentRead=null,lastCommentsRead=0;
@@ -9471,12 +9474,28 @@
         BioDrive.play(v,currentVideoSource);
       };
       loadVid(filtered.find(v=>String(v.id)===commentVideoId)||filtered[0]);
+      // Playback, permission checks and comments above always use the current catalog.
+      // Reuse only the visible playlist labels, never a stale URL or a Drive grant.
+      const oldCards=mediaViews.get(playlist)?.cards;
       if(reuseMediaView(playlist,currentVidClassFilter,currentVidFilter)&&playlist.querySelector('.playlist-item'))return;
-      playlist.innerHTML = filtered.map(v => `<div class="playlist-item" style="padding:12px;border:1px solid #e7eee9;background:#fbfdfb;border-radius:12px;cursor:pointer;" data-video-id="${escapeHTML(v.id)}" onclick="loadDriveVideoPlayer(this.dataset.videoId)">
-        <div><span class="tag session-badge" style="font-size:9.5px;">${escapeHTML(sessionTitleForMedia(v, selectedClassId))}</span></div>
-        <b style="font-size:13px;display:block;margin-top:4px;color:#183d2e;">${escapeHTML(v.title)}</b>
-        ${v.deadline ? `<div style="font-size:10px;color:#b45309;margin-top:5px;">⏰ ${escapeHTML(formatDeadline(v.deadline))}</div>` : ''}</div>`).join('');
+      const view=mediaViews.get(playlist),cards=view.cards=new Map(),fresh=[];
+      for(const video of filtered){
+        const id=String(video.id),session=sessionTitleForMedia(video,selectedClassId);
+        if(cards.has(id))continue;
+        const fields=[session,video.title,video.deadline],previous=oldCards?.get(id);
+        if(previous?.node.parentNode===playlist&&fields.every((v,i)=>v===previous.fields[i])){
+          cards.set(id,previous);
+          continue;
+        }
+        cards.set(id,{fields});
+        fresh.push(`<div class="playlist-item" style="padding:12px;border:1px solid #e7eee9;background:#fbfdfb;border-radius:12px;cursor:pointer;" data-video-id="${escapeHTML(id)}" onclick="loadDriveVideoPlayer(this.dataset.videoId)">
+        <div><span class="tag session-badge" style="font-size:9.5px;">${escapeHTML(session)}</span></div>
+        <b style="font-size:13px;display:block;margin-top:4px;color:#183d2e;">${escapeHTML(video.title)}</b>
+        ${video.deadline ? `<div style="font-size:10px;color:#b45309;margin-top:5px;">⏰ ${escapeHTML(formatDeadline(video.deadline))}</div>` : ''}</div>`);
+      }
+      mountMediaCards(playlist,oldCards,cards,fresh);
       window.loadDriveVideoPlayer=id=>{
+        if(mediaViews.get(playlist)!==view||!cards.has(String(id)))return;
         const item=rowsById(mediaDatabase).get(String(id));
         if(currentUser&&item&&filtered.includes(item)&&canUserAccessMedia(item))loadVid(item);
       };
@@ -9525,6 +9544,7 @@
       const now=Date.now();
       for(const doc of filtered){
         const id=String(doc.id),session=sessionTitleForMedia(doc,selectedClassId);
+        if(cards.has(id))continue;
         const access=doc.documentKey?(doc.allowDownload?'Tải PDF':'Chỉ xem'):doc.folderFormat?doc.folderFormat+' · Drive':'Word / PPTX / PDF';
         const fields=[doc.title,doc.note,session,access,doc.deadline,!!doc.deadline&&now>new Date(doc.deadline).getTime()];
         const previous=oldCards?.get(id);
@@ -9538,6 +9558,10 @@
           ${getDeadlineBadgeHTML(doc.deadline)}<div class="card-foot"><span class="tag status-class">${escapeHTML(access)}</span>
           <button class="primary" style="padding:6px 12px;font-size:11.5px;" data-open-media="${escapeHTML(id)}">👁️ Xem tài liệu</button></div></div>`);
       }
+      mountMediaCards(container,oldCards,cards,fresh);
+    }
+
+    function mountMediaCards(container,oldCards,cards,fresh){
       // Parse new cards in one batch. A full first render still uses one DOM write.
       if(fresh.length===cards.size){
         container.innerHTML=fresh.join('');
