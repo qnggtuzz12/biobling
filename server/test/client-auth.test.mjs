@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {setImmediate as tick} from 'node:timers/promises';
 const source=readFileSync(new URL('../../secure-client.js',import.meta.url),'utf8');
 const MAX_AGE=30*86400*1000;
-function harness(age=0){
+function harness(age=0,origin='https://biobling-api.biobling-secure-api.workers.dev'){
   let now=1805500000000,observer,timerId=0,popupCalls=0,signouts=0;
   const timers=new Map(),events={},persist=[],requests=[],requestBodies=[],errors=[],profiles=[];
   const user={uid:'student',getIdTokenResult:async()=>({token:'signed-token',claims:{auth_time:(1805500000000-age)/1000}})};
@@ -13,7 +13,7 @@ function harness(age=0){
   const firebase={auth:()=>auth};firebase.auth.Auth={Persistence:{LOCAL:'local',SESSION:'session'}};firebase.auth.GoogleAuthProvider=class {};
   const context=vm.createContext({AbortController,firebase,Date:class extends Date{static now(){return now;}},document:{hidden:false,addEventListener:(type,cb)=>{events[type]=cb;}},setTimeout:(cb,delay)=>{timers.set(++timerId,{cb,delay});return timerId;},clearTimeout:id=>timers.delete(id),fetch:async(url,options)=>{requests.push(url);requestBodies.push(JSON.parse(options.body));return {ok:true,json:async()=>({profile:{uid:'student',status:'approved'},users:[],serverTime:now-3600000})};}});
   context.Math=Object.create(Math);context.Math.random=()=>0.5;
-  context.window=context;context.addEventListener=(type,cb)=>{events[type]=cb;};context.BIOBLING_API_URL='https://biobling-api.example.workers.dev';vm.runInContext(source,context);
+  context.window=context;context.addEventListener=(type,cb)=>{events[type]=cb;};context.BIOBLING_API_URL=origin;vm.runInContext(source,context);
   const api=context.BioBling;api.onError=e=>errors.push(e);api.onProfile=p=>profiles.push(p);api.init();
   return {context,api,auth,user,persist,requests,requestBodies,errors,profiles,timers,events,document:context.document,observe:()=>observer(auth.currentUser),advance:ms=>{now+=ms;},get popupCalls(){return popupCalls;},get signouts(){return signouts;}};
 }
@@ -182,7 +182,7 @@ test('API calls keep their initial destination, reject redirects and omit browse
   h.context.BIOBLING_API_URL='https://other.example.workers.dev';
   h.context.fetch=async(url,opts)=>{seen={url,opts};return {ok:true,json:async()=>({})};};
   await h.api.call('/session');
-  assert.equal(seen.url,'https://biobling-api.example.workers.dev/session');
+  assert.equal(seen.url,'https://biobling-api.biobling-secure-api.workers.dev/session');
   assert.equal(seen.opts.redirect,'error');assert.equal(seen.opts.credentials,'omit');
   assert.equal(seen.opts.referrerPolicy,'no-referrer');assert.equal(seen.opts.cache,'no-store');
 });
@@ -256,4 +256,131 @@ test('only an authenticated session triggers the login loader, and failure relea
  await h.api.refresh();
  assert.equal(h.api.profile.uid,'student');
  assert.deepEqual(events,['ready','loading','ready','ready']);
+});
+
+test('the offline deadline clears the workspace without another token read',async()=>{
+  const h=harness(MAX_AGE-1000);await h.observe();
+  let rows,reads=0;
+  h.api.ref('users').on('value',s=>{rows=s.val();});
+  h.context.navigator={onLine:false};
+  h.user.getIdTokenResult=async()=>{reads++;throw Error('Offline');};
+  const deadline=[...h.timers.values()].find(t=>t.delay===1000);
+  h.advance(1001);await deadline.cb();
+  assert.equal(reads,0);assert.equal(rows,null);assert.equal(h.api.profile,null);
+  assert.equal(h.signouts,1);assert.equal(h.timers.size,0);
+});
+test('restoring an expired page offline checks the deadline before polling',async()=>{
+  for(const event of ['visibilitychange','pageshow']){
+    const h=harness(MAX_AGE-4000);await h.observe();
+    h.context.navigator={onLine:false};
+    const before=h.requests.length;
+    h.advance(5000);await h.events[event]({persisted:true});
+    assert.equal(h.api.profile,null);assert.equal(h.requests.length,before);assert.equal(h.signouts,1);
+  }
+});
+test('classroom responses must still be within the session deadline at delivery',async()=>{
+  const h=harness(MAX_AGE-750);await h.observe();
+  let deliver;
+  h.context.fetch=async()=>({ok:true,json:()=>new Promise(resolve=>{deliver=resolve;})});
+  const request=h.api.call('/documents/page');await tick();
+  h.advance(1000);deliver({page:1});
+  await assert.rejects(request,e=>e.status===401);
+  assert.equal(h.api.profile,null);assert.equal(h.signouts,1);
+});
+test('a failed sign-out stays locally locked until deliberate login, even after wake',async()=>{
+  const h=harness();await h.observe();
+  h.auth.signOut=async()=>{throw Error('Storage unavailable');};
+  await assert.rejects(h.api.logout());
+  const before=h.requests.length;
+  await h.events.online();await h.events.visibilitychange();await h.observe();
+  assert.equal(h.api.profile,null);assert.equal(h.timers.size,0);
+  await assert.rejects(h.api.call('/session'));
+  assert.equal(h.requests.length,before);
+  await h.api.login();
+  assert.equal(h.api.profile.uid,'student');assert.equal(h.popupCalls,1);
+});
+test('changing roles resets old data and waits for a complete newly authorized snapshot',async()=>{
+  const h=harness();
+  const initial={uid:'student',id:7,status:'approved',role:'admin'};
+  const next={...initial,role:'student'};
+  let boot=0,finishOld,oldSignal,finishBoot;
+  h.context.fetch=async(url,opts)=>{
+    const reply=value=>({ok:true,json:async()=>value});
+    if(url.endsWith('/bootstrap')){
+      assert.equal(JSON.parse(opts.body).revisions,undefined);
+      if(++boot===1)return reply({profile:initial,media:[{id:'a'}],users:[{id:8}]});
+      return new Promise(resolve=>{finishBoot=()=>resolve(reply({profile:next,media:[{id:'b'}]}));});
+    }
+    if(url.endsWith('/snapshot'))return reply({delta:true,profile:next});
+    oldSignal=opts.signal;
+    return new Promise(resolve=>{finishOld=()=>resolve(reply({page:1}));});
+  };
+  await h.observe();
+  let media,users;
+  h.api.ref('media').on('value',s=>{media=s.val();});
+  h.api.ref('users').on('value',s=>{users=s.val();});
+  assert.equal(media[0].id,'a');assert.equal(users[0].id,8);
+  const old=h.api.call('/documents/page');await tick();
+  const switching=h.api.refresh();await tick();
+  assert.equal(oldSignal.aborted,true);assert.equal(media,null);assert.equal(users,null);
+  finishBoot();await switching;
+  assert.equal(h.api.profile.role,'student');assert.equal(media[0].id,'b');assert.equal(users,null);
+  finishOld();await assert.rejects(old,/Phiên đăng nhập/);
+  assert.equal(boot,2);
+});
+test('changing only a display name or adding a class preserves the session',async()=>{
+  const h=harness();await h.observe();
+  let reads=0;
+  h.context.fetch=async url=>{
+    assert.ok(url.endsWith('/snapshot'));reads++;
+    return {ok:true,json:async()=>({delta:true,profile:{uid:'student',status:'approved',fullName:'Student',classIds:['A','B']}})};
+  };
+  await h.api.refresh();
+  assert.equal(reads,1);assert.equal(h.api.profile.fullName,'Student');assert.equal(h.signouts,0);
+});
+test('an incomplete API configuration stops before a Firebase token is read',async()=>{
+  const h=harness(0,'');let reads=0;
+  h.user.getIdTokenResult=async()=>{reads++;};
+  await h.observe();
+  assert.equal(h.api.profile,null);assert.equal(reads,0);assert.equal(h.requests.length,0);
+  assert.match(h.errors.at(-1).message,/Cấu hình/);
+});
+
+test('a local expiry releases the loading screen even when Firebase sign-out fails',async()=>{
+  const h=harness(MAX_AGE);
+  let ready=0;h.api.onReady=()=>{ready++;};
+  h.auth.signOut=async()=>{throw Error('Storage unavailable');};
+  await h.observe();
+  assert.equal(h.api.profile,null);assert.equal(h.requests.length,0);
+  assert.equal(ready,1);assert.match(h.errors.at(-1).message,/Chưa xác nhận/);
+  await h.events.online();assert.equal(h.requests.length,0);
+});
+test('an account update clears the previous workspace even if the new bootstrap is offline',async()=>{
+  const h=harness();
+  const original={uid:'student',id:7,status:'approved',role:'admin',superAdmin:true};
+  const current={...original,superAdmin:false};
+  let n=0,online=false;
+  h.context.fetch=async url=>{
+    if(url.endsWith('/snapshot'))return {ok:true,json:async()=>({delta:true,profile:current})};
+    if(++n===1)return {ok:true,json:async()=>({profile:original,media:[{id:'a'}]})};
+    if(!online)throw Error('Offline');
+    return {ok:true,json:async()=>({profile:current,media:[{id:'b'}]})};
+  };
+  await h.observe();let rows;
+  h.api.ref('media').on('value',s=>{rows=s.val();});
+  assert.equal(rows[0].id,'a');await h.api.refresh();
+  assert.equal(rows,null);assert.equal(h.api.profile,null);
+  online=true;await h.events.online();
+  assert.equal(rows[0].id,'b');assert.equal(h.api.profile.superAdmin,false);
+});
+test('a late token lookup cannot arm a timer after the workspace has been closed',async()=>{
+  const h=harness();await h.observe();
+  let finish;
+  h.user.getIdTokenResult=()=>new Promise(resolve=>{finish=resolve;});
+  const previous=h.api.call('/session');await tick();
+  h.auth.currentUser=null;await h.observe();
+  const count=h.requests.length;
+  finish({token:'local',claims:{auth_time:1805500000}});
+  await assert.rejects(previous,/Phiên đăng nhập/);
+  assert.equal(h.requests.length,count);assert.equal(h.timers.size,0);
 });

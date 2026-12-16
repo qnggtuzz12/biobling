@@ -32,7 +32,7 @@ async function runCohort(code){
   const firebase={auth:()=>auth};firebase.auth.Auth={Persistence:{LOCAL:'local'}};
   const context={firebase,Math:math,AbortController,document:{hidden:false,addEventListener(){}},
    Date:class extends Date{static now(){return epoch+elapsed;}},
-   BIOBLING_API_URL:'https://load-fixture.workers.dev',
+   BIOBLING_API_URL:'https://biobling-api.biobling-secure-api.workers.dev',
    setTimeout(cb,delay){timers.set(++timerId,{at:elapsed+delay,cb});return timerId;},
    clearTimeout(id){timers.delete(id);},
    async fetch(url,opts){

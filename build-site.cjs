@@ -44,7 +44,35 @@ fs.copyFileSync(path.join(__dirname,'node_modules/pdf-lib/dist/pdf-lib.esm.min.j
 fs.copyFileSync(path.join(__dirname,'node_modules/pdf-lib/LICENSE.md'),path.join(reader,'pdf-lib-LICENSE.txt'));
 const mediaActions=emitAsset(fs.readFileSync(path.join(__dirname,'media-shortcuts.js')),'js');
 html=html.replace('</body>',`<script src="${mediaActions}"></script></body>`);
+// Release pins for the two Firebase compat bundles. Review both SDK URLs and
+// their SHA-384 digests together. Builds never fetch third-party content.
+const sdkPins=new Map([
+  ['https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js',
+    'sha384-vUeQRrZnYEGSJG28QTRheyEPzsOvJZ7eZtcwAXRYwqdXxbds3zzelpA5IkfJst4T'],
+  ['https://www.gstatic.com/firebasejs/13.4.0/firebase-auth-compat.js',
+    'sha384-8vGoPNF0eSBQDVwYPTtpMBKGLPlwt3i4Fcm0S2n/yBS9Hm/K73f8BEbq5QVm8LGu']
+]);
+function integrityHtml(page){
+  const pending=new Map(sdkPins);
+  const secured=page.replace(/<script\b([^>]*)>/gi,(_,attributes)=>{
+    const tag=/^\s+src="([^"]+)"(\s+defer)?\s*$/.exec(attributes);
+    if(!tag)throw Error('Expected a reviewed external script with src');
+    const src=tag[1];
+    let integrity=pending.get(src);
+    if(integrity)pending.delete(src);
+    else {
+      if(src!=='secure-config.js'&&!/^\/assets\/[0-9a-f]{20}\.js$/.test(src))
+        throw Error('Unknown script dependency: '+src);
+      const bytes=fs.readFileSync(path.join(out,src));
+      integrity='sha384-'+crypto.createHash('sha384').update(bytes).digest('base64');
+    }
+    return '<script'+attributes+' integrity="'+integrity+'"'+(sdkPins.has(src)?' crossorigin="anonymous"':'')+'>';
+  });
+  if(pending.size)throw Error('Missing a pinned Firebase script');
+  return secured;
+}
 require('./build-startup.cjs')(html,out,emitAsset).then(html=>{
+  html=integrityHtml(html);
   fs.writeFileSync(path.join(out,'index.html'),html);
   // The temporary preview URL now uses the exact production application.
   fs.writeFileSync(path.join(out,'security-preview.html'),html);

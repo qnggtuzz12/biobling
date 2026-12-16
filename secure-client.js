@@ -1,7 +1,7 @@
 /* All database access goes through the authenticated API. Firebase client Rules stay deny-all. */
 window.BioBling = (() => {
   let auth, profile, data = {}, timer, loading, epoch=0, draftTimer, draftPromise=Promise.resolve(), loginPromise;
-  let persistenceReady=false, persistenceError, expiryTimer, snapshotReceivedAt=0;
+  let persistenceReady=false, persistenceError, expiryTimer, expiresAt=0, lockedUser=null, snapshotReceivedAt=0;
   let submissionVersion=0,draftVersion=0,logoutPromise=null,logoutUser=null;
   let revisions={},needsBootstrap=false,lastPresenceAt=null;const requests=new Set();
   const PRESENCE_INTERVAL=36000,RECENT_SNAPSHOT=5000;
@@ -25,35 +25,67 @@ window.BioBling = (() => {
     persistenceReady=false;persistenceError=null;
     return auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).then(()=>{persistenceReady=true;},e=>{persistenceError=e;});
   }
+  const locked=()=>!!lockedUser&&lockedUser===auth?.currentUser;
+  const elapsed=()=>expiresAt>0&&Date.now()>=expiresAt;
   async function expireSession(user,message=expiredMessage){
-    if(auth.currentUser!==user)return;
-    clear();await auth.signOut();BioBling.onError?.(Object.assign(Error(message),{userMessage:message}));
+    if(!user||auth.currentUser!==user||locked())return;
+    lockedUser=user;
+    clear();
+    try{await auth.signOut();}
+    catch{
+      message+=' Chưa xác nhận được đăng xuất trên trình duyệt này.';
+      if(auth.currentUser===user)BioBling.onReady?.();
+    }
+    if(!auth.currentUser||auth.currentUser===user)BioBling.onError?.(Object.assign(Error(message),{userMessage:message}));
+  }
+  function armExpiry(user){
+    clearTimeout(expiryTimer);
+    const when=epoch;
+    // Expiry is local once Firebase has supplied the original sign-in time.
+    // It must not wait for a token refresh, the network, or another API call.
+    expiryTimer=setTimeout(()=>{
+      if(when!==epoch||auth.currentUser!==user||locked())return;
+      if(elapsed())return expireSession(user);
+      armExpiry(user);
+    },Math.min(Math.max(0,expiresAt-Date.now()),300000));
+  }
+  async function rejectExpired(user){
+    await expireSession(user);
+    throw Object.assign(Error(expiredMessage),{status:401,reported:true});
   }
   async function sessionToken(user){
+    const tokenEpoch=epoch;
+    if(elapsed())return rejectExpired(user);
     const token=await user.getIdTokenResult();
-    if(auth.currentUser!==user)throw Error('Phiên đăng nhập đã thay đổi.');
-    const signedInAt=token.claims.auth_time;
-    const remaining=Number.isFinite(signedInAt)?signedInAt*1000+SESSION_MAX_AGE_MS-Date.now():0;
-    if(remaining<=0){await expireSession(user);throw Object.assign(Error(expiredMessage),{status:401,reported:true});}
-    clearTimeout(expiryTimer);
-    // Recheck after wake-up and cap the timeout below the browser's integer limit.
-    expiryTimer=setTimeout(()=>sessionToken(user).catch(e=>{if(!e.reported&&auth.currentUser===user)BioBling.onError?.(e);}),Math.min(remaining,300000));
+    if(tokenEpoch!==epoch||auth.currentUser!==user||locked())throw Error('Phiên đăng nhập đã thay đổi.');
+    const signedInAt=token.claims?.auth_time;
+    const deadline=Number.isFinite(signedInAt)?signedInAt*1000+SESSION_MAX_AGE_MS:0;
+    if(!Number.isFinite(deadline)||deadline<=Date.now()||elapsed())return rejectExpired(user);
+    expiresAt=expiresAt?Math.min(expiresAt,deadline):deadline;
+    armExpiry(user);
     return token.token;
   }
   const listeners=new Map();
   const clone=x=>JSON.parse(JSON.stringify(x??null));
   const configuredApi=window.BIOBLING_API_URL;
-  function apiBase(){const value=configuredApi;if(!/^https:\/\/[a-z0-9.-]+\.workers\.dev$/.test(value||''))throw Error('Hệ thống đang bảo trì.');return value;}
+  const trustedApi='https://biobling-api.biobling-secure-api.workers.dev';
+  function apiUrl(path){
+    // Configuration and redirects must never choose the bearer token's origin.
+    if(configuredApi!==trustedApi||typeof path!=='string'||!/^\/[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/.test(path))
+      throw Error('Cấu hình kết nối chưa hợp lệ. Vui lòng tải lại trang.');
+    return trustedApi+path;
+  }
   async function call(path,body={},options={}) {
     if(logoutPromise&&logoutUser===auth?.currentUser)throw Error('Đang đăng xuất.');
-    if(!auth?.currentUser)throw Error('Hãy đăng nhập để tiếp tục.');
+    if(!auth?.currentUser||locked())throw Error('Hãy đăng nhập để tiếp tục.');
+    const url=apiUrl(path);
     const user=auth.currentUser,currentEpoch=epoch,token=await sessionToken(user);
     if(currentEpoch!==epoch||auth.currentUser!==user)throw Error('Phiên đăng nhập đã thay đổi.');
     const controller=new AbortController(),abort=()=>controller.abort();let timedOut=false;
     requests.add(controller);options.signal?.addEventListener('abort',abort,{once:true});if(options.signal?.aborted)abort();
     const timeout=setTimeout(()=>{timedOut=true;controller.abort();},path==='/documents/publish'||path==='/drive/part'?100000:path==='/exam/regrade'||path.startsWith('/documents/')?60000:20000);
     try{
-      const response=await fetch(apiBase()+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body),cache:'no-store',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
+      const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body),cache:'no-store',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
       let result;
       try{result=await response.json();}
       catch(error){
@@ -61,6 +93,7 @@ window.BioBling = (() => {
         result={};
       }
       if(currentEpoch!==epoch||auth.currentUser!==user)throw Error('Phiên đăng nhập đã thay đổi.');
+      if(elapsed())return rejectExpired(user);
       if(!response.ok){const e=Error(result.error||'Không thể kết nối máy chủ.');e.status=response.status;if(e.status===401){await expireSession(user,'Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập Google lại.');e.reported=true;}throw e;}return result;
     }catch(error){if(timedOut)throw Error('Kết nối chậm hoặc bị gián đoạn. Vui lòng thử lại.');throw error;}
     finally{clearTimeout(timeout);requests.delete(controller);options.signal?.removeEventListener('abort',abort);}
@@ -73,7 +106,7 @@ window.BioBling = (() => {
     }
   }
   function clear(){
-    hiddenVersion++;hiddenPending.clear();snapshotReceivedAt=0;lastPresenceAt=null;
+    hiddenVersion++;hiddenPending.clear();snapshotReceivedAt=0;lastPresenceAt=null;expiresAt=0;
     data={};revisions={};profile=null;needsBootstrap=false;epoch++;loading=null;draftPromise=Promise.resolve();
     for(const request of requests)request.abort();
     requests.clear();clearTimeout(timer);clearTimeout(expiryTimer);clearTimeout(draftTimer);
@@ -84,8 +117,16 @@ window.BioBling = (() => {
     revisions=nextRevisions||{};
     return {next:delta?{...data,...values}:values,changed:delta?new Set(Object.keys(values)):null};
   }
+  function validateProfile(value,user){
+    if(!user?.uid||value?.uid!==user.uid)throw Error('Phiên đăng nhập không khớp.');
+  }
+  function roleChanged(before,after){
+    return before?.status==='approved'&&(after.status!=='approved'||before.role!==after.role||
+      before.id!==after.id||!!before.superAdmin!==!!after.superAdmin);
+  }
   async function refresh(options={}){
-    if(!auth?.currentUser||logoutPromise)return;
+    if(!auth?.currentUser||locked()||logoutPromise)return;
+    if(elapsed())return expireSession(auth.currentUser);
     if(loading){
       const waitingEpoch=epoch;
       return options.after?loading.then(()=>waitingEpoch===epoch?refresh():undefined):loading;
@@ -95,14 +136,27 @@ window.BioBling = (() => {
     const request=(async()=>{try{
       if(profile?.status!=='approved'){
         const session=await call('/session');if(currentEpoch!==epoch)return;
-        if(session.profile?.status!=='approved'){
+        validateProfile(session.profile,auth.currentUser);
+        if(session.profile.status!=='approved'){
           profile=session.profile;BioBling.onProfile?.(profile);return;
         }
       }
       const sentAt=Date.now(),active=duePresence(sentAt);
       const result=await call('/snapshot',{active,delta:true,revisions});if(currentEpoch!==epoch)return;
-      if(result.profile&&result.profile.uid!==auth.currentUser?.uid){
-        clear();schedule();throw Error('Tài khoản đã thay đổi. Vui lòng đăng nhập lại.');
+      // A delta may omit an unchanged profile. Never carry a previous role's
+      // listeners, cached sections, or in-flight responses into a different role.
+      if(!result.delta||Object.hasOwn(result,'profile')){
+        try{validateProfile(result.profile,auth.currentUser);}
+        catch(error){clear();schedule();throw error;}
+        if(roleChanged(profile,result.profile)){
+          const user=auth.currentUser;
+          clear();
+          if(result.profile.status!=='approved'){
+            profile=result.profile;BioBling.onProfile?.(profile);schedule();return;
+          }
+          needsBootstrap=true;
+          return bootstrap(user);
+        }
       }
       const {next,changed}=unpackSnapshot(result);
       if(submissionsAtStart!==submissionVersion){
@@ -124,7 +178,9 @@ window.BioBling = (() => {
         const deniedEpoch=epoch;
         try{
           const s=await call('/session');
-          if(deniedEpoch===epoch&&s.profile?.status!=='approved'){
+          if(deniedEpoch!==epoch)return;
+          validateProfile(s.profile,auth.currentUser);
+          if(s.profile.status!=='approved'){
             profile=s.profile;BioBling.onProfile?.(profile);
           }
         }catch(error){
@@ -136,7 +192,7 @@ window.BioBling = (() => {
   }
   function schedule(){
     clearTimeout(timer);
-    if(!auth?.currentUser||logoutPromise)return;
+    if(!auth?.currentUser||locked()||logoutPromise)return;
     const scheduledEpoch=epoch;
     // Spread regular reads when a class opens the app together. Do not delay
     // the initial load, manual refreshes, or the dedicated exam/proctor calls.
@@ -156,8 +212,9 @@ window.BioBling = (() => {
         const sentAt=Date.now(),active=duePresence(sentAt);
         const result=await call('/bootstrap',{active,delta:true});
         if(!valid())return;
-        if(result.profile?.uid!==user.uid)throw Error('Phiên đăng nhập không khớp.');
-        data=unpackSnapshot(result).next;profile=data.profile;needsBootstrap=false;
+        validateProfile(result.profile,user);
+        data=result.profile.status==='approved'?unpackSnapshot(result).next:{profile:result.profile};
+        profile=data.profile;needsBootstrap=false;
         snapshotReceivedAt=Date.now();
         if(active&&profile?.status==='approved')lastPresenceAt=sentAt;
         BioBling.onProfile?.(profile);notify(true);
@@ -171,7 +228,13 @@ window.BioBling = (() => {
     loading=request;
     return request;
   }
-  async function mutate(path,body){const currentEpoch=epoch,r=await call(path,body);if(currentEpoch!==epoch)throw Error('Phiên đăng nhập đã thay đổi.');await refresh({after:true});return r;}
+  async function mutate(path,body){
+    const currentEpoch=epoch,r=await call(path,body);
+    if(currentEpoch!==epoch)throw Error('Phiên đăng nhập đã thay đổi.');
+    await refresh({after:true});
+    if(currentEpoch!==epoch)throw Error('Phiên đăng nhập đã thay đổi.');
+    return r;
+  }
   function splitLive(p){const key=p.split('/')[1],match=/^(\d+)_(.+)$/.exec(key||'');if(!match)throw Error('Lượt thi không hợp lệ.');return {userId:match[1],examCode:match[2]};}
   function ref(path){
     const p=normalized(path);return {
@@ -227,13 +290,19 @@ window.BioBling = (() => {
     isOnline(status){const now=Number(data.serverTime)+Math.max(0,Date.now()-snapshotReceivedAt);return status?.state==='online'&&Number.isFinite(status.lastChanged)&&now>=status.lastChanged&&now-status.lastChanged<90000;},
     init(){
       auth=firebase.auth();preparePersistence();auth.onAuthStateChanged(async user=>{
-        clear();if(!user){BioBling.onReady?.();return;}
+        clear();
+        if(!user||user!==lockedUser)lockedUser=null;
+        if(!user||locked()){BioBling.onReady?.();return;}
         BioBling.onSessionLoading?.();
         needsBootstrap=true;await bootstrap(user);
       });
-      const wake=()=>{if(!document.hidden&&window.navigator?.onLine!==false)return refresh();};
+      const wake=()=>{
+        if(elapsed())return expireSession(auth.currentUser);
+        if(!document.hidden&&window.navigator?.onLine!==false)return refresh();
+      };
       document.addEventListener('visibilitychange',wake);
       window.addEventListener?.('online',wake);
+      window.addEventListener?.('pageshow',event=>{if(event.persisted)return wake();});
     },
     async login(){
       if(logoutPromise)throw {userMessage:'Đang đăng xuất. Hãy chờ giây lát rồi thử lại.'};
@@ -241,8 +310,17 @@ window.BioBling = (() => {
       if(!persistenceReady){if(persistenceError){const error=persistenceError;preparePersistence();throw error;}throw {userMessage:'Đang chuẩn bị đăng nhập. Bạn bấm lại sau giây lát nhé.'};}
       // Open directly in the click handler: no persistence await before the popup.
       loginPromise=auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
-      try{return await loginPromise;}catch(e){
-        if(e.code==='auth/popup-closed-by-user'&&auth.currentUser){await sessionToken(auth.currentUser);await refresh();return {user:auth.currentUser};}
+      try{
+        const result=await loginPromise;
+        // Firebase need not fire an auth-state event when the same UID
+        // explicitly signs in again after a failed local sign-out.
+        if(locked()&&result?.user===auth.currentUser){
+          lockedUser=null;clear();needsBootstrap=true;
+          await bootstrap(result.user);
+        }
+        return result;
+      }catch(e){
+        if(e.code==='auth/popup-closed-by-user'&&auth.currentUser&&!locked()){await sessionToken(auth.currentUser);await refresh();return {user:auth.currentUser};}
         throw e;
       }finally{loginPromise=null;}
     },
@@ -257,7 +335,13 @@ window.BioBling = (() => {
       logoutPromise=(async()=>{
         try{
           await Promise.race([offline,new Promise(resolve=>{timeout=setTimeout(resolve,650);})]);
-          if(user===auth.currentUser)await auth.signOut();
+          if(user===auth.currentUser){
+            try{await auth.signOut();}
+            catch(error){
+              if(user&&user===auth.currentUser){lockedUser=user;clear();}
+              throw error;
+            }
+          }
         }finally{clearTimeout(timeout);logoutPromise=null;logoutUser=null;}
       })();
       return logoutPromise;
