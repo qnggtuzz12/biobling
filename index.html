@@ -8738,7 +8738,29 @@
       renderClassMembersView(currentClassViewId);
     }
 
-    function renderMemberClassButtons() {
+    // Count each valid enrollment once; a member can be in several classes.
+    function memberCountsByClass() {
+      const counts = new Map();
+      for (const user of userDatabase) {
+        if (!user || user.role === 'admin') continue;
+        const ids = getUserEnrolledClassIds(user);
+        if (!ids.length) ids.push('unassigned');
+        for (const id of ids) counts.set(id, (counts.get(id) || 0) + 1);
+      }
+      return counts;
+    }
+
+    // Avoid tearing down a focused class button, quick selector or add button.
+    const memberToolbarViews = new WeakMap();
+    function setMemberToolbar(node, html) {
+      if (!node) return;
+      const first = node.firstElementChild;
+      if (first ? memberToolbarViews.get(first) === html : !html) return;
+      node.innerHTML = html;
+      if (node.firstElementChild) memberToolbarViews.set(node.firstElementChild, html);
+    }
+
+    function renderMemberClassButtons(counts) {
       const bar = document.getElementById('memberClassButtonsBar');
       if (!bar) return;
       const isAdmin = currentUser && currentUser.role === 'admin';
@@ -8754,14 +8776,14 @@
         buttonsHtml += accessible.map(c => {
           const cid = String(c.id);
           const active = String(currentClassViewId) === cid;
-          const cnt = countStudentsInClass(cid);
+          const cnt = counts.get(cid) || 0;
           return `<button type="button" class="class-chip-btn ${active ? 'active' : ''}" onclick="renderClassMembersView('${escapeHTML(cid)}')">
             <span>🏫 ${escapeHTML(c.name)}</span>
             <span class="chip-count">${cnt} HV</span>
           </button>`;
         }).join('');
 
-        const unassignedCnt = countStudentsInClass('unassigned');
+        const unassignedCnt = counts.get('unassigned') || 0;
         buttonsHtml += `<button type="button" class="class-chip-btn ${currentClassViewId === 'unassigned' ? 'active' : ''}" onclick="renderClassMembersView('unassigned')">
           <span>⏳ Chưa xếp lớp</span>
           <span class="chip-count">${unassignedCnt}</span>
@@ -8776,7 +8798,7 @@
         buttonsHtml = accessible.map(c => {
           const cid = String(c.id);
           const active = String(currentClassViewId) === cid;
-          const cnt = countStudentsInClass(cid);
+          const cnt = counts.get(cid) || 0;
           return `<button type="button" class="class-chip-btn ${active ? 'active' : ''}" onclick="renderClassMembersView('${escapeHTML(cid)}')">
             <span>🏫 ${escapeHTML(c.name)}</span>
             <span class="chip-count">${cnt} thành viên</span>
@@ -8784,11 +8806,12 @@
         }).join('');
       }
 
-      bar.innerHTML = buttonsHtml;
+      setMemberToolbar(bar, buttonsHtml);
     }
 
     function initMyClassView() {
       const isAdmin = currentUser && currentUser.role === 'admin';
+      const counts = memberCountsByClass();
       const selectorWrap = document.getElementById('adminClassSelectorWrap');
       const selector = document.getElementById('adminSelectClassView');
       const accessible = getUserAccessibleClasses();
@@ -8798,10 +8821,10 @@
 
       if (isAdmin) {
         selectorWrap.style.display = 'flex';
-        selector.innerHTML = `<option value="">-- Chọn lớp để quản lý --</option>` +
-          classDatabase.map(c => `<option value="${escapeHTML(c.id)}">🏫 ${escapeHTML(c.name)} (${countStudentsInClass(c.id)} HV)</option>`).join('') +
-          `<option value="unassigned">⏳ Học viên chưa xếp lớp (${countStudentsInClass('unassigned')})</option>` +
-          `<option value="all_users">👥 Toàn bộ tài khoản (${userDatabase.length})</option>`;
+        setMemberToolbar(selector, `<option value="">-- Chọn lớp để quản lý --</option>` +
+          classDatabase.map(c => `<option value="${escapeHTML(c.id)}">🏫 ${escapeHTML(c.name)} (${counts.get(String(c.id)) || 0} HV)</option>`).join('') +
+          `<option value="unassigned">⏳ Học viên chưa xếp lớp (${counts.get('unassigned') || 0})</option>` +
+          `<option value="all_users">👥 Toàn bộ tài khoản (${userDatabase.length})</option>`);
 
         if (currentClassViewId && [...selector.options].some(o => o.value === currentClassViewId)) {
           selector.value = currentClassViewId;
@@ -8812,7 +8835,7 @@
           currentClassViewId = '';
           selector.value = '';
         }
-        renderClassMembersView(currentClassViewId);
+        renderClassMembersView(currentClassViewId, counts);
       } else {
         selectorWrap.style.display = 'none';
         if (currentClassViewId && !accessible.some(c => String(c.id) === String(currentClassViewId))) {
@@ -8821,11 +8844,16 @@
         if (!currentClassViewId && accessible.length === 1) {
           currentClassViewId = String(accessible[0].id);
         }
-        renderClassMembersView(currentClassViewId);
+        renderClassMembersView(currentClassViewId, counts);
       }
     }
 
-    function renderClassMembersView(classId) {
+    function setMemberHeading(id, text) {
+      const node = document.getElementById(id);
+      if (node && node.textContent !== text) node.textContent = text;
+    }
+
+    function renderClassMembersView(classId, counts = memberCountsByClass()) {
       currentClassViewId = String(classId || '');
       const container = document.getElementById('classMembersGrid');
       const headerActions = document.getElementById('memberHeaderActions');
@@ -8837,7 +8865,7 @@
         selector.value = currentClassViewId;
       }
 
-      renderMemberClassButtons();
+      renderMemberClassButtons(counts);
 
       const isAdmin = currentUser && currentUser.role === 'admin';
       const isMaster = isSuperAdmin();
@@ -8849,12 +8877,17 @@
         if (statusFilter) statusFilter.value = 'all';
       }
 
-      if (headerActions) headerActions.innerHTML = '';
+      const targetClass = classDatabase.find(c => String(c.id) === currentClassViewId);
+      setMemberToolbar(headerActions, isAdmin && targetClass ? `
+            <button type="button" id="btnOpenAddMemberModal" class="primary" style="padding:7px 13px; font-size:12px;" onclick="openAssignMemberModal('${escapeHTML(targetClass.id)}')">
+              <i class="fa-solid fa-user-plus"></i> Thêm học viên vào lớp này
+            </button>
+          ` : '');
 
       if (!isAdmin && !accessible.length) {
         if (secondaryToolbar) secondaryToolbar.style.display = 'none';
-        setElText('myClassPageTitle', 'Lớp Học Của Tôi');
-        setElText('myClassPageSubtitle', 'Bạn chưa được thêm vào lớp học nào.');
+        setMemberHeading('myClassPageTitle', 'Lớp Học Của Tôi');
+        setMemberHeading('myClassPageSubtitle', 'Bạn chưa được thêm vào lớp học nào.');
         container.className = '';
         container.innerHTML = `<div class="notice" style="text-align:center; padding:30px;">Tài khoản của bạn hiện chưa được Giảng viên thêm vào lớp học nào.</div>`;
         return;
@@ -8862,8 +8895,8 @@
 
       if (!currentClassViewId) {
         if (secondaryToolbar) secondaryToolbar.style.display = 'none';
-        setElText('myClassPageTitle', 'Quản Lý Thành Viên Theo Lớp');
-        setElText('myClassPageSubtitle', 'Chọn một lớp học ở bên dưới để xem danh sách học viên hoặc thêm/gỡ thành viên.');
+        setMemberHeading('myClassPageTitle', 'Quản Lý Thành Viên Theo Lớp');
+        setMemberHeading('myClassPageSubtitle', 'Chọn một lớp học ở bên dưới để xem danh sách học viên hoặc thêm/gỡ thành viên.');
         container.className = '';
         container.innerHTML = `
           <div class="empty-class-prompt">
@@ -8878,15 +8911,14 @@
       if (secondaryToolbar) secondaryToolbar.style.display = 'flex';
 
       let members = [];
-      const targetClass = classDatabase.find(c => String(c.id) === currentClassViewId);
 
       if (currentClassViewId === 'all_users' && isAdmin) {
-        setElText('myClassPageTitle', 'Toàn Bộ Tài Khoản Hệ Thống');
-        setElText('myClassPageSubtitle', isMaster ? 'Chế độ Super Admin: Kiểm tra hồ sơ và phân lớp của mọi tài khoản.' : 'Danh sách tổng hợp tất cả tài khoản trong hệ thống BioBling - 2B.');
+        setMemberHeading('myClassPageTitle', 'Toàn Bộ Tài Khoản Hệ Thống');
+        setMemberHeading('myClassPageSubtitle', isMaster ? 'Chế độ Super Admin: Kiểm tra hồ sơ và phân lớp của mọi tài khoản.' : 'Danh sách tổng hợp tất cả tài khoản trong hệ thống BioBling - 2B.');
         members = userDatabase.slice();
       } else if (currentClassViewId === 'unassigned' && isAdmin) {
-        setElText('myClassPageTitle', 'Học Viên Chưa Xếp Lớp');
-        setElText('myClassPageSubtitle', 'Danh sách các học viên đã đăng ký nhưng chưa được gán vào lớp học nào.');
+        setMemberHeading('myClassPageTitle', 'Học Viên Chưa Xếp Lớp');
+        setMemberHeading('myClassPageSubtitle', 'Danh sách các học viên đã đăng ký nhưng chưa được gán vào lớp học nào.');
         members = userDatabase.filter(u => u && u.role !== 'admin' && getUserEnrolledClassIds(u).length === 0);
       } else if (targetClass) {
         if (!isAdmin && !isUserInClass(currentUser, targetClass.id)) {
@@ -8894,17 +8926,9 @@
           renderClassMembersView('');
           return;
         }
-        setElText('myClassPageTitle', `Lớp: ${targetClass.name}`);
-        setElText('myClassPageSubtitle', `Danh sách học viên đang tham gia lớp ${targetClass.name}.`);
+        setMemberHeading('myClassPageTitle', `Lớp: ${targetClass.name}`);
+        setMemberHeading('myClassPageSubtitle', `Danh sách học viên đang tham gia lớp ${targetClass.name}.`);
         members = userDatabase.filter(u => u && u.role !== 'admin' && isUserInClass(u, targetClass.id));
-
-        if (isAdmin && headerActions) {
-          headerActions.innerHTML = `
-            <button type="button" id="btnOpenAddMemberModal" class="primary" style="padding:7px 13px; font-size:12px;" onclick="openAssignMemberModal('${escapeHTML(targetClass.id)}')">
-              <i class="fa-solid fa-user-plus"></i> Thêm học viên vào lớp này
-            </button>
-          `;
-        }
       }
 
       const norm = str => String(str || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
@@ -8916,7 +8940,7 @@
         if (currentMemberStatusFilter === 'approved' && m.status !== 'approved') return false;
         if (currentMemberStatusFilter === 'pending' && m.status !== 'pending') return false;
         if (q) {
-          const hay = norm(`${m.fullName || ''} ${m.username || ''} ${m.bio || ''}`);
+          const hay = norm(`${m.fullName || ''} ${m.username || ''} ${m.bio || ''} @${m.username || ''}`);
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -8931,8 +8955,51 @@
         return;
       }
 
-      // Chế độ 1: BẢNG GỌN DỄ QUẢN LÝ ("Làm lạnh" danh sách)
-      {
+      syncMemberTable(container, members, targetClass, isAdmin, isMaster);
+    }
+
+    // The table owns its row cache: clearing it on sign-out drops all references.
+    // Scope action buttons to the current viewer, role, class and catalog.
+    const memberTableViews = new WeakMap();
+    function syncMemberTable(container, members, targetClass, isAdmin, isMaster) {
+      const scope = JSON.stringify([currentUser?.id, currentClassViewId, isAdmin, isMaster,
+        classDatabase.map(c => [c.id, c.name])]);
+      let body = container.querySelector('tbody');
+      const previous = memberTableViews.get(body);
+      const unique = new Set(members.map(m => m.id)).size === members.length;
+      const reuse = unique && previous?.scope === scope;
+      const next = new Map();
+      const fresh = [];
+      const markup = [];
+
+      members.forEach((m, index) => {
+        const online = isUserOnline(m);
+        const enrolledIds = getUserEnrolledClassIds(m);
+        // Compare avatars by value rather than serializing potentially large data URLs.
+        const signature = JSON.stringify([m.username, m.fullName, m.bio, m.status, m.role, enrolledIds]);
+        const old = reuse && previous.rows.get(m.id);
+        if (old && old.signature === signature && old.avatar === m.avatar) {
+          if (old.online !== online) {
+            const badge = old.row.querySelector('.badge-online, .badge-offline');
+            badge.className = online ? 'badge-online' : 'badge-offline';
+            badge.firstElementChild.className = 'status-dot ' + (online ? 'status-online' : 'status-offline');
+            badge.lastChild.nodeValue = online ? ' Online' : ' Offline';
+            old.online = online;
+          }
+          if (old.index !== index) {
+            old.row.firstElementChild.textContent = '#' + (index + 1);
+            old.index = index;
+          }
+          next.set(m.id, old);
+        } else {
+          const item = { signature, avatar: m.avatar, online, index };
+          next.set(m.id, item);
+          fresh.push(item);
+          markup.push(memberRowHtml(m, index, online, enrolledIds, targetClass, isAdmin, isMaster));
+        }
+      });
+
+      if (!reuse) {
         container.className = '';
         container.innerHTML = `
           <div class="member-compact-table-wrap">
@@ -8948,97 +9015,109 @@
                   ${isAdmin ? '<th style="text-align:right;">Quản Lý</th>' : ''}
                 </tr>
               </thead>
-              <tbody>
-                ${members.map((m, idx) => {
-                  const online = isUserOnline(m);
-                  const isMe = currentUser && m.id === currentUser.id;
-                  const initial = (m.fullName || m.username || 'U').charAt(0).toUpperCase();
-                  const isPending = m.status === 'pending';
-                  const enrolledIds = getUserEnrolledClassIds(m);
-                  const showPass = !!revealedAccountIds[m.id];
-
-                  let classesCellHtml = '';
-                  if (m.role === 'admin') {
-                    classesCellHtml = `<span class="tag status-done" style="font-size:10.5px;">Ban Giảng Viên / Toàn hệ thống</span>`;
-                  } else if (!enrolledIds.length) {
-                    classesCellHtml = `<span style="font-size:11.5px; color:#94a3b8; font-style:italic;">Chưa xếp lớp</span>`;
-                  } else {
-                    classesCellHtml = `<div class="class-tag-list">` + enrolledIds.map(cid => {
-                      const cname = (classDatabase.find(c => String(c.id) === cid) || {}).name || cid;
-                      const removeBtn = isAdmin ? `<button type="button" onclick="removeUserFromClass(${m.id}, '${escapeHTML(cid)}')" title="Gỡ học viên khỏi lớp ${escapeHTML(cname)}">✕</button>` : '';
-                      return `<span class="class-tag-chip">🏫 ${escapeHTML(cname)} ${removeBtn}</span>`;
-                    }).join('') + `</div>`;
-                  }
-
-                  let masterPassCell = '';
-
-                  let adminActionsCell = '';
-                  if (isAdmin) {
-                    let btns = '';
-                    if (isPending) {
-                      btns += `<button type="button" class="primary" style="padding:5px 9px; font-size:11px;" onclick="approveUser(${m.id}); renderClassMembersView('${escapeHTML(currentClassViewId)}');">Duyệt</button>`;
-                    }
-                    if (m.role !== 'admin') {
-                      if (targetClass && isUserInClass(m, targetClass.id)) {
-                        btns += `<button type="button" class="secondary" style="padding:5px 9px; font-size:11px; color:#b91c1c; border-color:#fecaca; background:#fff5f5;" onclick="removeUserFromClass(${m.id}, '${escapeHTML(targetClass.id)}')">Gỡ khỏi lớp</button>`;
-                      }
-                      const quickAddOptions = classDatabase.filter(c => !isUserInClass(m, c.id));
-                      if (quickAddOptions.length) {
-                        btns += `
-                          <select onchange="if(this.value){ quickAddUserToClass(${m.id}, this.value); this.value=''; }" style="padding:5px 8px; border-radius:8px; border:1px solid #d5e4da; font-size:11px; color:#1e6042; background:#f8fcf9; font-weight:650;">
-                            <option value="">+ Gán thêm lớp...</option>
-                            ${quickAddOptions.map(c => `<option value="${escapeHTML(c.id)}">${escapeHTML(c.name)}</option>`).join('')}
-                          </select>
-                        `;
-                      }
-                    }
-                    if (isMaster && String(m.username || '').toLowerCase() !== 'admin1') {
-                      btns += `<button type="button" onclick="deleteUserPermanently(${m.id})" class="super-del-btn" style="padding:5px 8px; font-size:11px;"><i class="fa-solid fa-trash-can"></i> Xóa TK</button>`;
-                    }
-                    adminActionsCell = `<td style="text-align:right; white-space:nowrap;"><div style="display:inline-flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">${btns}</div></td>`;
-                  }
-
-                  return `
-                    <tr>
-                      <td style="font-weight:800; color:#64748b;">#${idx + 1}</td>
-                      <td>
-                        <div style="display:flex; align-items:center; gap:10px;">
-                          <div class="user-avatar-small" style="width:34px; height:34px; font-size:12px;">
-                            ${m.avatar ? `<img src="${escapeHTML(safeAvatarUrl(m.avatar))}">` : initial}
-                          </div>
-                          <div>
-                            <button type="button" class="member-profile-link" data-member-profile="${Number(m.id)}">${escapeHTML(m.fullName || m.username)} ${isMe ? '(Tôi)' : ''}</button>
-                            <span style="display:block; font-size:10.5px; color:#64748b;">${m.role === 'admin' ? 'Giảng viên' : 'Học viên'}${m.bio ? ' · ' + escapeHTML(m.bio) : ''}</span>
-                          </div>
-                        </div>
-                      </td>
-                      <td>
-                        <span style="font-family:monospace; font-weight:800; color:#1e40af; background:#eff6ff; padding:3px 8px; border-radius:6px; font-size:12px;">
-                          @${escapeHTML(m.username)}
-                        </span>
-                      </td>
-                      ${masterPassCell}
-                      <td>${classesCellHtml}</td>
-                      <td>
-                        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                          <span class="${online ? 'badge-online' : 'badge-offline'}">
-                            <span class="status-dot ${online ? 'status-online' : 'status-offline'}"></span>
-                            ${online ? 'Online' : 'Offline'}
-                          </span>
-                          ${isPending ? '<span class="tag" style="background:#fef3c7;color:#92400e;font-size:9.5px;">Chờ duyệt</span>' : ''}
-                        </div>
-                      </td>
-                      ${adminActionsCell}
-                    </tr>
-                  `;
-                }).join('')}
-              </tbody>
+              <tbody>${markup.join('')}</tbody>
             </table>
-          </div>
-        `;
-        return;
+          </div>`;
+        body = container.querySelector('tbody');
+        const rows = [...body.children];
+        fresh.forEach((item, i) => item.row = rows[i]);
+      } else {
+        // Remove only vanished/changed members first. Inserting new rows before
+        // the next stable one keeps keyboard focus and horizontal scroll intact.
+        for (const [id, old] of previous.rows) {
+          if (next.get(id) !== old) old.row.remove();
+        }
+        if (fresh.length) {
+          const batch = document.createElement('tbody');
+          batch.innerHTML = markup.join('');
+          const rows = [...batch.children];
+          fresh.forEach((item, i) => item.row = rows[i]);
+        }
+        let cursor = body.firstElementChild;
+        for (const {row} of next.values()) {
+          if (row !== cursor) body.insertBefore(row, cursor);
+          cursor = row.nextElementSibling;
+        }
+      }
+      if (unique) memberTableViews.set(body, { scope, rows: next });
+    }
+
+    function memberRowHtml(m, idx, online, enrolledIds, targetClass, isAdmin, isMaster) {
+      const isMe = currentUser && m.id === currentUser.id;
+      const initial = (m.fullName || m.username || 'U').charAt(0).toUpperCase();
+      const isPending = m.status === 'pending';
+
+      let classesCellHtml = '';
+      if (m.role === 'admin') {
+        classesCellHtml = `<span class="tag status-done" style="font-size:10.5px;">Ban Giảng Viên / Toàn hệ thống</span>`;
+      } else if (!enrolledIds.length) {
+        classesCellHtml = `<span style="font-size:11.5px; color:#94a3b8; font-style:italic;">Chưa xếp lớp</span>`;
+      } else {
+        classesCellHtml = `<div class="class-tag-list">` + enrolledIds.map(cid => {
+          const cname = (rowsById(classDatabase).get(cid) || {}).name || cid;
+          const removeBtn = isAdmin ? `<button type="button" onclick="removeUserFromClass(${m.id}, '${escapeHTML(cid)}')" title="Gỡ học viên khỏi lớp ${escapeHTML(cname)}">✕</button>` : '';
+          return `<span class="class-tag-chip">🏫 ${escapeHTML(cname)} ${removeBtn}</span>`;
+        }).join('') + `</div>`;
       }
 
+      let adminActionsCell = '';
+      if (isAdmin) {
+        let btns = '';
+        if (isPending) {
+          btns += `<button type="button" class="primary" style="padding:5px 9px; font-size:11px;" onclick="approveUser(${m.id}); renderClassMembersView('${escapeHTML(currentClassViewId)}');">Duyệt</button>`;
+        }
+        if (m.role !== 'admin') {
+          if (targetClass && enrolledIds.includes(String(targetClass.id))) {
+            btns += `<button type="button" class="secondary" style="padding:5px 9px; font-size:11px; color:#b91c1c; border-color:#fecaca; background:#fff5f5;" onclick="removeUserFromClass(${m.id}, '${escapeHTML(targetClass.id)}')">Gỡ khỏi lớp</button>`;
+          }
+          const quickAddOptions = classDatabase.filter(c => !enrolledIds.includes(String(c.id)));
+          if (quickAddOptions.length) {
+            btns += `
+              <select onchange="if(this.value){ quickAddUserToClass(${m.id}, this.value); this.value=''; }" style="padding:5px 8px; border-radius:8px; border:1px solid #d5e4da; font-size:11px; color:#1e6042; background:#f8fcf9; font-weight:650;">
+                <option value="">+ Gán thêm lớp...</option>
+                ${quickAddOptions.map(c => `<option value="${escapeHTML(c.id)}">${escapeHTML(c.name)}</option>`).join('')}
+              </select>
+            `;
+          }
+        }
+        if (isMaster && String(m.username || '').toLowerCase() !== 'admin1') {
+          btns += `<button type="button" onclick="deleteUserPermanently(${m.id})" class="super-del-btn" style="padding:5px 8px; font-size:11px;"><i class="fa-solid fa-trash-can"></i> Xóa TK</button>`;
+        }
+        adminActionsCell = `<td style="text-align:right; white-space:nowrap;"><div style="display:inline-flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">${btns}</div></td>`;
+      }
+
+      return `
+        <tr>
+          <td style="font-weight:800; color:#64748b;">#${idx + 1}</td>
+          <td>
+            <div style="display:flex; align-items:center; gap:10px;">
+              <div class="user-avatar-small" style="width:34px; height:34px; font-size:12px;">
+                ${m.avatar ? `<img src="${escapeHTML(safeAvatarUrl(m.avatar))}">` : escapeHTML(initial)}
+              </div>
+              <div>
+                <button type="button" class="member-profile-link" data-member-profile="${Number(m.id)}">${escapeHTML(m.fullName || m.username)} ${isMe ? '(Tôi)' : ''}</button>
+                <span style="display:block; font-size:10.5px; color:#64748b;">${m.role === 'admin' ? 'Giảng viên' : 'Học viên'}${m.bio ? ' · ' + escapeHTML(m.bio) : ''}</span>
+              </div>
+            </div>
+          </td>
+          <td>
+            <span style="font-family:monospace; font-weight:800; color:#1e40af; background:#eff6ff; padding:3px 8px; border-radius:6px; font-size:12px;">
+              @${escapeHTML(m.username)}
+            </span>
+          </td>
+          <td>${classesCellHtml}</td>
+          <td>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <span class="${online ? 'badge-online' : 'badge-offline'}">
+                <span class="status-dot ${online ? 'status-online' : 'status-offline'}"></span>
+                ${online ? 'Online' : 'Offline'}
+              </span>
+              ${isPending ? '<span class="tag" style="background:#fef3c7;color:#92400e;font-size:9.5px;">Chờ duyệt</span>' : ''}
+            </div>
+          </td>
+          ${adminActionsCell}
+        </tr>
+      `;
     }
 
     let targetClassForAdd = null;
@@ -10510,7 +10589,7 @@
         'selAdminScoreboardExam','adminScoreboardSummary','adminScoreboardTableWrapper','accountSummary','idCardAvatarBox',
         'idCardNameLabel','idCardBioLabel','idCardClassLabel','idCardCodeLabel','docViewerTitle','examQuestionGroups',
         'videoClassToolbar','videoSessionToolbar','docClassToolbar','docSessionToolbar','dashCurrentClassName','classListContainer',
-        'examClassButtonsBar','memberClassButtonsBar','adminSelectClassView','resultBreakdownText','resultScoreNumber',
+        'examClassButtonsBar','memberClassButtonsBar','memberHeaderActions','adminSelectClassView','resultBreakdownText','resultScoreNumber',
         'approvalUsersList','newAdminUser','topbarAvatar','userAvatarSmall','settingAvatarPreview','userNameDisplay','userRoleDisplay']){
         document.getElementById(id)?.replaceChildren();
       }
