@@ -283,7 +283,8 @@ export async function dispatch(path,body,identity,env,store){
       return {...old,result:{...result,...grade(result.answers||{},exam,body.score),
         essayRevision:revision,essayGradedAt:gradedAt,essayGradedBy:identity.uid}};
     });
-    return {result:studentSubmission(saved.result,saved.examSnapshot)};
+    // Only the grading UI needs this revision to confirm a subsequent edit.
+    return {result:{...studentSubmission(saved.result,saved.examSnapshot),essayRevision:saved.result.essayRevision}};
   }
   if(path==='/exam/regrade') {
     requireAdmin(user);const code=id(body.code),keys={mcqKeys:body.mcqKeys,tfKeys:body.tfKeys,saKeys:body.saKeys};validateKeys(keys);

@@ -475,6 +475,8 @@ test('Word essay grading is manual, scoped to a submitted attempt, and independe
     assert.equal(edited.score,2.75);
     assert.equal((await submit()).result.score,2.75);
     assert.equal((await submit()).result.essayGradedBy,undefined);
+    assert.equal((await submit()).result.essayRevision,undefined);
+    assert.equal(typeof edited.essayRevision,'string');
   }
   await call('/exam/regrade',{code,revision:exam.revision,mcqKeys:{1:'B'},tfKeys:{},saKeys:{}},'teacher');
   for(const a of Object.values(store.data.attempts.alice)){
@@ -626,4 +628,58 @@ test('live board outage leaves the accepted grade intact and a retry restores th
   await call('/live',{examCode:'BIO_1',attemptId});
   assert.equal(s.data.live[2].BIO_1.score,r.result.score);
   assert.equal(s.data.live[2].BIO_1.status,'submitted');
+});
+
+test('regrading keeps the audit with the mentor and preserves the learner receipt on every read',async()=>{
+ const store=new MemoryStore(),attemptId='review01',code=exam.code;
+ const student=(path,body={})=>dispatch(path,body,as('alice'),env,store);
+ const mentor=(path,body={})=>dispatch(path,body,as('teacher'),env,store);
+ await student('/attempt/start',{attemptId,code});
+ const submit=()=>student('/attempt/submit',{attemptId,answers});
+ const first=(await submit()).result;
+ const before=await student('/snapshot',{delta:true});
+ await mentor('/exam/regrade',{code,revision:exam.revision,mcqKeys:{1:'A',2:'C'},tfKeys:exam.tfKeys,saKeys:exam.saKeys});
+ const find=s=>s.submissions.find(row=>row.attemptId===attemptId);
+ const graded=find(await mentor('/snapshot'));
+ assert.equal(graded.regradedBy,'teacher');
+ assert.equal(graded.gradingKeys.mcq[1],'A');
+ const views=[
+   find(await student('/bootstrap')),find(await student('/snapshot')),
+   find(await student('/snapshot',{delta:true,revisions:before.revisions})),
+   (await submit()).result,(await student('/attempt/start',{attemptId,code})).result
+ ];
+ for(const result of views){
+   assert.equal(result.score,first.score-0.25);
+   assert.equal(result.previousScore,first.score);
+   assert.equal(result.regradedAt,graded.regradedAt);
+   assert.equal(result.submittedAt,first.submittedAt);
+   assert.equal(result.feedback.mcq[1],'wrong');
+   assert.deepEqual(result.corrections.mcq,{1:'A'});
+   assert.deepEqual(result.answers,answers);
+   assert.equal(result.questionStructure.mcqKeys[1],'');
+   for(const k of ['regradedBy','essayGradedBy','essayRevision','gradingKeys','examSnapshot'])assert.ok(!Object.hasOwn(result,k));
+ }
+ const {harness}=await import('./exam-room-harness.mjs');
+ const h=harness(),receipt=views[0];
+ h.c.isLiveReviewMode=true;
+ h.c.activeExam={...receipt.questionStructure,feedback:receipt.feedback,corrections:receipt.corrections};
+ h.c.studentLiveAnswers=receipt.answers;
+ h.c.renderLiveExamAnswerSheet();
+ assert.match(h.el('liveReviewStatsBanner').textContent,/Sai: 1/);
+ assert.equal(h.document.querySelectorAll('.exam-flag-button').length,0);
+ assert.equal(store.data.attempts.alice[attemptId].result.regradedBy,'teacher');
+});
+
+test('legacy result projection preserves public structure and zero without copying internal fields',()=>{
+ const historical={id:'old',attemptNo:3,score:0,essayScore:0,gradedBy:'mentor',noteForStaff:'memo',
+   questionStructure:{...exam,format:'word'},answers:{mcq:{1:'A'},tf:{},sa:{}},essayRevision:'private'};
+ const result=studentSubmission(historical);
+ assert.equal(result.id,'old');assert.equal(result.attemptNo,3);
+ assert.equal(result.score,0);assert.equal(result.essayScore,0);
+ assert.equal(result.questionStructure.format,'word');
+ assert.equal(result.questionStructure.mcqKeys[1],'');
+ assert.equal(result.questionStructure.rawMcq,undefined);
+ assert.deepEqual(result.answers,historical.answers);
+ for(const k of ['noteForStaff','gradedBy','essayRevision'])assert.ok(!Object.hasOwn(result,k));
+ assert.equal(historical.questionStructure.mcqKeys[1],'B');
 });

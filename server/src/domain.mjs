@@ -136,13 +136,34 @@ export function answerFeedback(answers,exam) {
   for(const [q,key] of Object.entries(exam.saKeys||{}))out.sa[q]=verdict(a.sa?.[q],key,true);
   return out;
 }
+// Learner receipts are a public view, not a copy of the stored audit record.
+// Keep this list in sync with score history, review, and learner CSV export.
+const receiptFields = [
+  'id','attemptId','attemptNo','userId','username','fullName','classId',
+  'examCode','examTitle','rawDocsUrl','embedUrl','practiceOnly','examUpdatedAt',
+  'startedAt','submittedAt','lateSubmission','previousScore','regradedAt','essayGradedAt',
+  'score','maxScore','autoScore','essayMax','essayPending','essayScore',
+  'mcqCorrect','tfCorrectSubCount','saCorrect','mcqTotal','tfTotalSubCount','saTotal',
+  'mcqAnswered','tfAnsweredSubCount','saAnswered'
+];
 export function studentSubmission(s,exam=null) {
-  const {gradingKeys,examSnapshot,privateKeys,essayGradedBy, ...safe}=s;
-  // Realtime Database omits empty maps when a graded attempt is read back.
-  if (s.gradedBy === 'server') {
+  const safe={};
+  for(const field of receiptFields){
+    const value=s[field];
+    if(value===null||['string','number','boolean'].includes(typeof value))safe[field]=value;
+  }
+  if(s.gradedBy==='server')safe.gradedBy='server';
+  // Firebase omits empty maps; old receipts may predate per-question answers.
+  if (s.gradedBy === 'server' || s.answers) {
     safe.answers = {mcq:s.answers?.mcq || {}, tf:s.answers?.tf || {}, sa:s.answers?.sa || {}};
   }
-  if(!exam)return safe;
+  if(!exam){
+    if(object(s.questionStructure)){
+      safe.questionStructure=publicExam(s.questionStructure);
+      if(s.questionStructure.format==='word')safe.questionStructure.format='word';
+    }
+    return safe;
+  }
   const feedback=answerFeedback(s.answers,exam),corrections={mcq:{},tf:{},sa:{}};
   for(const part of ['mcq','sa'])for(const [q,status] of Object.entries(feedback[part]))if(status==='wrong')corrections[part][q]=exam[part+'Keys'][q];
   for(const [q,subs] of Object.entries(feedback.tf))for(const [sub,status] of Object.entries(subs))if(status==='wrong'){corrections.tf[q]??={};corrections.tf[q][sub]=exam.tfKeys[q][sub];}
