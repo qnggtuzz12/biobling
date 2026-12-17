@@ -222,7 +222,7 @@ test('first paint shows the loader before Firebase, with the intro and private s
  c.BioBling.onReady();
  assert.ok(session.hidden);assert.equal(closed,1);assert.ok(!session.hasAttribute('open'));
  assert.ok(Array.from(landing.querySelectorAll('[data-startup-gate]')).every(b=>!b.disabled));
- c.BioBling.onSessionLoading('google');assert.ok(!session.hidden);assert.equal(opened,1);assert.ok(retry.hidden);
+ c.BioBling.onSessionLoading();assert.ok(!session.hidden);assert.equal(opened,1);assert.ok(retry.hidden);
  timeout();assert.equal(retry.hidden,false);
  c.BioBling.onReady();assert.ok(session.hidden);assert.equal(closed,2);assert.ok(retry.hidden);
 });

@@ -4289,7 +4289,7 @@
         box.setAttribute('role',isNeutral?'status':'alert');
         box.textContent = msg;
       }
-      if (typeof showToast === 'function') showToast(msg);
+      if (!isNeutral && typeof showToast === 'function') showToast(msg);
     }
 
     
@@ -8428,12 +8428,13 @@
       const buttons=[...document.querySelectorAll('#formLogin button[type="submit"], #formRegister button[type="submit"]')];
       const original=buttons.map(button=>button.innerHTML);
       const notice=document.getElementById('authNoticeBox');if(notice)notice.style.display='none';
-      buttons.forEach(button=>{button.disabled=true;button.setAttribute('aria-busy','true');button.innerHTML='<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>Đang chờ Google…';});
+      // Selecting an account is not a slow classroom request. Only Firebase's
+      // authenticated session callback should open the loader and arm its timer.
+      buttons.forEach(button=>{button.disabled=true;button.setAttribute('aria-busy','true');button.textContent='Chọn tài khoản trong cửa sổ Google';});
       try {
-        BioBling.onSessionLoading?.('google');
         await BioBling.login();
       }catch(err){
-        if(!BioBling.auth?.currentUser)BioBling.onReady?.();
+        if(err?.reported)return;
         const notice=BioBling.loginError(err);showAuthNotice(notice.message,false,notice.neutral);
       }
       finally{buttons.forEach((button,i)=>{button.disabled=false;button.removeAttribute('aria-busy');button.innerHTML=original[i];});loginUiBusy=false;}
@@ -10690,8 +10691,8 @@
       const sessionRetry=document.getElementById('sessionLoadingRetry');
       const sessionDetail=document.getElementById('sessionLoadingDetail');
       sessionLoading.addEventListener('cancel',event=>event.preventDefault());
-      BioBling.onSessionLoading=phase=>{
-        sessionDetail.textContent=phase==='google'?'Đang chờ bạn đăng nhập với Google…':'Đang tải dữ liệu lớp học…';
+      BioBling.onSessionLoading=()=>{
+        sessionDetail.textContent='Đang tải dữ liệu lớp học…';
         if(sessionLoading.open)return;
         sessionRetry.hidden=true;
         sessionLoading.hidden=false;

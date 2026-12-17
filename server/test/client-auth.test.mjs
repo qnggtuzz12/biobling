@@ -395,3 +395,120 @@ test('temporary identity verification failure keeps the Google session and retri
   assert.equal(h.api.profile.uid,h.user.uid);assert.equal(h.signouts,0);
   assert.deepEqual(h.requests.map(url=>new URL(url).pathname),['/bootstrap']);
 });
+
+// Exercise the actual login and registration handlers together with the auth
+// observer: a client-only test cannot see a loader opened by the page itself.
+async function popupScene(){
+  const h=harness(),popups=[],toasts=[];
+  const {parseHTML}=await import('linkedom');
+  const html=readFileSync(new URL('../../index.html',import.meta.url),'utf8');
+  const {document}=parseHTML(html);
+  h.context.document=document;
+  h.context.showToast=message=>toasts.push(message);
+  const dialog=document.getElementById('sessionLoadingScreen');
+  const retry=document.getElementById('sessionLoadingRetry');
+  const notice=document.getElementById('authNoticeBox');
+  const buttons=[...document.querySelectorAll('.auth-google-button')];
+  dialog.open=true;
+  dialog.showModal=()=>{assert.equal(dialog.open,false);dialog.open=true;};
+  dialog.close=()=>{dialog.open=false;};
+  for(const [start,end] of [
+    ['    function showAuthNotice(', '    function safeConfirm('],
+    ['    let loginUiBusy=', '    function handleLogout('],
+    ["      const sessionLoading=document.getElementById(", '      BioBling.init();checkAuthSession();']
+  ]){
+    const from=html.indexOf(start),to=html.indexOf(end,from);
+    assert.ok(from>=0&&to>from);
+    vm.runInContext(html.slice(from,to),h.context);
+  }
+  h.auth.currentUser=null;
+  h.auth.signInWithPopup=()=>new Promise((resolve,reject)=>popups.push({resolve,reject}));
+  await h.observe();
+  return {...h,popups,toasts,dialog,retry,notice,buttons,
+    timer:delay=>[...h.timers.values()].find(t=>t.delay===delay),
+    submit:(register=false)=>h.context[register?'handleRegister':'handleLogin']({preventDefault(){}})
+  };
+}
+test('Google chooser never starts the classroom loader or timeout, even during a long wait',async()=>{
+  const h=await popupScene();
+  const pending=h.submit();
+  await h.submit(true);
+  assert.equal(h.popups.length,1);
+  assert.ok(h.buttons.every(b=>b.disabled&&b.getAttribute('aria-busy')==='true'));
+  h.advance(60000);
+  await h.events.visibilitychange();
+  assert.equal(h.dialog.open,false);
+  assert.equal(h.timer(12000),undefined);assert.equal(h.timer(20000),undefined);
+  assert.equal(h.requests.length,0);assert.equal(h.notice.style.display,'none');
+  assert.equal(h.retry.hidden,true);
+  const normal=h.context.fetch;
+  let finish;
+  h.context.fetch=(...args)=>new Promise(resolve=>{finish=()=>resolve(normal(...args));});
+  h.auth.currentUser=h.user;
+  const bootstrap=h.observe();
+  h.popups[0].resolve({user:h.user});await pending;await tick();
+  assert.equal(h.dialog.open,true);assert.ok(h.timer(12000));assert.ok(h.timer(20000));
+  assert.equal(h.retry.hidden,true);
+  h.timer(12000).cb();assert.equal(h.retry.hidden,false);
+  finish();await bootstrap;
+  assert.equal(h.requests.length,1);assert.equal(h.api.profile.uid,'student');
+  assert.equal(h.dialog.open,false);assert.ok(h.retry.hidden);
+  assert.equal(h.timer(12000),undefined);assert.equal(h.timer(20000),undefined);
+});
+test('cancel, blocked popup and retry keep the registration and login buttons usable',async()=>{
+  const h=await popupScene();
+  const labels=h.buttons.map(b=>b.innerHTML);
+  for(const [i,code] of ['auth/popup-closed-by-user','auth/popup-blocked'].entries()){
+    const pending=h.submit(i===0);
+    assert.equal(h.dialog.open,false);assert.equal(h.notice.style.display,'none');
+    h.popups[i].reject({code});await pending;
+    assert.ok(h.buttons.every(b=>!b.disabled&&!b.hasAttribute('aria-busy')));
+    assert.deepEqual(h.buttons.map(b=>b.innerHTML),labels);
+    assert.equal(h.notice.getAttribute('role'),i?'alert':'status');
+    assert.equal(h.toasts.length,i);
+    assert.equal(h.dialog.open,false);assert.equal(h.requests.length,0);
+  }
+  const retry=h.submit(true);
+  h.auth.currentUser=h.user;
+  h.popups[2].resolve({user:h.user});
+  await Promise.all([retry,h.observe()]);
+  assert.equal(h.api.profile.uid,h.user.uid);assert.equal(h.requests.length,1);
+  assert.equal(h.dialog.open,false);assert.equal(h.notice.style.display,'none');
+});
+test('a late popup dismissal cannot overwrite a new session or start a second refresh',async()=>{
+  const h=await popupScene(),pending=h.submit();
+  h.auth.currentUser=h.user;await h.observe();
+  h.popups[0].reject({code:'auth/popup-closed-by-user'});await pending;
+  assert.equal(h.api.profile.uid,'student');assert.equal(h.requests.length,1);
+  assert.equal(h.dialog.open,false);assert.equal(h.notice.style.display,'none');
+  assert.equal(h.toasts.length,0);
+});
+test('same-account sign-in retries a failed bootstrap even without another Firebase auth event',async()=>{
+  const h=await popupScene();
+  const normal=h.context.fetch;
+  h.context.fetch=async()=>{throw Error('Offline');};
+  h.auth.currentUser=h.user;await h.observe();
+  assert.equal(h.api.profile,null);assert.equal(h.dialog.open,false);
+  const pending=h.submit();
+  assert.equal(h.dialog.open,false);assert.equal(h.timer(12000),undefined);
+  h.context.fetch=normal;h.popups[0].resolve({user:h.user});await pending;
+  assert.equal(h.api.profile.uid,'student');assert.equal(h.requests.length,1);
+  assert.equal(h.dialog.open,false);
+});
+test('only a stalled authenticated request times out and releases the classroom loader',async()=>{
+  const h=await popupScene();
+  const pending=h.submit();
+  assert.equal(h.timer(20000),undefined);
+  h.context.fetch=(_,options)=>new Promise((_,reject)=>{
+    options.signal.addEventListener('abort',()=>reject(Error('Aborted')));
+  });
+  h.auth.currentUser=h.user;
+  const bootstrap=h.observe();
+  h.popups[0].resolve({user:h.user});await pending;await tick();
+  assert.equal(h.dialog.open,true);
+  h.timer(20000).cb();await bootstrap;
+  assert.equal(h.dialog.open,false);assert.equal(h.retry.hidden,true);
+  assert.match(h.errors.at(-1).message,/Kết nối chậm/);
+  assert.ok(h.buttons.every(b=>!b.disabled));
+  assert.equal(h.auth.currentUser,h.user);
+});

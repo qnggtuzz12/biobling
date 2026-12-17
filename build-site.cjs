@@ -1,9 +1,10 @@
 const fs=require('node:fs'),path=require('node:path');
 const out=path.join(__dirname,'dist');fs.mkdirSync(out,{recursive:true});
-for(const file of ['index.html','word-import-preview.js','mature-theme.css','secure-client.js','social-client.js','member-profile.js','profile-themes.js','secure-config.js','favicon.png','favicon.ico'])fs.copyFileSync(path.join(__dirname,file),path.join(out,file));
+for(const file of ['word-import-preview.js','mature-theme.css','secure-client.js','social-client.js','member-profile.js','profile-themes.js','secure-config.js','favicon.png','favicon.ico'])fs.copyFileSync(path.join(__dirname,file),path.join(out,file));
 // Emit embedded photographs once as cacheable assets instead of repeating them in HTML.
 const crypto=require('node:crypto');
-let html=fs.readFileSync(path.join(out,'index.html'),'utf8');
+// Only publish the login page after its scripts and integrity pins are ready.
+let html=fs.readFileSync(path.join(__dirname,'index.html'),'utf8');
 const assets=path.join(out,'assets');fs.mkdirSync(assets,{recursive:true});
 function emitAsset(content,ext){const bytes=Buffer.from(content),name=crypto.createHash('sha256').update(bytes).digest('hex').slice(0,20)+'.'+ext;fs.writeFileSync(path.join(assets,name),bytes);return '/assets/'+name;}
 html=html.replace(/data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]{1000,})/g,(_,type,base64)=>{

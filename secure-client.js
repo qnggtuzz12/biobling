@@ -11,7 +11,7 @@ window.BioBling = (() => {
   const expiredMessage='Phiên đăng nhập đã đủ 30 ngày. Vui lòng đăng nhập Google lại để tiếp tục.';
   function loginError(error){
     const messages={
-      'auth/popup-closed-by-user':'Đăng nhập chưa hoàn tất vì cửa sổ Google đã đóng. Bấm “Tiếp tục với Google” để thử lại và giữ cửa sổ mở đến khi hoàn tất.',
+      'auth/popup-closed-by-user':'Đăng nhập chưa hoàn tất. Bạn có thể chọn lại tài khoản Google.',
       'auth/cancelled-popup-request':'Một cửa sổ đăng nhập đang mở. Hãy hoàn tất trong cửa sổ Google đó.',
       'auth/popup-blocked':'Trình duyệt đang chặn cửa sổ Google. Cho phép cửa sổ bật lên tại biobling.vercel.app, rồi bấm đăng nhập lại. Nếu mở từ Zalo hoặc Facebook, hãy mở trang bằng Chrome, Edge hoặc Safari.',
       'auth/web-storage-unsupported':'Trình duyệt đang chặn lưu đăng nhập. Hãy cho phép dữ liệu trang web và mở BioBling trong cửa sổ duyệt web thông thường.',
@@ -204,6 +204,11 @@ window.BioBling = (() => {
       if(scheduledEpoch===epoch)schedule();
     },delay);
   }
+  function openSession(user){
+    needsBootstrap=true;
+    BioBling.onSessionLoading?.();
+    return bootstrap(user);
+  }
   function bootstrap(user){
     const startingEpoch=epoch;
     const valid=()=>startingEpoch===epoch&&auth.currentUser===user&&!logoutPromise;
@@ -293,8 +298,7 @@ window.BioBling = (() => {
         clear();
         if(!user||user!==lockedUser)lockedUser=null;
         if(!user||locked()){BioBling.onReady?.();return;}
-        BioBling.onSessionLoading?.();
-        needsBootstrap=true;await bootstrap(user);
+        await openSession(user);
       });
       const wake=()=>{
         if(elapsed())return expireSession(auth.currentUser);
@@ -308,19 +312,22 @@ window.BioBling = (() => {
       if(logoutPromise)throw {userMessage:'Đang đăng xuất. Hãy chờ giây lát rồi thử lại.'};
       if(loginPromise)return loginPromise;
       if(!persistenceReady){if(persistenceError){const error=persistenceError;preparePersistence();throw error;}throw {userMessage:'Đang chuẩn bị đăng nhập. Bạn bấm lại sau giây lát nhé.'};}
+      const loginEpoch=epoch,previousUid=auth.currentUser?.uid;
       // Open directly in the click handler: no persistence await before the popup.
       loginPromise=auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
       try{
         const result=await loginPromise;
-        // Firebase need not fire an auth-state event when the same UID
-        // explicitly signs in again after a failed local sign-out.
-        if(locked()&&result?.user===auth.currentUser){
-          lockedUser=null;clear();needsBootstrap=true;
-          await bootstrap(result.user);
+        // Firebase can skip the observer for the same UID (e.g. retry after a
+        // failed bootstrap or local sign-out). Never duplicate a newer session.
+        if(loginEpoch===epoch&&previousUid&&result?.user?.uid===previousUid&&
+           result.user===auth.currentUser&&!logoutPromise&&profile?.status!=='approved'){
+          lockedUser=null;clear();
+          await openSession(result.user);
         }
         return result;
       }catch(e){
-        if(e.code==='auth/popup-closed-by-user'&&auth.currentUser&&!locked()){await sessionToken(auth.currentUser);await refresh();return {user:auth.currentUser};}
+        // A late popup event must not refresh or report over another session.
+        if(loginEpoch!==epoch)throw Object.assign(Error('Phiên đăng nhập đã thay đổi.'),{reported:true});
         throw e;
       }finally{loginPromise=null;}
     },
