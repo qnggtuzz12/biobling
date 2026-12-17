@@ -3,12 +3,50 @@ const encoder=new TextEncoder();
 const unbase64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
 const base64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_');
 const encode=x=>base64(encoder.encode(JSON.stringify(x)));
-let googleKeys={until:0,keys:[]}, serviceToken={until:0,value:'',identity:''};
+let googleKeys={until:0,keys:new Map()}, serviceToken={until:0,value:'',identity:''};
 export function normalizeFirebase(value,key='') {
   if(!value||typeof value!=='object')return value;
   const isQuestionMap=['mcqKeys','tfKeys','saKeys','mcq','tf','sa','keys'].includes(key);
   if(Array.isArray(value)&&!isQuestionMap)return value.map(v=>normalizeFirebase(v));
   return Object.fromEntries(Object.entries(value).filter(([,v])=>v!==null).map(([k,v])=>[k,normalizeFirebase(v,k)]));
+}
+const firebaseKeyUrl='https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
+const verifyAlgorithm={name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'};
+// Keep the shorter of Google's freshness window and the previous one-hour cap.
+// Never extend a response's lifetime by the time it already spent in a cache.
+function keyLifetime(headers) {
+  const policy=headers.get('cache-control')||'';
+  if(/(?:^|,)\s*no-(?:store|cache)\b/i.test(policy))return 0;
+  const match=policy.match(/(?:^|,)\s*max-age\s*=\s*"?(\d+)"?\s*(?:,|$)/i);
+  const ttl=match?Number(match[1]):300;
+  const age=Number(headers.get('age')||0);
+  if(!Number.isSafeInteger(ttl)||!Number.isSafeInteger(age)||age<0)return 0;
+  return Math.max(0,Math.min(3600,ttl-age))*1000;
+}
+export async function firebaseVerificationKey(kid,fetcher=fetch) {
+  if(googleKeys.until>Date.now())return googleKeys.keys.get(kid);
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),6000);
+  try {
+    const r=await fetcher(firebaseKeyUrl,{redirect:'error',signal:controller.signal});
+    if(!r.ok)throw Error();
+    const until=Date.now()+keyLifetime(r.headers);
+    const {keys}=await r.json();
+    if(!Array.isArray(keys)||!keys.length)throw Error();
+    const imported=new Map();
+    for(const k of keys){
+      if(!k||k.kty!=='RSA'||(k.alg&&k.alg!=='RS256')||(k.use&&k.use!=='sig'))continue;
+      if(typeof k.kid!=='string'||!k.kid||imported.has(k.kid))throw Error();
+      imported.set(k.kid,await crypto.subtle.importKey('jwk',k,verifyAlgorithm,false,['verify']));
+    }
+    if(!imported.size)throw Error();
+    // Publish only a complete key set. Never reuse expired keys on failure.
+    if(until>Date.now())googleKeys={keys:imported,until};
+    return imported.get(kid);
+  } catch {
+    // A failed Google fetch cannot authorize a request or invalidate the user's login.
+    throw new HttpError(503,'Chưa xác minh được phiên đăng nhập. Vui lòng thử lại sau.');
+  } finally {clearTimeout(timer);}
 }
 export async function verifyIdentity(token, project, fetcher=fetch) {
   try {
@@ -16,17 +54,16 @@ export async function verifyIdentity(token, project, fetcher=fetch) {
     const parts=token.split('.');requireValue(parts.length===3,'Phiên đăng nhập không hợp lệ.',401);
     const h=JSON.parse(new TextDecoder().decode(unbase64(parts[0]))),p=JSON.parse(new TextDecoder().decode(unbase64(parts[1])));
     const now=Math.floor(Date.now()/1000);
-    requireValue(h.alg==='RS256' && typeof h.kid==='string' && p.aud===project && p.iss===`https://securetoken.google.com/${project}` && typeof p.sub==='string' && /^[A-Za-z0-9_-]{1,128}$/.test(p.sub) && p.exp>now && p.iat<=now+30 && p.auth_time<=now+30,'Phiên đăng nhập đã hết hạn.',401);
+    requireValue(h.alg==='RS256' && typeof h.kid==='string' && h.kid.length>0 && typeof project==='string' && project.length>0 && p.aud===project && p.iss===`https://securetoken.google.com/${project}` && typeof p.sub==='string' && /^[A-Za-z0-9_-]{1,128}$/.test(p.sub) &&
+      [p.exp,p.iat,p.auth_time].every(t=>Number.isSafeInteger(t)&&t>0) &&
+      p.exp>now && p.exp>p.iat && p.iat<=now+30 && p.auth_time<=p.iat+30 && p.auth_time<=now+30,'Phiên đăng nhập đã hết hạn.',401);
     requireValue(p.firebase?.sign_in_provider==='google.com' && p.email_verified===true,'Hãy đăng nhập bằng tài khoản Google đã xác minh.',401);
-    if(googleKeys.until<Date.now()) {
-      const r=await fetcher('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com');
-      if(!r.ok)throw new HttpError(503,'Chưa xác minh được phiên đăng nhập.');
-      const body=await r.json();googleKeys={keys:body.keys,until:Date.now()+3600000};
-    }
-    const jwk=googleKeys.keys.find(k=>k.kid===h.kid);requireValue(jwk,'Phiên đăng nhập không hợp lệ.',401);
-    const key=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+    const key=await firebaseVerificationKey(h.kid,fetcher);
+    requireValue(key,'Phiên đăng nhập không hợp lệ.',401);
     requireValue(await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,unbase64(parts[2]),encoder.encode(parts[0]+'.'+parts[1])),'Phiên đăng nhập không hợp lệ.',401);
-    requireValue(Number.isFinite(p.auth_time)&&p.auth_time>0&&now-p.auth_time<30*24*60*60,'Phiên đăng nhập đã đủ 30 ngày. Vui lòng đăng nhập Google lại.',401);
+    const checkedAt=Math.floor(Date.now()/1000);
+    requireValue(p.exp>checkedAt,'Phiên đăng nhập đã hết hạn.',401);
+    requireValue(checkedAt-p.auth_time<30*24*60*60,'Phiên đăng nhập đã đủ 30 ngày. Vui lòng đăng nhập Google lại.',401);
     return {...p,uid:p.sub};
   } catch(e) { if(e instanceof HttpError)throw e;throw new HttpError(401,'Phiên đăng nhập không hợp lệ.'); }
 }

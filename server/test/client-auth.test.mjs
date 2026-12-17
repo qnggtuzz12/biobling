@@ -384,3 +384,14 @@ test('a late token lookup cannot arm a timer after the workspace has been closed
   await assert.rejects(previous,/Phiên đăng nhập/);
   assert.equal(h.requests.length,count);assert.equal(h.timers.size,0);
 });
+
+test('temporary identity verification failure keeps the Google session and retries bootstrap',async()=>{
+  const h=harness();const original=h.context.fetch;
+  h.context.fetch=async()=>({status:503,ok:false,json:async()=>({error:'Chưa xác minh được phiên đăng nhập.'})});
+  await h.observe();
+  assert.equal(h.signouts,0);assert.equal(h.api.profile,null);assert.equal(h.errors.at(-1).status,503);
+  h.context.fetch=original;
+  await h.api.refresh();
+  assert.equal(h.api.profile.uid,h.user.uid);assert.equal(h.signouts,0);
+  assert.deepEqual(h.requests.map(url=>new URL(url).pathname),['/bootstrap']);
+});

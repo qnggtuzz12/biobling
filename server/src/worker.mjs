@@ -167,9 +167,25 @@ export async function dispatch(path,body,identity,env,store){
   }
   if(path==='/session'||path==='/bootstrap') {
     if(!user){
-      const newId=Date.now()*100+crypto.getRandomValues(new Uint8Array(1))[0]%100;
-      const p={id:newId,uid:identity.uid,username:'hv_'+String(newId),email:identity.email,fullName:text(identity.name||'Học viên',100,true),role:verified?'admin':'student',status:verified?'approved':'pending',classId:'',classIds:[],avatar:'',bio:'',createdAt:new Date().toLocaleDateString('vi-VN')};
-      accounts=await store.transaction('accounts',old=>{old=old||{};if(!uidUser(old,identity.uid))old[newId]=p;return old;});user=uidUser(accounts,identity.uid);
+      const candidate=Date.now()*100+crypto.getRandomValues(new Uint8Array(1))[0]%100;
+      const fullName=text(identity.name||'Học viên',100,true);
+      accounts=await store.transaction('accounts',old=>{
+        old=old||{};
+        if(uidUser(old,identity.uid))return old;
+        // The transaction can retry with a newer roster. Reserve the ID against
+        // that exact snapshot, including legacy records keyed by another name.
+        const ids=new Set(),names=new Set();
+        for(const row of Object.values(old)){
+          ids.add(String(row.id));
+          names.add(String(row.username||'').toLowerCase());
+        }
+        let newId=candidate;
+        while(Object.hasOwn(old,newId)||ids.has(String(newId))||names.has('hv_'+newId))newId++;
+        requireValue(Number.isSafeInteger(newId),'Chưa thể tạo hồ sơ. Vui lòng thử lại.',503);
+        const p={id:newId,uid:identity.uid,username:'hv_'+newId,email:identity.email,fullName,role:verified?'admin':'student',status:verified?'approved':'pending',classId:'',classIds:[],avatar:'',bio:'',createdAt:new Date().toLocaleDateString('vi-VN')};
+        return {...old,[newId]:p};
+      });
+      user=uidUser(accounts,identity.uid);
     }
     if(path==='/bootstrap'&&user.status==='approved'){
       const result=await snapshot(store,user,body.active===true,accounts,env,identity);
@@ -217,10 +233,10 @@ export async function dispatch(path,body,identity,env,store){
   if(path==='/users'){
     requireAdmin(user);requireValue(Array.isArray(body.users)&&body.users.length<=3000);
     await store.transaction('accounts',old=>{
-      requireAdmin(uidUser(old,identity.uid));
+      const current=uidUser(old,identity.uid);requireAdmin(current);
       for(const proposed of body.users){
         const prior=old?.[proposed.id];requireValue(prior,'Không tạo tài khoản bằng mật khẩu cũ. Học viên cần đăng nhập Google trước.');
-        if((prior.role==='admin'||proposed.role==='admin') && !(prior.uid===identity.uid&&prior.role===proposed.role&&prior.status===proposed.status))requireValue(owner(user,env,identity),'Chỉ chủ hệ thống quản lý giảng viên.',403);
+        if((prior.role==='admin'||proposed.role==='admin') && !(prior.uid===identity.uid&&prior.role===proposed.role&&prior.status===proposed.status))requireValue(owner(current,env,identity),'Chỉ chủ hệ thống quản lý giảng viên.',403);
         requireValue(proposed.uid===prior.uid,'Không được thay liên kết tài khoản bằng thao tác này.',403);
         requireValue(['student','admin'].includes(proposed.role)&&['approved','pending','suspended'].includes(proposed.status));
         if(prior.uid===env.OWNER_UID||designated(prior,env))requireValue(proposed.role==='admin'&&proposed.status==='approved','Không thể khóa chủ hệ thống.');
@@ -233,9 +249,10 @@ export async function dispatch(path,body,identity,env,store){
   if(path==='/users/link'){
     requireAdmin(user);const sourceId=Number(body.pendingId),targetId=Number(body.legacyId);
     await store.transaction('accounts',old=>{
-      requireAdmin(uidUser(old,identity.uid));const source=old?.[sourceId],target=old?.[targetId];
+      const current=uidUser(old,identity.uid);requireAdmin(current);
+      const source=old?.[sourceId],target=old?.[targetId];
       requireValue(source?.uid&&source.status==='pending'&&target&&!target.uid&&target.migrationRequired,'Liên kết tài khoản không hợp lệ.');
-      if(target.role==='admin')requireValue(owner(user,env,identity),'Chỉ chủ hệ thống liên kết giảng viên.',403);
+      if(target.role==='admin')requireValue(owner(current,env,identity),'Chỉ chủ hệ thống liên kết giảng viên.',403);
       old[targetId]={...target,uid:source.uid,email:source.email,migrationRequired:false,status:'approved'};delete old[sourceId];return old;
     });return {ok:true};
   }
