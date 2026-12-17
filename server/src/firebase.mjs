@@ -28,8 +28,9 @@ export async function firebaseVerificationKey(kid,fetcher=fetch) {
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),6000);
   try {
-    const r=await fetcher(firebaseKeyUrl,{redirect:'error',signal:controller.signal});
-    if(!r.ok)throw Error();
+    // Workers only supports manual/follow. Do not follow a redirect for signing keys.
+    const r=await fetcher(firebaseKeyUrl,{redirect:'manual',signal:controller.signal});
+    if(!r.ok||r.redirected)throw Error();
     const until=Date.now()+keyLifetime(r.headers);
     const {keys}=await r.json();
     if(!Array.isArray(keys)||!keys.length)throw Error();

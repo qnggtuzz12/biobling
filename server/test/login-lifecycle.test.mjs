@@ -84,6 +84,20 @@ test('login key service failures are temporary, not a forced logout or a databas
   assert.doesNotMatch((await res.json()).error,/Offline/);
 });
 
+test('Workers fetch accepts the key request and refuses redirects without reading their body',async()=>{
+  let calls=0,reads=0,redirect;
+  const fetcher=async(url,options)=>{
+    calls++;
+    // Node also accepts redirect: 'error', which the Workers runtime rejects.
+    redirect=new Request(url,options).redirect;
+    const response=Response.redirect('https://other.example.test/keys',302);
+    response.json=async()=>{reads++;throw Error('Redirect body must not be trusted');};
+    return response;
+  };
+  await assert.rejects(firebaseVerificationKey('fixture',fetcher),{status:503});
+  assert.equal(redirect,'manual');assert.equal(calls,1);assert.equal(reads,0);
+});
+
 test('Google public keys respect age and cache policy, then fail closed until recovery',async t=>{
   const pair=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,
     publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},false,['verify','sign']);
@@ -99,7 +113,7 @@ test('Google public keys respect age and cache policy, then fail closed until re
   ];
   const fetcher=async(url,opts)=>{
     assert.equal(new URL(url).origin,'https://www.googleapis.com');
-    assert.equal(opts.redirect,'error');assert.equal(opts.signal.aborted,false);
+    assert.equal(opts.redirect,'manual');assert.equal(opts.signal.aborted,false);
     return sources[calls++]();
   };
   const read=()=>firebaseVerificationKey(jwk.kid,fetcher);
