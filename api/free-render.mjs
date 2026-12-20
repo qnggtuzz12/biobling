@@ -55,9 +55,14 @@ export default async function convert(req,res){
     const doc=await task.promise;
     if(!doc.numPages||doc.numPages>120)return res.status(413).end();
     res.setHeader('Content-Type','text/plain; charset=utf-8');
-    let size=0;
+    let size=0,letters=0,containsKey=false;
     for(let n=1;n<=doc.numPages;n++){
       const page=await doc.getPage(n);
+      const content=await page.getTextContent();
+      const lines=content.items.map(i=>(i.str||'')+(i.hasEOL?'\n':' ')).join('')
+        .normalize('NFD').toLowerCase().replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');
+      letters+=lines.replace(/\s/g,'').length;
+      containsKey||=lines.split('\n').some(line=>/^(?:phan [ivx0-9]+[.:\s-]+)?(?:dap an|huong dan cham|huong dan giai|loi giai|barem|bieu diem)(?:$|[\s:.-])/.test(line.trim().replace(/\s+/g,' ')));
       const base=page.getViewport({scale:1});
       const viewport=page.getViewport({scale:Math.min(2100/Math.max(base.height,base.width),1600/base.width)});
       const canvas=createCanvas(Math.ceil(viewport.width),Math.ceil(viewport.height));
@@ -68,7 +73,8 @@ export default async function convert(req,res){
       if(jpeg.length>1500000||(size+=jpeg.length)>10000000)throw Error('size');
       res.write(jpeg+'\n');
     }
-    res.end('END '+doc.numPages);
+    const flags=req.headers['x-biobling-review']==='1'?(containsKey?' key':'')+(letters<doc.numPages*25?' scan':''):'';
+    res.end('END '+doc.numPages+flags);
   }catch{if(!res.headersSent)res.status(422);res.end('ERROR');}
   finally{await task?.destroy().catch(()=>{});}
 }

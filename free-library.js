@@ -358,6 +358,7 @@ window.FreeLibrary=(()=>{
     const source=section(left,'Nguồn và tệp tài liệu','folder-open');
     const info=section(right,'Thông tin hiển thị','pen-to-square');
     const access=section(right,'Quyền xem và xuất bản','sliders');
+    access.classList.add('fl-access');
     const tabs=make('div',null,'fl-tabs'),local=make('div',null,'fl-stack'),drive=make('div',null,'fl-stack');
     const fromPC=button('Tải từ máy tính',()=>switchTab(false)),fromDrive=button('Google Drive',()=>switchTab(true));
     fromPC.prepend(icon('laptop'));fromDrive.prepend(icon('cloud'));
@@ -518,9 +519,180 @@ window.FreeLibrary=(()=>{
     actions.append(scan,disconnect,reload);
     const help=make('a','Mã cập nhật cho Apps Script ↗');
     help.href='/drive-upgrade.txt';help.target='_blank';help.rel='noopener';
-    drive.append(note('Dùng thư mục riêng tư của Gmail quản trị. Chỉ đặt đề Word hoặc PDF tại đây. Thêm đáp án sau khi đồng bộ.'),last,alertBox,help,actions);
-    const cloudInfo=note('Tên lấy từ từng tệp. Bạn có thể sửa tên, thêm mô tả và đáp án trong kho sau khi đồng bộ.');
+    const tree=toggle('Quét thư mục con và duyệt theo lô',false,()=>{});
+    const shared=toggle('Cho phép đọc nguồn đã chia sẻ',false,()=>{});
+    const treeLine=tree.parentElement,sharedLine=shared.parentElement;
+    const helpText=note('');
+    drive.append(treeLine,sharedLine,helpText,last,alertBox,help,actions);
+    const cloudInfo=note('');
     info.append(cloudInfo);
+    const review=section(form,'Duyệt tài liệu từ Drive','list-check');
+    review.classList.add('fl-review');form.append(footer);
+    const progress=make('progress'),counts=note(''),toolbar=make('div',null,'fl-row'),cards=make('div',null,'fl-candidates');
+    progress.setAttribute('aria-label','Tiến độ tạo bản đọc');counts.setAttribute('aria-live','polite');
+    const filters=make('div',null,'fl-row fl-chips'),q=input();
+    q.placeholder='Tìm tỉnh, trường, mã đề…';q.setAttribute('aria-label','Tìm trong kết quả quét');
+    q.oninput=()=>drawRows();
+    q.onkeydown=e=>{if(e.key==='Enter')e.preventDefault();};
+    const selectedRows=new Map(),choices=new Map();
+    const stateNames={queued:'Đang xử lý',review:'Cần chọn bản',ready:'Sẵn sàng',error:'Cần thử lại',
+      linked:'Đã nhập riêng',draft:'Đã lưu nháp',published:'Đã đăng',removed:'Đã gỡ'};
+    let allRows=[],revision='',filter='all',polling=false,requestNo=0;
+    function safePick(r){
+      const c=choices.get(r.treeKey);
+      return r.phase==='ready'&&!r.notes.length&&!r.existing&&(!c||c.main===r.main&&c.answer===r.answer);
+    }
+    const pickAll=button('Chọn bản sẵn sàng',()=>{
+      for(const r of visibleRows())if(safePick(r)&&selectedRows.size<100)
+        selectedRows.set(r.treeKey,r.token);
+      drawRows();
+    });
+    const unpick=button('Bỏ chọn',()=>{selectedRows.clear();drawRows();});
+    const toDraft=button('Lưu nháp',()=>approve(false)),toPublic=button('Đăng đã chọn',()=>approve(true),'fl-main');
+    toolbar.append(pickAll,unpick,toDraft,toPublic);
+    for(const [k,label] of [['all','Tất cả'],['ready','Sẵn sàng'],['check','Cần xem lại'],['queued','Đang xử lý'],['done','Đã nhập']]){
+      const b=button(label,()=>{filter=k;drawRows();});b.dataset.filter=k;filters.append(b);
+    }
+    review.append(counts,progress,filters,q,toolbar,cards);
+    function visibleRows(){
+      const query=fold(q.value.trim());
+      return allRows.filter(r=>(filter==='all'||filter===r.phase||
+        filter==='check'&&(['error','review'].includes(r.phase)||r.phase==='ready'&&(r.notes.length||r.existing))||
+        filter==='done'&&['published','draft','removed'].includes(r.phase))&&
+        fold([r.title,...r.files.map(f=>f.name)].join(' ')).includes(query));
+    }
+    function syncButtons(){
+      const n=selectedRows.size;
+      unpick.disabled=toDraft.disabled=toPublic.disabled=!n;
+      toDraft.disabled||=allRows.some(r=>selectedRows.has(r.treeKey)&&r.existing);
+      toPublic.textContent='Đăng đã chọn ('+n+')';
+      pickAll.disabled=!visibleRows().some(safePick);
+    }
+    function selectControl(label,values,initial){
+      const s=make('select');s.setAttribute('aria-label',label);
+      for(const [value,name,disabled] of values){
+        const o=make('option',name);o.value=value;o.disabled=!!disabled;o.selected=value===initial;s.append(o);
+      }
+      return s;
+    }
+    function drawRows(){
+      for(const b of filters.children)b.setAttribute('aria-pressed',String(filter===b.dataset.filter));
+      const visible=visibleRows();cards.replaceChildren();syncButtons();
+      if(!visible.length)cards.append(note('Không có mục phù hợp.'));
+      for(const r of visible){
+        const key=r.treeKey,el=make('article',null,'fl-candidate'),head=make('div',null,'fl-row');
+        const pick=make('input');pick.type='checkbox';pick.checked=selectedRows.has(key);pick.disabled=!['ready','draft'].includes(r.phase);
+        pick.setAttribute('aria-label','Chọn '+r.title);
+        pick.onchange=()=>{
+          if(pick.checked&&selectedRows.size>=100){pick.checked=false;fail('Mỗi lần chọn tối đa 100 đề.');return;}
+          if(pick.checked)selectedRows.set(key,r.token);else selectedRows.delete(key);syncButtons();
+        };
+        head.append(pick,make('strong',r.title),make('span',stateNames[r.phase],'fl-phase fl-'+r.phase));el.append(head);
+        if(r.notes.length||r.error)el.append(make('p',[...r.notes,r.error].filter(Boolean).join(' · '),'fl-warn'));
+        const choice=choices.get(key)||{main:r.main,answer:r.answer,group:r.group};
+        choices.set(key,choice);
+        const locked=['draft','published','removed','linked'].includes(r.phase);
+        const grid=make('div',null,'fl-pair');
+        const group=selectControl('Danh mục' ,groups.map(g=>[g,g]),choice.group);group.disabled=locked;
+        group.onchange=()=>choice.group=group.value;
+        const inputs={};
+        for(const [part,label] of [['main','Đề thi'],['answer','Đáp án']]){
+          const entries=r.files.filter(f=>part==='main'?f.role!=='answer':f.role==='answer');
+          const defaults=part==='main'?'Chọn tệp đề':'Không kèm đáp án';
+          const opts=entries.map(f=>[f.id,(f.role==='combined'?'[Gộp] ':'')+f.name+
+            (f.size>6291456?' · Vượt 6 MB':f.disabled?' · Không thể đọc':''),f.disabled]);
+          const s=inputs[part]=selectControl(label,[['',defaults],...opts],choice[part]||'');
+          s.disabled=locked||!entries.length;
+          const block=make('div',null,'fl-field');block.append(make('span',label),s);grid.append(block);
+          const view=button('Xem trước',()=>previewDrive(r,r.files.find(f=>f.id===choice[part])));
+          block.append(view);
+          const update=()=>{
+            const f=r.files.find(f=>f.id===choice[part]);
+            view.hidden=!f?.pages;s.title=f?.name||defaults;
+            if(f?.pages)view.textContent='Xem '+f.pages+' trang';
+          };
+          s.onchange=()=>{
+            choice[part]=s.value;pick.checked=false;selectedRows.delete(key);syncButtons();update();
+            pick.disabled=true;prepare.hidden=false;
+            if(part==='main'&&r.files.find(f=>f.id===s.value)?.role==='combined'){
+              inputs.answer.value='';inputs.answer.onchange();
+            }
+          };
+          update();
+        }
+        const groupBlock=make('div',null,'fl-field');groupBlock.append(make('span','Danh mục'),group);
+        const prepare=button(r.phase==='error'?'Thử lại':'Tạo bản đọc',async()=>{
+          if(!choice.main)return fail('Chọn tệp đề trước khi tạo bản đọc.');
+          await sendReview({action:'choose',treeKey:key,token:r.token,main:choice.main,answer:choice.answer});
+        });
+        prepare.hidden=locked||!['review','error'].includes(r.phase)&&choice.main===r.main&&choice.answer===r.answer;
+        groupBlock.append(prepare);grid.append(groupBlock);el.append(grid);cards.append(el);
+        if(!prepare.hidden)pick.disabled=true;
+      }
+    }
+    async function previewDrive(r,file){
+      if(!file?.pages)return;
+      const dialog=make('dialog');dialog.className='fl-proof';
+      const bar=make('div'),img=make('img'),counter=make('span'),notice=note('');
+      img.alt=file.name;img.draggable=false;img.oncontextmenu=e=>e.preventDefault();
+      let page=1;
+      const prev=button('Trước',()=>paint(page-1)),next=button('Sau',()=>paint(page+1));
+      const close=()=>dialog.close();
+      async function paint(n){
+        prev.disabled=next.disabled=true;notice.textContent='Đang mở trang…';img.hidden=true;
+        try{
+          const d=await BioBling.call('/drive/free',{action:'preview',treeKey:r.treeKey,token:r.token,
+            version:settings.source.version,file:file.id,page:n},{signal});
+          page=n;counter.textContent=page+' / '+file.pages;
+          img.src='data:image/jpeg;base64,'+d.image;img.hidden=false;notice.textContent='';dialog.scrollTop=0;
+        }catch(e){notice.textContent=e.message;}
+        finally{prev.disabled=page<=1;next.disabled=page>=file.pages;}
+      }
+      bar.append(prev,counter,next,button('Đóng',close));dialog.append(bar,make('strong',file.name),notice,img);
+      dialog.onclose=()=>{signal.removeEventListener('abort',close);dialog.remove();};
+      document.body.append(dialog);signal.addEventListener('abort',close,{once:true});dialog.showModal();await paint(1);
+    }
+    async function approve(publishNow){
+      const items=allRows.filter(r=>selectedRows.get(r.treeKey)===r.token).map(r=>({
+        treeKey:r.treeKey,token:r.token,group:choices.get(r.treeKey)?.group||r.group
+      }));
+      if(!items.length)return;
+      const updates=allRows.filter(r=>selectedRows.has(r.treeKey)&&r.existing&&r.phase!=='draft').length;
+      if(publishNow&&!confirm('Đăng '+items.length+' tài liệu vào kho miễn phí, gồm cả đáp án đã chọn?'+
+        (updates?' Có '+updates+' bản sẽ thay thế tài liệu đã có.':'')+
+        (settings.source.allowDownload?' Học viên được tải tệp gốc.':' Học viên chỉ được xem trên web.')))return;
+      await sendReview({action:'approve',items,publish:publishNow});
+    }
+    async function sendReview(body){
+      if(busy||dirty)return;
+      busy=true;refresh();let message,error;
+      try{
+        const r=await BioBling.call('/drive/free',{...body,version:settings.source.version},{signal});
+        message=r.count?'Đã '+(body.publish?'đăng ':'lưu nháp ')+r.count+' tài liệu.':'Đã nhận lựa chọn.';
+        await loadStatus(true);
+      }catch(e){error=e.message;}
+      finally{busy=false;if(!signal.aborted){refresh();if(error)fail(error);else status.textContent=message;}}
+    }
+    function displayReview(){
+      const report=settings?.review;
+      review.hidden=!cloud||!tree.checked||dirty||!report;
+      form.classList.toggle('has-review',!review.hidden);
+      if(review.hidden)return;
+      if(report.items&&revision!==report.revision){
+        revision=report.revision;allRows=report.items.slice().sort((a,b)=>a.title.localeCompare(b.title,'vi',{numeric:true}));
+        for(const [key,token] of selectedRows)if(!allRows.some(r=>r.treeKey===key&&r.token===token&&['ready','draft'].includes(r.phase)))selectedRows.delete(key);
+        for(const [key,c] of choices){
+          const r=allRows.find(row=>row.treeKey===key);
+          if(!r||[c.main,c.answer].some(v=>v&&!r.files.some(f=>f.id===v)))choices.delete(key);
+        }
+        drawRows();
+      }
+      progress.max=Math.max(1,report.count);progress.value=report.count-report.remaining;
+      const ready=allRows.filter(r=>r.phase==='ready').length;
+      const check=allRows.filter(r=>['review','error'].includes(r.phase)||r.phase==='ready'&&(r.notes.length||r.existing)).length;
+      counts.textContent=report.folders+' thư mục con · '+report.count+' nhóm đề · '+ready+' sẵn sàng · '+check+' cần xem lại · '+
+        report.remaining+' đang xử lý · '+report.ignored+' mục bỏ qua';
+    }
     function refresh(){
       form.setAttribute('aria-busy',String(busy));
       for(const el of form.querySelectorAll('section'))el.inert=busy;
@@ -537,21 +709,32 @@ window.FreeLibrary=(()=>{
       privacy.textContent=cover.checked&&!cover.parentElement.hidden?'Khách chưa đăng nhập cũng xem được trang đầu. Hãy kiểm tra trang này không có đáp án.':
         only.checked?'Học viên đọc từng trang trên BioBling.':'Học viên có thể tải tệp gốc, kể cả đáp án.';
       const src=settings?.source;
-      save.textContent=cloud?'Lưu cấu hình':'Lưu tài liệu';
-      save.disabled=busy||cloud&&!settings?.ready;
-      scan.disabled=busy||dirty||!settings?.ready;scan.hidden=disconnect.hidden=!src;
+      const reviewing=cloud&&tree.checked;
+      publish.parentElement.hidden=reviewing;
+      treeLine.hidden=!cloud||!settings?.treeAvailable;
+      sharedLine.hidden=!reviewing;
+      helpText.textContent=reviewing?'Mỗi thư mục con tương ứng một đề. BioBling chỉ đọc nguồn và chờ bạn duyệt trước khi đăng. Không thay đổi quyền Drive.':
+        'Chỉ đọc các tệp đề ngay trong thư mục riêng tư. Bật quét thư mục con nếu mỗi đề nằm trong một thư mục.';
+      cloudInfo.textContent=reviewing?'Tự phân loại theo tên thư mục. Danh mục bạn chọn ở đây áp dụng khi tên chưa đủ rõ. Các bản thiếu trang hoặc trùng phiên bản sẽ chờ bạn chọn.':
+        'Tên lấy từ từng tệp. Bạn có thể sửa tên, thêm mô tả và đáp án trong kho sau khi đồng bộ.';
+      displayReview();
+      save.textContent=cloud?reviewing?'Lưu và quét':'Lưu cấu hình':'Lưu tài liệu';
+      save.disabled=busy||cloud&&!settings?.ready||reviewing&&(!settings?.treeReady||!!src&&!dirty);
+      scan.disabled=busy||dirty||!settings?.ready||reviewing&&!settings?.treeReady;scan.hidden=disconnect.hidden=!src;
       if(cloud){
+        const needsUpgrade=settings?.connected&&(!settings.ready||reviewing&&!settings.treeReady);
         driveState.textContent=!loaded?'Đang kiểm tra kết nối…':!settings?'Chưa lấy được kết nối':!settings.connected?'Chưa kết nối Drive':
-          !settings.ready?'Cần cập nhật Apps Script':src?'Đã liên kết thư mục':'Đã kết nối Drive';
+          needsUpgrade?'Cần cập nhật Apps Script':src?'Đã liên kết thư mục':'Đã kết nối Drive';
         last.textContent=src?'Đồng bộ gần nhất · '+(src.lastScan?date(src.lastScan):'Đang chờ')+
-          ' · Đã thêm '+(src.added||0)+' tệp'+(src.remaining?' · Còn '+src.remaining+' tệp':''):'';
-        if(settings)alertBox.textContent=!settings.connected?'Kết nối tài khoản Drive quản trị trong Quản lý học liệu.':
-          !settings.ready?'Thay mã trong dự án Apps Script đã ghép nối rồi chạy syncBioBling.':src?.error||
-          (src?.due===0?'Đã lên lịch. Drive sẽ kiểm tra ở lượt quét tiếp theo.':'');
-        help.hidden=!settings?.connected||settings.ready;
+          (src.tree?'': ' · Đã thêm '+(src.added||0)+' tệp'+(src.remaining?' · Còn '+src.remaining+' tệp':'')):'';
+        if(settings)alertBox.textContent=settings.treeAvailable===undefined?'Cập nhật máy chủ để quét thư mục con. Hiện chỉ đọc tệp ở cấp ngoài cùng.':!settings.connected?'Kết nối tài khoản Drive quản trị trong Quản lý học liệu.':
+          needsUpgrade?'Thay mã trong dự án Apps Script đã ghép nối rồi chạy syncBioBling.':src?.error||
+          (src?.scanning?'Đang quét các thư mục…':src?.due===0?'Đã lên lịch. Drive sẽ kiểm tra ở lượt quét tiếp theo.':'');
+        help.hidden=!needsUpgrade;
       }
       status.classList.remove('is-error');
       status.textContent=!editorReady?'Máy chủ cũ chỉ nhận đề tự chấm hoặc cặp PDF cho phép tải.':busy?'Đang xử lý…':
+        reviewing?(settings?.review?.remaining?'Đang tạo bản đọc · Còn '+settings.review.remaining+' nhóm':'Chờ duyệt trước khi đăng'):
         (cloud?'Tệp mới · ':'')+(publish.checked?'Sẽ hiển thị công khai':'Bản nháp');
     }
     function switchTab(value){
@@ -560,17 +743,21 @@ window.FreeLibrary=(()=>{
     }
     async function loadStatus(force=false){
       if(!editorReady||signal.aborted)return;
+      const n=++requestNo;
       try{
-        const data=await BioBling.call('/drive/free',{action:'status'},{signal});
-        if(signal.aborted)return;
+        const data=await BioBling.call('/drive/free',{action:'status',revision},{signal});
+        if(signal.aborted||requestNo!==n)return;
         const src=data.source;
         if(!dirty||force){
+          if(settings?.source?.version!==src?.version){selectedRows.clear();choices.clear();}
           settings=data;folder.value=src?.folder||'';
+          tree.checked=!!data.treeAvailable&&(src?!!src.tree:true);
+          shared.checked=!!src?.shared;
           Object.assign(driveOptions,{group:src?.group||groups[0],only:src?.allowDownload!==true,published:!!src?.published});
           dirty=false;
         }else if(settings?.source?.version===src?.version)settings=data;
       }catch(e){
-        if(signal.aborted)return;
+        if(signal.aborted||requestNo!==n)return;
         settings=null;alertBox.textContent=e.status===403?'Chỉ quản trị viên có quyền Drive mới được cấu hình thư mục.':e.message;
       }
       loaded=true;refresh();
@@ -594,7 +781,7 @@ window.FreeLibrary=(()=>{
       try{
         const b={action,version:settings?.source?.version||''};
         if(action==='save')Object.assign(b,{folder:parseFolder(folder.value),group:driveOptions.group,
-          published:driveOptions.published,allowDownload:!driveOptions.only});
+          tree:tree.checked,shared:tree.checked&&shared.checked,published:!tree.checked&&driveOptions.published,allowDownload:!driveOptions.only});
         await BioBling.call('/drive/free',b,{signal});
         await loadStatus(true);
       }catch(e){error=e.message;}
@@ -647,7 +834,14 @@ window.FreeLibrary=(()=>{
       }catch(e){error=e.message;if(e.status===409)for(const slot of slots)slot.ref=null;}
       finally{busy=false;if(!signal.aborted){refresh();if(error)fail(error);}}
     };
-    const timer=setInterval(()=>{if(cloud&&!busy&&!dirty&&settings?.ready&&settings.source)loadStatus();},30000);
+    let lastPoll=0;
+    const timer=setInterval(async()=>{
+      const s=settings?.source;
+      if(document.hidden||!cloud||busy||dirty||polling||!settings?.ready||!s||review.contains(document.activeElement)&&document.activeElement.tagName==='SELECT')return;
+      const delay=s.tree&&(s.due===0||s.scanning||settings.review?.remaining)?5000:30000;
+      if(Date.now()-lastPoll<delay)return;
+      polling=true;lastPoll=Date.now();try{await loadStatus();}finally{polling=false;}
+    },5000);
     signal.addEventListener('abort',()=>clearInterval(timer),{once:true});
     refresh();
   }

@@ -1,3 +1,4 @@
+import {fileRole,treeStatus,treeTask,reviewTree,processTree} from './free-tree.mjs';
 import {requireValue,id,text,list,object} from './domain.mjs';
 import {fileTitle,groups,storeFile} from './free-library.mjs';
 
@@ -7,23 +8,26 @@ const folderId=x=>typeof x==='string'&&/^[\w-]{10,180}$/.test(x);
 const types={pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'};
 const validFile=f=>object(f)&&folderId(f.id)&&typeof f.name==='string'&&f.name.length<=255&&
   Object.hasOwn(types,f.type)&&f.name.toLowerCase().endsWith('.'+f.type)&&fileTitle(f.name);
-const isAnswer=name=>/(^|[^a-z0-9])(dap[ _-]*an|barem|answer[s]?|key|huong[ _-]*dan[ _-]*cham|da|private)([^a-z0-9]|$)/.test(
-  name.normalize('NFD').toLowerCase().replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d'));
+const isAnswer=name=>fileRole(name)!=='main';
 
 async function dedicated(store,cfg,folder){
   const classes=list(await store.get('drive/sources'));
   requireValue(![cfg?.folders?.backup,cfg?.folders?.playback,cfg?.next?.backup,cfg?.next?.playback,
     ...classes.map(c=>c.folder)].includes(folder),'Hãy chọn thư mục riêng cho kho miễn phí.');
 }
-export async function configureFree(store,body,cfg,owner){
+export async function configureFree(store,body,cfg,owner,primary=false){
   const current=await store.get(sourcePath);
   const connected=!!cfg?.hash&&!!owner&&cfg.owner===owner;
-  if(body.action==='status')return {connected,ready:connected&&!!cfg.freeReader,lastSeen:cfg?.lastSeen||0,
+  if(current?.tree&&!primary)requireValue(false,'Chỉ Gmail quản trị Drive được duyệt kho thư mục con.',403);
+  if(['choose','approve','preview'].includes(body.action))return reviewTree(store,body,current);
+  if(body.action==='status')return {connected,treeAvailable:primary,treeReady:primary&&connected&&!!cfg.freeTree,
+    review:current?.tree?await treeStatus(store,current,body.revision):null,ready:connected&&!!cfg.freeReader,lastSeen:cfg?.lastSeen||0,
     source:current?{...current,pending:undefined}:null};
   requireValue(['save','scan','remove'].includes(body.action));
   const version=uuid();
   if(body.action!=='remove')requireValue(connected&&cfg.freeReader,'Cập nhật Apps Script Google Drive trước khi đồng bộ.',409);
   if(body.action==='save'){
+    if(body.tree)requireValue(primary&&cfg.freeTree,'Cập nhật Apps Script và sử dụng tài khoản quản trị Drive.',409);
     requireValue(folderId(body.folder)&&groups.includes(body.group)&&typeof body.published==='boolean'&&typeof body.allowDownload==='boolean');
     await dedicated(store,cfg,body.folder);
   }
@@ -32,15 +36,17 @@ export async function configureFree(store,body,cfg,owner){
     if(body.action==='remove')return null;
     if(body.action==='scan'){
       requireValue(old,'Chưa kết nối thư mục.');
-      return {...old,version,due:0,pending:null,error:''};
+      return {...old,version,due:0,pending:null,error:'',scanning:false};
     }
-    return {folder:body.folder,version,group:body.group,published:body.published,allowDownload:body.allowDownload,
+    return {folder:body.folder,version,group:body.group,published:body.tree?false:body.published,allowDownload:body.allowDownload,
+      tree:body.tree===true,shared:body.tree===true&&body.shared===true,
       due:0,lastScan:old?.folder===body.folder?old.lastScan||0:0,error:''};
   });
   return {ok:true};
 }
-export async function dueFree(store,now){
+export async function dueFree(store,now,cfg,env,capable=false){
   const src=await store.get(sourcePath);
+  if(src?.tree)return capable?treeTask(store,src,now,cfg,env):undefined;
   if(src&&src.due<=now)return {folder:src.folder,version:src.version};
 }
 
@@ -60,18 +66,22 @@ async function renderDrivePDF(store,pdf){
   await store.put(path,{pdf,until:Date.now()+90000});
   try{
     const res=await fetch('https://biobling.vercel.app/api/free-render',{method:'POST',redirect:'manual',
-      headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(85000)});
+      headers:{Authorization:'Bearer '+token,'X-BioBling-Review':'1'},signal:AbortSignal.timeout(85000)});
     requireValue(res.ok,'Không chuyển được tệp sang bản xem trên web.',502);
     const data=await res.text();
     requireValue(data.length<=10001000,'Bản đọc quá lớn.');
     const pages=data.trim().split('\n');
-    requireValue(pages.pop()==='END '+pages.length,'Thiếu trang trong bản đọc.');
+    const trailer=pages.pop().split(' ');
+    pages.containsKey=trailer.includes('key');pages.scanned=trailer.includes('scan');
+    requireValue(trailer[0]==='END'&&Number(trailer[1])===pages.length,'Thiếu trang trong bản đọc.');
     return pages;
   }finally{await store.put(path,null);}
 }
-export async function processFree(store,b,cfg,now,render=renderDrivePDF){
+export async function processFree(store,b,cfg,now,render=renderDrivePDF,env={}){
   const source=await store.get(sourcePath);
   requireValue(source&&source.folder===b.folder&&source.version===b.version,'Nguồn đã thay đổi.',409);
+  if(source.tree)return processTree(store,b,source,cfg,now,render,env);
+  requireValue(!b.op.startsWith('freeTree'),'Nguồn đã thay đổi.',409);
   const update=patch=>store.transaction(sourcePath,old=>{
     requireValue(old&&old.version===source.version,'Nguồn đã thay đổi.',409);
     return {...old,...patch};

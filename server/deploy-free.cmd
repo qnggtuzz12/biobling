@@ -14,7 +14,7 @@ if not exist node_modules\linkedom (
   call npm.cmd ci --ignore-scripts
   if errorlevel 1 goto fail
 )
-node --test test/free-library.test.mjs test/free-documents.test.mjs test/security.test.mjs test/drive.test.mjs test/documents.test.mjs
+node --test test/free-library.test.mjs test/free-documents.test.mjs test/free-tree.test.mjs test/security.test.mjs test/drive.test.mjs test/documents.test.mjs
 if errorlevel 1 goto fail
 call "%CLI%" deploy --dry-run --keep-vars
 if errorlevel 1 goto fail
@@ -26,7 +26,7 @@ if errorlevel 1 (
 echo Deploying biobling-api with existing Drive settings and secrets...
 call "%CLI%" deploy --keep-vars
 if errorlevel 1 goto fail
-node -e "const base='https://biobling-api.biobling-secure-api.workers.dev';(async()=>{for(let i=0;i<10;i++){try{const h=await(await fetch(base+'/health')).json();const l=await(await fetch(base+'/free/list')).json();if(h.freeDocuments&&h.freeLibrary&&h.driveSync&&h.wordExams&&!h.maintenance&&Array.isArray(l.items))return;}catch{}await new Promise(r=>setTimeout(r,3000));}throw Error('Could not verify the release. Check the Worker before retrying.')})()"
+node -e "const base='https://biobling-api.biobling-secure-api.workers.dev';(async()=>{for(let i=0;i<10;i++){try{const h=await(await fetch(base+'/health')).json();const l=await(await fetch(base+'/free/list')).json();if(h.freeTree&&h.freeDocuments&&h.freeLibrary&&h.driveSync&&h.wordExams&&!h.maintenance&&Array.isArray(l.items))return;}catch{}await new Promise(r=>setTimeout(r,3000));}throw Error('Could not verify the release. Check the Worker before retrying.')})()"
 if errorlevel 1 goto fail
 echo SUCCESS - BioBling Free Library is active. Reload https://biobling.vercel.app/
 pause

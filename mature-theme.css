@@ -1194,3 +1194,35 @@ body:has(.bb-theater){overflow:hidden}
   #freeLibrary .fl-chips button{font-size:13px;padding-inline:8px}
   #freeLibrary .fl-tabs button{font-size:13px;gap:5px}
 }
+
+/* Drive review */
+#freeLibrary .fl-editor.has-review{grid-template-rows:auto 1fr auto}
+#freeLibrary .fl-review{grid-column:1/-1}
+#freeLibrary .fl-review progress{width:100%;height:9px;accent-color:#155038}
+#freeLibrary .fl-candidates{display:grid;gap:12px}
+#freeLibrary .fl-candidate{border:1px solid #d9e5df;padding:14px;border-radius:12px;display:grid;gap:10px}
+#freeLibrary .fl-candidate:has(input:checked){border-color:#33845c;background:#f6fbf7}
+#freeLibrary .fl-candidate strong{flex:1;overflow-wrap:anywhere}
+#freeLibrary .fl-candidate input[type=checkbox]{min-height:20px;width:19px;height:19px;padding:0}
+#freeLibrary .fl-phase{border-radius:8px;background:#eef2f5;color:#435267;padding:4px 9px;font-size:12px;font-weight:650}
+#freeLibrary .fl-phase:is(.fl-ready,.fl-published){background:#e8f1ec;color:#134e34}
+#freeLibrary .fl-phase:is(.fl-error,.fl-review),#freeLibrary .fl-warn{color:#8b450b;background:#fff4df}
+#freeLibrary .fl-warn{padding:6px 10px;border-radius:8px;font-size:13px}
+#freeLibrary .fl-pair{display:grid;grid-template-columns:1fr 1fr minmax(142px,.52fr);gap:12px}
+#freeLibrary .fl-pair select{font-size:14px;font-weight:450;min-height:42px;text-overflow:ellipsis}
+#freeLibrary .fl-pair button{align-self:flex-start;min-height:36px;padding:5px 10px}
+#freeLibrary .fl-pair .fl-field>span{font-size:13px;color:#52655b}
+dialog.fl-proof{background:#f4f7f5;color:#134e34;width:min(850px,96vw);height:94dvh;padding:0 14px;border:none;border-radius:14px;overflow:auto;overscroll-behavior:contain}
+dialog.fl-proof::backdrop{background:#0a1c16b0}
+dialog.fl-proof>div{position:sticky;top:0;display:flex;align-items:center;justify-content:center;gap:12px;padding:12px 0;background:inherit}
+dialog.fl-proof button{background:#134e34;color:#fff;padding:10px;border:none;cursor:pointer;border-radius:8px}
+dialog.fl-proof button:disabled{opacity:.5}
+dialog.fl-proof img{width:100%}
+dialog.fl-proof strong{overflow-wrap:anywhere}
+@media(max-width:820px){
+ #freeLibrary .fl-pair{grid-template-columns:1fr}
+ #freeLibrary .fl-pair select{font-size:16px}
+ #freeLibrary .fl-review .fl-row{gap:6px}
+ #freeLibrary .fl-review .fl-row button{padding-inline:9px}
+ #freeLibrary .fl-candidate strong{flex-basis:65%}
+}

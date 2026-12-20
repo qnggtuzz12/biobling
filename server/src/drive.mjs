@@ -96,7 +96,7 @@ export async function driveAction(path,body,user,identity,env,store){
   if(path==='/drive/free'){
     if(body.action==='save')requireValue(![env.BIOBLING_DRIVE_GRADE_TEN,env.BIOBLING_DRIVE_SOURCE].includes(body.folder),
       'Hãy dùng thư mục riêng cho kho miễn phí.');
-    return configureFree(store,body,await store.get(cfgPath),ownerAddress(env));
+    return configureFree(store,body,await store.get(cfgPath),ownerAddress(env),email(user.email)===ownerAddress(env));
   }
   if(path==='/drive/source'){
     if(body.action==='add')requireValue(body.folder!==(await store.get('drive/freeSource'))?.folder,'Thư mục này đang dùng cho kho miễn phí.');
@@ -263,20 +263,21 @@ export async function driveBridge(body,token,env,store){
   requireValue(cfg?.hash===hash&&cfg.owner===owner,invalid,403);
   const activeOwner=await store.get('accounts/'+id(cfg.adminId));
   requireValue(admin(activeOwner)&&activeOwner.uid===cfg.uid&&(email(activeOwner.email)===owner||driveManager(activeOwner,env)),invalid,403);
-  if(['freeScan','freeFile','freeFail'].includes(body.op))return processFree(store,body,cfg,now);
+  if(['freeScan','freeFile','freeFail','freeTreeStart','freeTreeScan','freeTreeFile','freeTreeFail'].includes(body.op))
+    return processFree(store,body,cfg,now,undefined,env);
   if(body.op==='access')return accessReceipt(store,body,now);
   if(body.op==='scan')return importClass(store,body,cfg,now,sourceId);
   if(body.op==='poll'){
     const reader=[2,3,4].includes(body.reader),accessReader=[3,4].includes(body.reader),folderAcl=body.reader===4;
-    const freeReader=body.freeReader===true;
-    if(!!cfg.freeReader!==freeReader||now-cfg.lastSeen>=90000||!!cfg.folderReader!==reader||!!cfg.accessReader!==accessReader||!!cfg.folderAcl!==folderAcl)
-      await store.patch(cfgPath,{lastSeen:now,freeReader,folderReader:reader,accessReader,folderAcl});
+    const freeReader=body.freeReader===true,freeTree=freeReader&&body.freeTree===true;
+    if(!!cfg.freeTree!==freeTree||!!cfg.freeReader!==freeReader||now-cfg.lastSeen>=90000||!!cfg.folderReader!==reader||!!cfg.accessReader!==accessReader||!!cfg.folderAcl!==folderAcl)
+      await store.patch(cfgPath,{lastSeen:now,freeReader,freeTree,folderReader:reader,accessReader,folderAcl});
     if(folderAcl)await enrollGradeTen(store,env);
     if(cfg.next)return {next:cfg.next};
     const [work,source,access]=await Promise.all([cfg.folders?nextWork(store,cfg,now):{videos:[],files:[],folders:{}},reader?dueSource(store,now):null,accessReader?accessWork(store,now,folderAcl,env):null]);
     if(access?.length)work.access=access;
     if(source)work.source=source;
-    if(freeReader)work.freeSource=await dueFree(store,now);
+    if(freeReader)work.freeSource=await dueFree(store,now,cfg,env,freeTree);
     return work;
   }
   if(body.op==='checked'){

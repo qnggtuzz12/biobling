@@ -114,7 +114,7 @@ test('admin editor defaults, automatic title, hand edits, draft and independent 
   const click=t=>[...d.querySelectorAll('button')].find(b=>b.textContent.includes(t)).click();
   await tick();document.querySelector('.bb-open').click();await tick();click('Quản lý kho');await tick();click('Thêm tài liệu');
   assert.doesNotMatch(d.textContent,/Năm học/);
-  const [only,cover,publish]=d.querySelectorAll('.fl-switch input');
+  const [only,cover,publish]=d.querySelectorAll('.fl-access .fl-switch input');
   assert.ok(only.checked);assert.ok(!publish.checked);assert.ok(cover.parentElement.hidden);
   const title=d.querySelector('[name=title]');
   const drop=async name=>{

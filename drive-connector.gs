@@ -3,7 +3,7 @@
 // Mã ghép nối hết hạn sau 10 phút. Không chia sẻ dự án hoặc mã này.
 const SETUP = __BB_PAIR__;
 const ENDPOINT = 'https://biobling-api.biobling-secure-api.workers.dev/drive/bridge';
-const fieldsBB = 'id,size,mimeType,name,trashed,parents,owners(emailAddress),permissions(id,type,role,emailAddress),appProperties,copyRequiresWriterPermission,capabilities(canCopy,canShare)';
+const fieldsBB = 'id,size,md5Checksum,modifiedTime,mimeType,name,trashed,parents,owners(emailAddress),permissions(id,type,role,emailAddress),appProperties,copyRequiresWriterPermission,capabilities(canCopy,canShare,canDownload,canListChildren)';
 
 function setupBioBling(){
   verifyOwner_();
@@ -24,10 +24,15 @@ function callBB_(message,token){
   const key=token||PropertiesService.getUserProperties().getProperty('BB_DRIVE');
   if(!key)throw Error('Cần chạy setupBioBling trước.');
   const response=UrlFetchApp.fetch(ENDPOINT,{method:'post',contentType:'application/json',followRedirects:false,
-    muteHttpExceptions:true,headers:{Authorization:'Bearer '+key,...(message.op==='freeFile'?{'X-BioBling-Scan':'3'}:['access','scan','freeScan'].includes(message.op)?{'X-BioBling-Scan':'2'}:{})},payload:JSON.stringify({...message,owner:SETUP.owner})});
+    muteHttpExceptions:true,headers:{Authorization:'Bearer '+key,...(['freeFile','freeTreeFile'].includes(message.op)?{'X-BioBling-Scan':'3'}:['access','scan','freeScan','freeTreeScan'].includes(message.op)?{'X-BioBling-Scan':'2'}:{})},payload:JSON.stringify({...message,owner:SETUP.owner})});
   if(response.getResponseCode()!==200){
     if(response.getResponseCode()===403&&!token&&!message.op.startsWith('free')){
       for(const job of ScriptApp.getProjectTriggers())if(job.getHandlerFunction()==='syncBioBling')ScriptApp.deleteTrigger(job);
+    }
+    if(message.op.startsWith('freeTree')){
+      let messageText;
+      try{messageText=JSON.parse(response.getContentText()).error;}catch{}
+      throw Error('BB '+(messageText||'Chưa nhận được phản hồi khi quét Drive.'));
     }
     throw Error('BioBling chưa xác nhận kết nối. Kiểm tra mã ghép nối và máy chủ ('+response.getResponseCode()+').');
   }
@@ -103,7 +108,106 @@ function driveBytes_(file,exportPDF){
   const response=UrlFetchApp.fetch(url,{headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()}});
   return response.getBlob();
 }
+function freePayload_(f,meta){
+    bbCheck_(Number(meta.size)<=6291456,'Tệp vượt 6 MB. Hãy giảm dung lượng hoặc chuyển ra ngoài thư mục.');
+    const blob=driveBytes_(f.id,false).setName(f.name).setContentType(meta.mimeType);
+    const payload={data:Utilities.base64Encode(blob.getBytes())};
+    if(f.type==='docx'){
+      const tmp=Drive.Files.create({name:'BioBling - bản chuyển đổi tạm',mimeType:'application/vnd.google-apps.document',
+        appProperties:{biobling:'free-temp'}},blob,{fields:'id'});
+      try{
+        payload.converted=Utilities.base64Encode(driveBytes_(tmp.id,true).getBytes());
+        bbCheck_(payload.converted.length<=12000000,'Bản PDF chuyển đổi quá lớn.');
+      }finally{Drive.Files.update({trashed:true},tmp.id,null,{fields:'id'});}
+    }
+    return payload;
+}
+// Free-library review is read-only on the source. Never follow shortcuts or change its ACL.
+function reviewFolder_(meta,link){
+  bbCheck_(meta&&!meta.trashed&&meta.mimeType==='application/vnd.google-apps.folder'&&
+    !link.blocked.includes(meta.id)&&!(meta.appProperties&&meta.appProperties.biobling)&&
+    (link.shared?meta.capabilities&&meta.capabilities.canListChildren:exclusive_(meta)),
+    'Kiểm tra quyền đọc thư mục. Nếu thư mục được chia sẻ, hãy bật tùy chọn đọc nguồn chia sẻ.');
+}
+function checkReviewPath_(parent,link){
+  let found=false;
+  const visited=new Set();
+  while(parent){
+    bbCheck_(!visited.has(parent)&&visited.size<40&&!link.blocked.includes(parent),'Thư mục thuộc kho lớp hoặc kho sao lưu.');
+    visited.add(parent);
+    const m=meta_(parent);
+    if(!found)reviewFolder_(m,link);
+    if(parent===link.folder)found=true;
+    parent=(m.parents||[])[0];
+  }
+  bbCheck_(found,'Tệp đã được chuyển khỏi nguồn.');
+}
+function reviewFiles_(link){
+  checkReviewPath_(link.folder,link);
+  const folders=[{id:link.folder,name:'',depth:0}],files=[],seen=new Set();
+  const types={'application/pdf':'pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document':'docx'};
+  let ignored=0;
+  for(let i=0;i<folders.length;i++){
+    const dir=folders[i];
+    if(seen.has(dir.id))continue;
+    seen.add(dir.id);
+    let pageToken;
+    do{
+      const args={q:"'"+dir.id+"' in parents and trashed=false",pageSize:1000,
+        fields:'nextPageToken,incompleteSearch,files(id,name,mimeType,parents,size,md5Checksum,modifiedTime,appProperties,capabilities(canDownload,canListChildren))'};
+      if(pageToken)args.pageToken=pageToken;
+      const result=Drive.Files.list(args);
+      bbCheck_(!result.incompleteSearch,'Drive chưa trả đủ thư mục, hãy quét lại.');
+      for(const f of result.files||[]){
+        if(link.blocked.includes(f.id)||f.appProperties&&f.appProperties.biobling||
+          /\b(private|rieng tu|noi bo|khong dang)\b/.test(f.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/[_-]/g,' '))){
+          ignored++;continue;
+        }
+        if(f.mimeType==='application/vnd.google-apps.folder'){
+          if(dir.depth>=7||!f.capabilities?.canListChildren){ignored++;continue;}
+          if(!link.shared&&!exclusive_(meta_(f.id))){ignored++;continue;}
+          folders.push({id:f.id,name:f.name.slice(0,255),depth:dir.depth+1});
+          bbCheck_(folders.length<=251,'Tối đa 250 thư mục con mỗi nguồn. Hãy chọn nhóm đề nhỏ hơn.');
+          continue;
+        }
+        const type=types[f.mimeType];
+        if(!type||f.name.length>255||!f.name.toLowerCase().endsWith('.'+type)){ignored++;continue;}
+        files.push({id:f.id,name:f.name,type,parent:dir.id,folderName:dir.name,size:Number(f.size||0),
+          rev:f.md5Checksum||f.modifiedTime,blocked:!f.capabilities?.canDownload});
+        bbCheck_(files.length<=1500,'Tối đa 1.500 tệp, hãy chọn một nhóm nhỏ hơn.');
+      }
+      pageToken=result.nextPageToken;
+    }while(pageToken);
+  }
+  return {files,folders:seen.size-1,ignored};
+}
+function syncFreeTree_(task){
+  const link={version:task.version,folder:task.folder},start=Date.now();
+  let job=task.file;
+  if(!job){
+    try{
+      callBB_({...link,op:'freeTreeStart'});
+      job=callBB_({...link,op:'freeTreeScan',...reviewFiles_(task)}).file;
+    }catch(e){callBB_({...link,op:'freeTreeFail',error:safeMessage_(e)});return;}
+  }
+  for(let i=0;job&&i<6&&Date.now()-start<100000;i++){
+    const work={...link,treeKey:job.treeKey,token:job.token,file:job.id,rev:job.rev};
+    try{
+      const meta=meta_(job.id);
+      bbCheck_(!meta.trashed&&meta.parents?.includes(job.parent)&&meta.name===job.name&&
+        (meta.md5Checksum||meta.modifiedTime)===job.rev,'Tệp đã thay đổi, bấm Đồng bộ ngay để kiểm tra lại.');
+      bbCheck_(meta.capabilities?.canDownload&&(task.shared||exclusive_(meta)),'Tệp không cho phép đọc hoặc tải.');
+      checkReviewPath_(job.parent,task);
+      const upload=freePayload_(job,meta);
+      job=callBB_({...work,...upload,op:'freeTreeFile'}).file;
+    }catch(e){
+      job=callBB_({...work,op:'freeTreeFail',error:safeMessage_(e)}).file;
+    }
+  }
+}
+
 function syncFreeSource_(link){
+  if(link.tree)return syncFreeTree_(link);
   try{
     privateFolder_(link.folder);
     const types={'application/pdf':'pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document':'docx'};
@@ -116,18 +220,7 @@ function syncFreeSource_(link){
     const meta=meta_(f.id);
     bbCheck_(exclusive_(meta)&&meta.parents.includes(link.folder)&&meta.name===f.name&&types[meta.mimeType]===f.type,
       'Tệp cần thuộc Gmail quản trị và chỉ chia sẻ riêng tư.');
-    bbCheck_(Number(meta.size)<=6291456,'Tệp vượt 6 MB. Hãy giảm dung lượng hoặc chuyển ra ngoài thư mục.');
-    const blob=driveBytes_(f.id,false).setName(f.name).setContentType(meta.mimeType);
-    const payload={...link,op:'freeFile',file:f.id,data:Utilities.base64Encode(blob.getBytes())};
-    if(f.type==='docx'){
-      const tmp=Drive.Files.create({name:'BioBling - bản chuyển đổi tạm',mimeType:'application/vnd.google-apps.document',
-        appProperties:{biobling:'free-temp'}},blob,{fields:'id'});
-      try{
-        payload.converted=Utilities.base64Encode(driveBytes_(tmp.id,true).getBytes());
-        bbCheck_(payload.converted.length<=12000000,'Bản PDF chuyển đổi quá lớn.');
-      }finally{Drive.Files.update({trashed:true},tmp.id,null,{fields:'id'});}
-    }
-    callBB_(payload);
+    callBB_({...link,op:'freeFile',file:f.id,...freePayload_(f,meta)});
   }catch(err){callBB_({...link,op:'freeFail',error:safeMessage_(err)});}
 }
 function scanSource_(link,folders){
@@ -204,7 +297,7 @@ function syncBioBling(){
   verifyOwner_();
   const lock=LockService.getScriptLock();if(!lock.tryLock(500))return;
   try{
-    const tasks=callBB_({op:'poll',reader:4,freeReader:true});
+    const tasks=callBB_({op:'poll',reader:4,freeReader:true,freeTree:true});
     if(tasks.next){
       let error='';
       try{checkFolders_(tasks.next);}catch(e){error=safeMessage_(e);}

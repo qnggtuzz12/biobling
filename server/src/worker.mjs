@@ -472,7 +472,7 @@ export function createHandler({identityVerifier=verifyIdentity,storeFactory=env=
     try{
       requireValue(!origin||allowed.includes(origin),'Nguồn yêu cầu không được phép.',403);
       if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
-      if(new URL(request.url).pathname==='/health')return reply({service:'BioBling',freeDocuments:true,freeLibrary:true,wordExams:true,essayGrading:true,customScoring:true,examPublication:true,documentReader:true,fastReader:true,driveSync:!!env.BIOBLING_DRIVE_EMAIL,driveFolders:true,folderPermissions:true,extraSuperAdmin:!!env.BIOBLING_SUPER_ADMIN_EMAIL,maintenance:env.RELEASE_ENABLED!=='true'});
+      if(new URL(request.url).pathname==='/health')return reply({service:'BioBling',freeTree:true,freeDocuments:true,freeLibrary:true,wordExams:true,essayGrading:true,customScoring:true,examPublication:true,documentReader:true,fastReader:true,driveSync:!!env.BIOBLING_DRIVE_EMAIL,driveFolders:true,folderPermissions:true,extraSuperAdmin:!!env.BIOBLING_SUPER_ADMIN_EMAIL,maintenance:env.RELEASE_ENABLED!=='true'});
       const url=new URL(request.url);
       if(request.method==='GET'&&(url.pathname==='/free/list'||url.pathname==='/free/preview')){
         requireValue(env.RELEASE_ENABLED==='true','Hệ thống đang bảo trì.',503);
