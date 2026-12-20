@@ -29,7 +29,7 @@ fs.writeFileSync(path.join(out,'drive-upgrade.txt'),[
   'const SETUP = {owner:Session.getEffectiveUser().getEmail().trim().toLowerCase(),options:{}};',
   upgrade
 ].join('\n'));
-for(const file of ['word-import-preview.js','mature-theme.css','secure-client.js','social-client.js','member-profile.js','profile-themes.js','drive-client.js','document-reader.js']){
+for(const file of ['word-import-preview.js','mature-theme.css','secure-client.js','social-client.js','member-profile.js','profile-themes.js','drive-client.js','document-reader.js','free-library.js']){
  const url=emitAsset(fs.readFileSync(path.join(__dirname,file)),path.extname(file).slice(1));
  html=html.replaceAll(`"${file}"`,`"${url}"`);
 }

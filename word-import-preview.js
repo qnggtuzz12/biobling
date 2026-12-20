@@ -255,7 +255,12 @@ window.renderWordExam=function(exam,changed=null){
   }
 };
 
-let dialog,closeButton,prepareEditor,editTarget;
+let dialog,closeButton,prepareEditor,editTarget,freeImport;
+window.importFreePaper=(title,done)=>{
+  if(!requireAdmin()||dialog?.open)return;
+  freeImport={title,done};
+  trigger.click();
+};
 window.editWordExam=exam=>{editTarget=exam;trigger.click();editTarget=null;};
 trigger.addEventListener('click', () => {
  if (trigger.closest('#adminExamBtnContainer') && (currentUser?.role !== 'admin'||currentUser.status!=='approved')) return;
@@ -1357,7 +1362,7 @@ function essaySettings(){
 }
 function syncSettings(){
   const hidden=$('studentHidden').checked;
-  $('publishLabel').textContent=hidden?'Lưu và ẩn':editing?.studentHidden?'Mở đề cho lớp':editing?'Lưu thay đổi':'Đăng đề';
+  $('publishLabel').textContent=freeImport?'Dùng đề này':hidden?'Lưu và ẩn':editing?.studentHidden?'Mở đề cho lớp':editing?'Lưu thay đổi':'Đăng đề';
   $('publicationHint').textContent=hidden?'Chỉ giảng viên thấy đề. Khi đến buổi học, chọn “Mở đề” trong mục Đề đang ẩn.':'Học sinh các lớp được giao sẽ thấy đề ngay khi lưu.';
   const essayValid=essaySettings();
   const free=$('unlimited').checked;
@@ -1386,6 +1391,7 @@ function syncSettings(){
   if(state.structural||state.mediaIncomplete)return message('Sửa các vị trí được liệt kê trong Word rồi chọn lại tệp.',true);
   if(!essayValid)return message('Nhập điểm tối đa cho phần tự luận.',true);
   if(!g.valid)return message('Điền đủ đáp án để làm thử hoặc đăng đề.');
+  if(freeImport)return message('Kho miễn phí · '+state.items.length+' câu · Đã nhập đủ đáp án.');
   if(!n)return message('Đã nhập đủ đáp án. Chọn lớp để đăng đề.');
   message(n+' lớp · '+state.items.length+' câu · '+(free?'Vô hạn':$('minutes').value+' phút')+($('practice').checked?' · Luyện tập':' · Tính điểm'));
 }
@@ -1599,7 +1605,7 @@ prepareEditor=async exam=>{
   $('questions').replaceChildren();
   loadPoints(exam);$('pointsPanel').open=false;
   const linkEdit=!!exam&&exam.format!=='word'&&!exam.wordId;
-  $('linked').hidden=!!exam&&!linkEdit;$('linked').open=linkEdit;
+  $('linked').hidden=!!freeImport||!!exam&&!linkEdit;$('linked').open=linkEdit;
   $('linked').querySelector('summary').hidden=linkEdit;
   $('docUrl').value=linkEdit?(exam.rawDocsUrl||exam.embedUrl||''):'';
   for(const id of docFields)$(id).value='';
@@ -1611,9 +1617,11 @@ prepareEditor=async exam=>{
     $('copyWordKeys').hidden=true;
   }
   title.textContent=linkEdit?'Chỉnh sửa đề liên kết':exam?'Chỉnh sửa đề Word':'Thêm đề thi mới';
+  for(const element of [$('classPicker'),$('publicationChoice'),$('practice').parentElement,$('deadline').parentElement,$('code').parentElement])element.hidden=!!freeImport;
+  if(freeImport)title.textContent='Nhập đề cho kho miễn phí';
   $('studentHidden').checked=!!exam?.studentHidden;
   $('code').disabled=!!exam;$('code').value=exam?.code||'';
-  $('title').value=exam?.title||'';$('minutes').value=exam?.timeLimit||45;
+  $('title').value=exam?.title||freeImport?.title||'';$('minutes').value=exam?.timeLimit||45;
   $('practice').checked=!!exam?.practiceOnly;$('unlimited').checked=!!exam?.isUnlimited;
   $('deadline').value=exam?toDateTimeLocalValue(exam.deadline):'';
   populateClasses(exam?getAssignedClassIds(exam,true):[String(currentExamClassFilter)]);
@@ -1649,6 +1657,7 @@ closeButton.onclick=closeEditor;
 dialog.oncancel=e=>{if(!student){e.preventDefault();closeEditor();}else{e.preventDefault();endStudent();}};
 dialog.addEventListener('close',()=>{
   if(dialog.open)return;
+  const callback=freeImport?.done;freeImport=null;callback?.(null);
   cancelWordRead();stamp++;state=null;
   for(const id of ['readList','issueList','questions','docAudit'])$(id).replaceChildren();
   for(const id of ['keyMc','keyTf','keySa','docUrl',...docFields])$(id).value='';
@@ -1666,7 +1675,7 @@ $('publish').onclick=async()=>{
   };
   const {scoring,bad,error}=readPoints();
   if(bad){$('pointsPanel').open=true;return invalid(bad,error);}
-  const code=$('code').value.trim(), name=$('title').value.trim(), targetClassIds=selected(),time=Number($('minutes').value);
+  const code=freeImport?'free_import':$('code').value.trim(), name=$('title').value.trim(), targetClassIds=selected(),time=Number($('minutes').value);
   const isUnlimited=$('unlimited').checked,deadline=$('deadline').value;
   const link=usingDocs()?safeWebUrl($('docUrl').value):'';
   let answerData;
@@ -1689,8 +1698,8 @@ $('publish').onclick=async()=>{
   }
   if(!name)return invalid('title','Nhập tên đề.');
   if(!/^[A-Za-z0-9_-]{1,100}$/.test(code))return invalid('code','Mã đề chỉ gồm chữ không dấu, số, dấu gạch ngang và gạch dưới.');
-  if(!editing&&examsList.some(e=>e.code===code))return invalid('code','Mã đề đã tồn tại. Hãy chọn mã khác.');
-  if(!targetClassIds.length){
+  if(!freeImport&&!editing&&examsList.some(e=>e.code===code))return invalid('code','Mã đề đã tồn tại. Hãy chọn mã khác.');
+  if(!freeImport&&!targetClassIds.length){
     $('classPicker').open=true;
     return invalid('classToggle','Chọn ít nhất một lớp nhận đề.');
   }
@@ -1708,6 +1717,11 @@ $('publish').onclick=async()=>{
   }
   const payload={exam,creating:!editing,revision:editing?.revision,...(link?{}:{items:state.items})};
   if(new Blob([JSON.stringify(payload)]).size>(link?400000:2400000))return message('Đề quá lớn. Hãy nén ảnh hoặc dùng liên kết tài liệu.',true);
+  if(freeImport){
+    if(link||exam.essayNumbers)return message('Hãy nhập tệp Word chỉ gồm các phần chấm tự động.',true);
+    const done=freeImport.done;freeImport=null;
+    dirty=false;dialog.close();done(payload);return;
+  }
   const rooms=classDatabase.filter(c=>targetClassIds.includes(String(c.id))).map(c=>c.name);
   if(rooms.length!==targetClassIds.length)return message('Danh sách lớp đã thay đổi, hãy mở lại.',true);
   if(!confirm((exam.studentHidden?'Lưu và ẩn ':editing?.studentHidden?'Mở đề ':editing?'Cập nhật ':'Đăng ')+name+' ('+code+') cho '+rooms.join(', ')+'?\n'+(isUnlimited?'Vô hạn':time+' phút')+(deadline?' · Đến '+deadline.replace('T',' '):'')+(exam.practiceOnly?' · Luyện tập':' · Tính điểm')+(exam.studentHidden?'\nHọc sinh sẽ không thấy đề này trên BioBling.':link?'\nHọc viên sẽ đọc tài liệu tại liên kết đã nhập.':'')+(!link&&state?.driveOriginal&&globalThis.BioDrive?.backupOn()?'\nĐề Word gốc sẽ được sao lưu vào Drive riêng của quản trị viên.':'')+'\nĐã kiểm tra đề không chứa đáp án?'))return;

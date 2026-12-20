@@ -19,6 +19,7 @@ export function httpsUrl(x, allowEmpty = false) {
   return u.href;
 }
 export function classesOf(user) { return [...new Set([...(user.classIds || []), user.classId].filter(Boolean).map(String))]; }
+export const freeMember = u => u?.role==='student' && u.status==='approved' && classesOf(u).length===0;
 export function assigned(item, exam = false) {
   return [...new Set([...(exam ? item.targetClassIds || [] : item.classIds || []), exam ? item.targetClassId : item.classId].filter(Boolean).map(String))];
 }
@@ -69,7 +70,7 @@ export function validateKeys(exam) {
   requireValue(count > 0 && count <= 200, 'Đề thi cần từ 1 đến 200 câu.');
 }
 export function publicExam(exam) {
-  const fields = ['code','title','timeLimit','targetClassId','targetClassIds','isUnlimited','practiceOnly','deadline','rawDocsUrl','embedUrl','updatedAt','revision','essayNumbers','essayMax','scoring'];
+  const fields = ['scope','code','title','timeLimit','targetClassId','targetClassIds','isUnlimited','practiceOnly','deadline','rawDocsUrl','embedUrl','updatedAt','revision','essayNumbers','essayMax','scoring'];
   const out = Object.fromEntries(fields.filter(k=>exam[k] !== undefined).map(k=>[k,exam[k]]));
   // These maps contain identifiers only; never put answer values in student responses.
   for (const k of ['mcqKeys','tfKeys','saKeys']) out[k] = Object.fromEntries(Object.keys(exam[k] || {}).map(q=>[q, k==='tfKeys'?{a:'',b:'',c:'',d:''}:'']));
@@ -167,5 +168,6 @@ export function studentSubmission(s,exam=null) {
   const feedback=answerFeedback(s.answers,exam),corrections={mcq:{},tf:{},sa:{}};
   for(const part of ['mcq','sa'])for(const [q,status] of Object.entries(feedback[part]))if(status==='wrong')corrections[part][q]=exam[part+'Keys'][q];
   for(const [q,subs] of Object.entries(feedback.tf))for(const [sub,status] of Object.entries(subs))if(status==='wrong'){corrections.tf[q]??={};corrections.tf[q][sub]=exam.tfKeys[q][sub];}
-  return {...safe,questionStructure:publicExam(exam),feedback,corrections};
+  return {...safe,questionStructure:publicExam(exam),feedback,corrections,
+    ...(exam.scope==='free'?{free:true,topics:exam.topics||{}}:{})};
 }

@@ -1,11 +1,14 @@
 {
   "name": "biobling-api",
   "main": "src/worker.mjs",
+  "triggers": { "crons": ["* * * * *"] },
   "compatibility_date": "2026-11-17",
   "account_id": "e0b46f8dd0664a27f091fb764b0a7dd1",
   "workers_dev": true,
   "preview_urls": false,
   "ratelimits": [
+    {"name":"SIGNUP_LIMITER","namespace_id":"716172","simple":{"limit":15,"period":60}},
+    {"name":"PUBLIC_LIMITER","namespace_id":"716173","simple":{"limit":90,"period":60}},
     {
       "name": "API_RATE_LIMITER",
       "namespace_id": "716171",

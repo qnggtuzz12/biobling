@@ -1078,3 +1078,53 @@ body:has(.bb-theater){overflow:hidden}
 .bb-access details[open]{width:100%}
 .bb-access summary{cursor:pointer;font-weight:650}
 .bb-access button.secondary{font-size:12px;padding:6px 10px;margin-left:8px}
+
+/* Free catalog, account and paper review */
+.bb-open[hidden],#freeLibrary [hidden]{display:none!important}
+#bbFreeStart{margin:0 0 18px;width:100%;min-height:48px}
+#freeLibrary{position:fixed;inset:0;margin:auto;width:min(1040px,96vw);max-width:100vw;height:min(88dvh,940px);max-height:100dvh;padding:0;border:none;border-radius:16px;background:#f7faf8;color:#173d2d;font:inherit;overscroll-behavior:contain;box-shadow:0 16px 72px #092c2140;text-align:left;overflow:auto}
+#freeLibrary::backdrop{background:#071d18ab}
+#freeLibrary *{box-sizing:border-box;min-width:0}
+#freeLibrary .fl-bar{display:flex;align-items:center;gap:12px;padding:14px clamp(14px,3vw,32px);position:sticky;top:0;z-index:1;background:#103a2a;color:#fff}
+#freeLibrary h2,#freeLibrary h3{font-weight:700;letter-spacing:-.02em;overflow-wrap:anywhere;line-height:1.3;margin:0;color:inherit}
+#freeLibrary h2{font-size:clamp(19px,3vw,26px)}
+#freeLibrary .fl-bar h2{font-size:clamp(16px,2.5vw,21px);flex:1}
+#freeLibrary h3{font-size:18px}
+#freeLibrary .fl-body{padding:clamp(16px,3vw,32px);display:flex;flex-direction:column;gap:16px;font-size:15px}
+#freeLibrary .fl-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#freeLibrary .fl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,273px),1fr));gap:16px}
+#freeLibrary :is(.fl-card,.fl-record,.fl-preview){padding:20px;background:white;border:1px solid #dce7df;border-radius:12px}
+#freeLibrary .fl-card{display:flex;flex-direction:column;gap:12px}
+#freeLibrary .fl-card .fl-row{margin-top:auto}
+#freeLibrary .fl-tag{font-size:13px;font-weight:700;color:#256749}
+#freeLibrary p,.fl-report p{margin:0;line-height:1.65;white-space:pre-line;overflow-wrap:anywhere}
+#freeLibrary .fl-note,.fl-report .fl-note{font-size:14px;color:#51675c}
+#freeLibrary button,#freeLibrary a.fl-main,.fl-report a.fl-main{display:inline-flex;align-items:center;justify-content:center;border:1px solid #c8dcd1;border-radius:8px;background:white;color:#1e5139;min-height:43px;padding:9px 15px;cursor:pointer;font-family:inherit;font-size:14px;font-weight:600;line-height:1.45;text-decoration:none;text-align:center;white-space:normal}
+#freeLibrary .fl-main,#freeLibrary a.fl-main,.fl-report a.fl-main,#freeLibrary button[aria-pressed=true]{background:#17633f;color:white;border-color:#17633f}
+#freeLibrary button:hover,#freeLibrary a:hover,.fl-report a:hover{filter:brightness(.94)}
+#freeLibrary button:disabled{cursor:wait;opacity:.65}
+#freeLibrary .fl-bar button{background:none;border:1px solid #ffffff55;color:white;padding:7px 10px}
+#freeLibrary button.fl-close{font-size:24px;width:42px;line-height:1}
+#freeLibrary :is(input,textarea,select){border:1px solid #c7d9ce;font:inherit;line-height:1.5;color:inherit;width:100%;background:white;padding:10px 12px;border-radius:8px}
+#freeLibrary summary{font-weight:650;cursor:pointer;overflow-wrap:anywhere}
+#freeLibrary .fl-form,#freeLibrary .fl-tags{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+#freeLibrary .fl-form label{display:grid;gap:6px;font-weight:600;font-size:14px}
+#freeLibrary .fl-form>:is(p,details,button,label:has(textarea)){grid-column:1/-1}
+#freeLibrary .fl-form label:has([type=checkbox]){display:flex;align-items:center;flex-direction:row-reverse;justify-content:flex-end;gap:10px}
+#freeLibrary input[type=checkbox]{width:20px;height:20px;flex:none;accent-color:#17633f}
+#freeLibrary textarea{min-height:92px;resize:vertical}
+#freeLibrary .fl-image{display:block;margin:12px auto;width:min(100%,780px);height:auto;border:1px solid #dae6de}
+.fl-report{margin:14px 0;text-align:left;display:grid;gap:8px;overflow-wrap:anywhere}
+#examResultScoreModal .modal-box:has(.fl-report){overflow-y:auto;max-height:90dvh}
+@media(max-width:780px){
+ #authOverlay .landing-topbar:has(.bb-open:not([hidden])){flex-wrap:wrap;height:auto}
+ #authOverlay .landing-corner-actions:has(.bb-open:not([hidden])){display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+ #authOverlay .landing-corner-actions:has(.bb-open:not([hidden])) a{display:none}
+ #authOverlay .landing-corner-actions:has(.bb-open:not([hidden])) button{font-size:12px;min-height:40px;padding:8px}
+ #authOverlay .landing-corner-actions:has(.bb-open:not([hidden])) i{display:none}
+ #freeLibrary{border-radius:0;height:100dvh;width:100vw}
+ #freeLibrary .fl-form,#freeLibrary .fl-tags{grid-template-columns:minmax(0,1fr)}
+ #freeLibrary :is(input,select,textarea){font-size:16px}
+ #freeLibrary .fl-bar{gap:8px}
+ #freeLibrary .fl-row button{flex:auto;padding-inline:10px}
+}

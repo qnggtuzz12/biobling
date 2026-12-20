@@ -83,7 +83,7 @@ window.BioBling = (() => {
     if(currentEpoch!==epoch||auth.currentUser!==user)throw Error('Phiên đăng nhập đã thay đổi.');
     const controller=new AbortController(),abort=()=>controller.abort();let timedOut=false;
     requests.add(controller);options.signal?.addEventListener('abort',abort,{once:true});if(options.signal?.aborted)abort();
-    const timeout=setTimeout(()=>{timedOut=true;controller.abort();},path==='/documents/publish'||path==='/drive/part'?100000:path==='/exam/regrade'||path.startsWith('/documents/')?60000:20000);
+    const timeout=setTimeout(()=>{timedOut=true;controller.abort();},path==='/documents/publish'||path==='/drive/part'||path==='/free/save'||path==='/free/resource'?100000:path==='/exam/regrade'||path.startsWith('/documents/')?60000:20000);
     try{
       const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body),cache:'no-store',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
       let result;
@@ -282,7 +282,14 @@ window.BioBling = (() => {
       async delete(){if(name!=='exams')throw Error('Không thể xóa bài nộp.');return mutate('/exam/archive',{code});}
     };}
   };}};
-  return {call,mutate,refresh,ref,db,loginError,get profile(){return profile;},get auth(){return auth;},
+  async function browseFree(code,signal){
+    const path=code?'/free/preview':'/free/list';
+    const url=apiUrl(path)+(code?'?code='+encodeURIComponent(code):'');
+    const response=await fetch(url,{credentials:'omit',redirect:'error',cache:'no-store',signal});
+    if(!response.ok)throw Error(response.status===429?'Vui lòng thử lại sau một phút.':'Chưa tải được kho tài liệu.');
+    return response.json();
+  }
+  return {call,browseFree,mutate,refresh,ref,db,loginError,get profile(){return profile;},get auth(){return auth;},
     async setExamHidden(code,hidden){
       code=String(code);if(hiddenPending.has(code))return;
       const mine=epoch,previous=(data.hiddenExamCodes||[]).includes(code);

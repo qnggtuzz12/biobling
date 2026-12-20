@@ -2557,6 +2557,7 @@
       </div>
 
       <div class="landing-corner-actions">
+        <button class="corner-btn-login bb-open" type="button" hidden data-startup-gate disabled>Tài liệu miễn phí</button>
         <a href="#landingContact" class="corner-btn-login" onclick="if(typeof landingMotion!=='undefined')landingMotion.jump(event)">Liên hệ</a>
         <button type="button" class="corner-btn-login" data-startup-gate disabled onclick="openAuthPopup('login')">
           <i class="fa-solid fa-right-to-bracket"></i> Đăng nhập
@@ -2763,7 +2764,7 @@
           <div class="auth-intro"><h3>Bắt đầu cùng BioBling</h3><p>Dùng tài khoản Google của bạn để tạo hồ sơ học tập.</p></div>
           <button type="submit" class="primary auth-google-button"><span class="auth-google-mark" aria-hidden="true"><i class="fa-brands fa-google"></i></span>Đăng ký bằng Google<i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
           <p class="auth-remember"><i class="fa-regular fa-calendar-check" aria-hidden="true"></i>Lưu đăng nhập trên thiết bị này trong 30 ngày</p>
-          <div class="auth-help"><i class="fa-solid fa-user-check" aria-hidden="true"></i><div><strong>Một bước nữa để vào lớp</strong><p>Sau khi đăng ký, giảng viên sẽ duyệt tài khoản và xếp lớp cho bạn. Học viên cũ sẽ được liên kết với hồ sơ đã có.</p></div></div>
+          <div class="auth-help"><i class="fa-solid fa-user-check" aria-hidden="true"></i><div><strong id="bbJoinTitle">Một bước nữa để vào lớp</strong><p>Sau khi đăng ký, giảng viên sẽ duyệt tài khoản và xếp lớp cho bạn. Học viên cũ sẽ được liên kết với hồ sơ đã có.</p></div></div>
           <p class="auth-footnote"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>BioBling không lưu mật khẩu Google của bạn.</p>
         </form>
       </div>
@@ -2803,6 +2804,7 @@
             Tổng quan
           </button>
 
+          <button type="button" class="bb-open" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20"/></svg>Tài liệu miễn phí</button>
           <!-- TIỆN ÍCH: PHÒNG THI & LUYỆN ĐỀ -->
           <button id="navBtnExams" data-page="exams" onclick="navigateTo('exams')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="16" rx="2"/><rect x="9" y="2" width="6" height="5" rx="1"/><path d="M9 12h6m-6 4h6"/></svg>
             Phòng Khảo Thí & Luyện Đề
@@ -2922,6 +2924,7 @@
 
         <!-- 1. DASHBOARD TỔNG QUAN -->
         <section id="dashboard" class="page active">
+          <button type="button" class="bb-open primary" hidden id="bbFreeStart">Free Member · Mở kho tài liệu miễn phí →</button>
           <div class="quote-box">
             <div class="quote-content">
               <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">
@@ -3120,7 +3123,7 @@
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" id="bbDriveSetup" class="secondary" hidden><i class="fa-brands fa-google-drive" aria-hidden="true"></i> Google Drive</button>
               <button type="button" class="secondary" onclick="openApprovalModal()">
-                <i class="fa-solid fa-user-check"></i> Duyệt Học Viên Mới
+                <i class="fa-solid fa-user-check"></i> Liên kết hồ sơ cũ
               </button>
               <button type="button" class="secondary" onclick="openSessionManagerModal(selectedCurriculumClassId)">
                 📅 Quản Lý Buổi Học
@@ -3334,10 +3337,10 @@
 
             <div class="panel">
               <div style="display:flex;justify-content:space-between;align-items:center;">
-                <h3>⏳ Học Viên Chờ Phê Duyệt</h3>
+                <h3>Đăng ký cũ chờ xử lý</h3>
                 <button class="primary" style="padding:6px 10px;font-size:11px;" onclick="openApprovalModal()">Duyệt</button>
               </div>
-              <p class="subtle" style="margin:4px 0 10px;">Tài khoản học viên mới đăng ký sẽ hiển thị tại đây để bạn duyệt và xếp lớp.</p>
+              <p class="subtle" style="margin:4px 0 10px;">Để xếp lớp, chọn lớp rồi thêm học viên bằng tài khoản Google. Hồ sơ cũ được liên kết riêng.</p>
               <div id="adminQuickUsersList" style="display:grid;gap:8px;margin-top:12px;"></div>
             </div>
           </div>
@@ -4184,7 +4187,7 @@
 
   <div id="approvalModal" class="modal-wrap">
     <div class="modal-box">
-      <h2 style="font-size:18px;">Duyệt Học Viên</h2>
+      <h2 style="font-size:18px;">Liên kết hồ sơ và xử lý đăng ký cũ</h2>
       <div id="approvalUsersList" style="margin-top:16px;"></div>
       <div style="text-align:right;margin-top:10px;"><button class="secondary" onclick="document.getElementById('approvalModal').classList.remove('open')">Đóng</button></div>
     </div>
@@ -5570,13 +5573,13 @@
     }
 
     function syncStudentLiveExamStateToRtdb() {
-      if(!activeExam||isLiveReviewMode||!activeDraftAttemptId||!currentUser)return;
+      if(!activeExam||activeExam.scope==='free'||isLiveReviewMode||!activeDraftAttemptId||!currentUser)return;
       BioBling.call('/live',{examCode:activeExam.code,attemptId:activeDraftAttemptId,data:{status:document.hidden?'paused':'active'}}).catch(()=>{});
     }
 
     function markStudentLiveExamStatus(status) {
       if(status==='paused'&&activeDraftAttemptId)BioBling.call('/attempt/presence',{attemptId:activeDraftAttemptId,visible:false}).catch(()=>{});
-      if(activeExam&&activeDraftAttemptId)BioBling.call('/live',{examCode:activeExam.code,attemptId:activeDraftAttemptId,data:{status}}).catch(()=>{});
+      if(activeExam&&activeExam.scope!=='free'&&activeDraftAttemptId)BioBling.call('/live',{examCode:activeExam.code,attemptId:activeDraftAttemptId,data:{status}}).catch(()=>{});
     }
 
     // Hiển thị Tín hiệu nhỏ chạy ngang màn hình hoặc Emote bay lên khi Mentor gửi
@@ -5608,7 +5611,7 @@
 
     function attachStudentLiveMentorChatListener() {
       detachStudentLiveMentorChatListener();
-      if (isLiveSpectatorMode) return;
+      if (isLiveSpectatorMode||activeExam?.scope==='free') return;
       const sessionKey = getLiveExamSessionKey();
       if (!sessionKey) return;
       _seenSignalIds = new Set();
@@ -6784,7 +6787,7 @@
         try{
           const userAtStart=currentUser;
           const attemptId=restoredDraft?.attemptId||makeExamAttemptId();
-          const state=await BioBling.call('/attempt/start',{code:exam.code,attemptId});
+          const state=await BioBling.call('/attempt/start',{code:exam.code,attemptId,...(exam.scope==='free'?{free:true}:{})});
           if(!currentUser||currentUser.id!==userAtStart?.id)return;
           if(state.result){
             clearExamDraft(exam);
@@ -7593,6 +7596,7 @@
         document.getElementById('resultScoreLabel').textContent=result.practiceOnly?'ĐÃ CHẤM BÀI LUYỆN TẬP':'ĐIỂM / '+result.maxScore;
         document.getElementById('resultBreakdownText').innerHTML='<p>Trắc nghiệm: '+result.mcqCorrect+'/'+result.mcqTotal+' câu đúng</p><p>Đúng / Sai: '+result.tfCorrectSubCount+'/'+result.tfTotalSubCount+' ý đúng</p><p>Trả lời ngắn: '+result.saCorrect+'/'+result.saTotal+' câu đúng</p>'+(result.lateSubmission?'<p>Đã hết giờ: máy chủ chấm bản nháp cuối cùng được đồng bộ đúng hạn.</p>':'');
         }
+        window.FreeLibrary?.feedback(result);
         document.getElementById('examResultScoreModal').classList.add('open');
       }catch(err){
         if(attempt!==activeDraftAttemptId||!activeExam||!currentUser)return;
@@ -7624,6 +7628,7 @@
     }
 
     function exitExamToHome() {
+      const backToFree=activeExam?.scope==='free';
       if(examSubmitting)return showToast('Đang nộp bài, vui lòng đợi xác nhận.');
       watchedAttempt=null;
       resetTimedRetry();
@@ -7650,6 +7655,7 @@
       currentResultSubmissionId = null;
       isLiveReviewMode = false;
       if(currentUser)renderExamsList();
+      if(backToFree&&currentUser)window.FreeLibrary?.returnToList();
     }
 
     function reviewExamQuestionsOnly() {
@@ -8271,6 +8277,7 @@
     }
 
     function closeAuthPopup() {
+      if(!currentUser)window.FreeLibrary?.cancel();
       const modal = document.getElementById('authPopupModal');
       if (modal) modal.classList.remove('open');
     }
@@ -8481,7 +8488,7 @@
           roleTextEl.textContent = isSuperAdmin() ? "Super Admin (Master)" : "Quản trị viên / Giảng viên";
         } else {
           const myClasses = getUserAccessibleClasses();
-          roleTextEl.textContent = myClasses.length ? `Học viên · ${myClasses.map(c => c.name).join(', ')}` : "Học viên (Chưa xếp lớp)";
+          roleTextEl.textContent = myClasses.length ? `Học viên · ${myClasses.map(c => c.name).join(', ')}` : "Free Member";
         }
       }
 
@@ -8523,7 +8530,7 @@
       if(select){const selected=select.value;select.innerHTML='<option value="">Chọn tài khoản Google</option>'+userDatabase.filter(u=>u.uid&&u.role!=='admin').map(u=>'<option value="'+Number(u.id)+'">'+escapeHTML(u.fullName+' · '+u.email)+'</option>').join('');select.value=selected;}
       const person=u=>'<div class="account-person"><span class="account-avatar" aria-hidden="true">'+escapeHTML((u.fullName||u.username||'?').trim().split(/\s+/).slice(-2).map(w=>w.charAt(0)).join('').toUpperCase())+'</span><div class="account-person-copy"><strong>'+escapeHTML(u.fullName||u.username)+'</strong><small>'+escapeHTML(u.username?'@'+u.username:'Tài khoản Google')+'</small></div></div>';
       const role=u=>u.superAdmin&&u.uid!==window.BIOBLING_OWNER_UID?'<span class="account-badge is-owner">Super Admin</span>':u.uid===window.BIOBLING_OWNER_UID?'<span class="account-badge is-owner"><i class="fa-solid fa-crown" aria-hidden="true"></i>Chủ hệ thống</span>':u.role==='admin'?'<span class="account-badge is-teacher">Giảng viên</span>':'<span class="account-badge">Học viên</span>';
-      const status=u=>u.status==='approved'?'<span class="account-badge is-approved"><i class="fa-solid fa-circle-check" aria-hidden="true"></i>Đã duyệt</span>':u.status==='suspended'?'<span class="account-badge is-suspended"><i class="fa-solid fa-lock" aria-hidden="true"></i>Tạm khóa</span>':'<span class="account-badge is-pending"><i class="fa-regular fa-clock" aria-hidden="true"></i>Chờ duyệt</span>';
+      const status=u=>u.status==='approved'&&u.role==='student'&&!u.classId&&!u.classIds?.length?'<span class="account-badge is-approved">Free Member</span>':u.status==='approved'?'<span class="account-badge is-approved"><i class="fa-solid fa-circle-check" aria-hidden="true"></i>Đã duyệt</span>':u.status==='suspended'?'<span class="account-badge is-suspended"><i class="fa-solid fa-lock" aria-hidden="true"></i>Tạm khóa</span>':'<span class="account-badge is-pending"><i class="fa-regular fa-clock" aria-hidden="true"></i>Chờ duyệt</span>';
       const query=(document.getElementById('superStudentAccountSearch')?.value||'').trim().toLocaleLowerCase('vi');
       const users=userDatabase.filter(u=>[u.fullName,u.username,u.email].some(value=>String(value||'').toLocaleLowerCase('vi').includes(query)));
       const rows=users.map(u=>'<tr><td data-label="Họ tên">'+person(u)+'</td><td data-label="Google"><div class="account-google">'+escapeHTML(u.email||'Chưa liên kết Google')+'<small><i class="fa-solid '+(u.uid?'fa-link':'fa-link-slash')+'" aria-hidden="true"></i>'+(u.uid?'Đã liên kết':'Chờ liên kết hồ sơ')+'</small></div></td><td data-label="Vai trò">'+role(u)+'</td><td data-label="Trạng thái">'+status(u)+'</td><td data-label="Quản lý">'+(u.superAdmin||u.uid===window.BIOBLING_OWNER_UID?'<span class="account-owner-label"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>Được bảo vệ</span>':u.status==='suspended'?'<button type="button" class="secondary account-action" disabled><i class="fa-solid fa-lock" aria-hidden="true"></i>Đã tạm khóa</button>':'<button type="button" class="secondary account-action is-caution" onclick="deleteUserPermanently('+Number(u.id)+')" aria-label="Tạm khóa '+escapeHTML(u.fullName||u.username)+'"><i class="fa-solid fa-user-lock" aria-hidden="true"></i>Tạm khóa</button>')+'</td></tr>').join('');
@@ -10391,8 +10398,8 @@
 
     function openApprovalModal() {
       if(!requireAdmin())return;
-      const pending=userDatabase.filter(u=>u.status==='pending'&&u.uid),legacy=userDatabase.filter(u=>u.migrationRequired&&!u.uid&&(u.role!=='admin'||isSuperAdmin()));
-      document.getElementById('approvalUsersList').innerHTML=pending.length?pending.map(u=>'<div class="account-approval-card"><div class="account-approval-head"><div class="account-person-copy"><strong>'+escapeHTML(u.fullName)+'</strong><small>'+escapeHTML(u.email||'')+'</small></div><span class="account-badge is-pending">Chờ duyệt</span></div><button type="button" class="primary" onclick="approveUser('+Number(u.id)+')"><i class="fa-solid fa-user-check" aria-hidden="true"></i>Duyệt học viên mới</button><div class="account-link-field"><label for="linkLegacy_'+Number(u.id)+'">Hoặc liên kết với hồ sơ học viên cũ</label><div class="account-link-controls"><select id="linkLegacy_'+Number(u.id)+'"><option value="">Chọn hồ sơ để giữ lớp và bài làm</option>'+legacy.map(l=>'<option value="'+Number(l.id)+'">'+escapeHTML(l.fullName+' (@'+l.username+')')+'</option>').join('')+'</select><button type="button" class="secondary" onclick="linkLegacyAccount('+Number(u.id)+')"><i class="fa-solid fa-link" aria-hidden="true"></i>Liên kết</button></div></div></div>').join(''):'<div class="account-empty"><i class="fa-solid fa-user-check" aria-hidden="true"></i><strong>Đã xử lý hết yêu cầu</strong>Học viên đăng nhập lần đầu sẽ xuất hiện tại đây để bạn duyệt.</div>';
+      const pending=userDatabase.filter(u=>u.uid&&(u.status==='pending'||(u.status==='approved'&&u.role==='student'&&!getUserEnrolledClassIds(u).length))),legacy=userDatabase.filter(u=>u.migrationRequired&&!u.uid&&(u.role!=='admin'||isSuperAdmin()));
+      document.getElementById('approvalUsersList').innerHTML=pending.length?pending.map(u=>'<div class="account-approval-card"><div class="account-approval-head"><div class="account-person-copy"><strong>'+escapeHTML(u.fullName)+'</strong><small>'+escapeHTML(u.email||'')+'</small></div><span class="account-badge is-pending">'+(u.status==='pending'?'Chờ duyệt':'Free Member')+'</span></div>'+(u.status==='pending'?'<button type="button" class="primary" onclick="approveUser('+Number(u.id)+')">Kích hoạt tài khoản cũ</button>':'')+'<div class="account-link-field"><label for="linkLegacy_'+Number(u.id)+'">Liên kết với hồ sơ học viên cũ</label><div class="account-link-controls"><select id="linkLegacy_'+Number(u.id)+'"><option value="">Chọn hồ sơ để giữ lớp và bài làm</option>'+legacy.map(l=>'<option value="'+Number(l.id)+'">'+escapeHTML(l.fullName+' (@'+l.username+')')+'</option>').join('')+'</select><button type="button" class="secondary" onclick="linkLegacyAccount('+Number(u.id)+')"><i class="fa-solid fa-link" aria-hidden="true"></i>Liên kết</button></div></div></div>').join(''):'<div class="account-empty"><i class="fa-solid fa-user-check" aria-hidden="true"></i><strong>Đã xử lý hết yêu cầu</strong>Hãy thêm học viên vào lớp trong mục quản lý lớp.</div>';
       document.getElementById('approvalModal').classList.add('open');
     }
     async function linkLegacyAccount(pendingId) {
@@ -10635,6 +10642,7 @@
       const logoutAll=document.getElementById('chkLogoutAllDevices');if(logoutAll)logoutAll.closest('label')?.remove();
       BioBling.onProfile=(p)=>{
         const was=currentUser;usersReady=true;currentUser=p?.status==='approved'?p:null;
+        window.FreeLibrary?.account(currentUser,was);
         if(was&&(was.id!==currentUser?.id||was.uid!==currentUser?.uid||was.role!==currentUser?.role)){
           clearPrivateWorkspace();
           // Never retry a timed submission or send presence under the next account.
@@ -10665,7 +10673,7 @@
           queueMicrotask(()=>{
             if(!accountStarting||currentUser?.uid!==uid)return;
             accountStarting=false;
-            checkAuthSession();syncStudyLevel();
+            checkAuthSession();syncStudyLevel();window.FreeLibrary?.resume();
           });
         }else{
           updateUserUI();
@@ -10716,5 +10724,6 @@
 <script src="social-client.js"></script>
 <script src="drive-client.js"></script>
 <script src="document-reader.js"></script>
+<script src="free-library.js"></script>
 </body>
 </html>

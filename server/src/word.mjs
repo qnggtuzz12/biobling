@@ -84,12 +84,16 @@ export async function readWord(body,user,store,accounts){
   const code=id(body.code);
   let exam;
   if(body.attemptId){
-    if(!admin(user))requireValue(!(await store.get('exams/'+code+'/studentHidden')),'Đề đang tạm ẩn.',403);
+    const current=admin(user)?null:await store.get('exams/'+code);
     const account=admin(user)&&body.userId!=null?Object.values(accounts).find(a=>String(a.id)===String(body.userId)):user;
     requireValue(account?.uid,'Không có quyền xem lượt thi.',403);
     const attempt=await store.get('attempts/'+account.uid+'/'+id(body.attemptId));
-    requireValue(attempt?.result&&attempt.uid===account.uid&&attempt.examCode===code&&canAccess(user,attempt.examSnapshot,true),'Không có quyền xem bài này.',403);
+    requireValue(attempt?.result&&attempt.uid===account.uid&&attempt.examCode===code,'Không có quyền xem bài này.',403);
     exam=attempt.examSnapshot;
+    if(exam.scope==='free'){
+      const row=await store.get('freeLibrary/'+code);
+      requireValue(row?.published&&row.examId===exam.wordId&&account.uid===user.uid,'Đề không còn mở.',403);
+    }else requireValue(admin(user)||(!current?.studentHidden&&canAccess(user,exam,true)&&(!current||canAccess(user,current,true))),'Không có quyền xem bài này.',403);
   }else{
     requireAdmin(user);
     exam=await store.get('exams/'+code);
