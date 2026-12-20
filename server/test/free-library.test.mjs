@@ -119,23 +119,68 @@ test('a rejected signup does not create an account or throttle returning student
   await call('/session');assert.equal((await login()).profile.uid,'alice');
 });
 test('catalog login restores the exact quiz and leaves timing under student control',async()=>{
-  const {document}=parseHTML('<html><body><div><strong id="bbJoinTitle"></strong><p></p></div><button class="bb-open" hidden></button><button id="bbFreeStart"></button><div id="resultBreakdownText"></div></body></html>');
+  const {document}=parseHTML('<html><body><div><strong id="bbJoinTitle"></strong><p></p></div><div id="authOverlay"><button class="bb-open" hidden></button><main id="bbGuestLibrary" hidden></main></div><section id="free_library" class="page"></section><button id="bbFreeStart"></button><div id="resultBreakdownText"></div></body></html>');
   const tick=()=>new Promise(resolve=>setImmediate(resolve));
   let auth=false,started;
-  const ctx={document,window:{},AbortController,currentUser:null,studentSubmissions:[],
+  const location={pathname:'/',search:'',hash:''};
+  const ctx={document,window:{location,history:{pushState(_,__,url){location.hash=new URL(url,'https://example.org').hash;},replaceState(...args){this.pushState(...args);}},addEventListener(event,fn){this[event]=fn;}},
+    navigateTo:id=>ctx.window.FreeLibrary.page(id),AbortController,currentUser:null,studentSubmissions:[],
     fetch:async()=>({json:()=>({freeLibrary:true})}),BioBling:{browseFree:async()=>({items:[{...quiz,code:'first',title:'First'},{...quiz,code:'second',title:'Second'}]})},
     openAuthPopup:()=>{auth=true;},readExamDraft:()=>null,startExamRoom:e=>{started=e.code;}};
   vm.runInNewContext(readFileSync(new URL('../../free-library.js',import.meta.url),'utf8'),ctx);
   const dialog=document.querySelector('dialog');
   dialog.showModal=()=>{dialog.open=true;};dialog.close=()=>{dialog.open=false;};
   await tick();document.querySelector('.bb-open').click();await tick();
-  dialog.querySelectorAll('.fl-card button')[1].click();
-  dialog.querySelector('.fl-main').click();assert.equal(auth,true);
+  assert.ok(!dialog.open);
+  assert.equal(location.hash,'#tai-lieu-mien-phi');
+  const catalog=document.querySelector('#bbGuestLibrary .bb-library');
+  catalog.querySelectorAll('.fl-link')[1].click();
+  assert.equal(location.hash,'#tai-lieu-mien-phi/second');
+  catalog.querySelector('.fl-main').click();assert.equal(auth,true);
   ctx.currentUser={uid:'alice',id:5,role:'student'};
   const lib=ctx.window.FreeLibrary;lib.account(ctx.currentUser);lib.resume();await tick();
-  assert.match(dialog.textContent,/Second/);assert.equal(started,undefined);
-  dialog.querySelector('.fl-main').click();assert.equal(started,'second');
+  assert.ok(!dialog.open);
+  assert.equal(catalog.parentNode.id,'free_library');
+  assert.match(catalog.textContent,/Second/);assert.equal(started,undefined);
+  catalog.querySelector('.fl-main').click();assert.equal(started,'second');
   lib.feedback({free:true,feedback:{mcq:{2:'wrong',3:'blank'}},topics:{mcq_2:'Liên kết gen'}});
   assert.match(document.body.textContent,/TN 2.*TN 3.*Liên kết gen/);
   assert.ok(document.querySelector('.fl-report a'));
+});
+
+test('public library deep links, search, group filters and back navigation stay on a page',async()=>{
+  const {document}=parseHTML('<html><body><div><strong id="bbJoinTitle"></strong><p></p></div><div id="authOverlay"><button class="bb-open" hidden></button><main id="bbGuestLibrary" hidden></main></div><button id="bbFreeStart"></button><section id="free_library"></section></body></html>');
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  const location={pathname:'/',search:'',hash:'#tai-lieu-mien-phi/b'};
+  const window={location,history:{pushState(_,__,url){location.hash=new URL(url,'https://example.org').hash;},replaceState(...args){this.pushState(...args);}},addEventListener(event,fn){this[event]=fn;}};
+  let calls=0;
+  const items=[
+    {code:'a',title:'Đề 10',kind:'quiz',group:'THPT 9+',description:'Ti thể',updatedAt:2},
+    {code:'b',title:'Đề 2',kind:'pdf',group:'Chuyên Sinh',description:'Điều hòa gen',updatedAt:1}
+  ];
+  vm.runInNewContext(readFileSync(new URL('../../free-library.js',import.meta.url),'utf8'),{
+    document,window,AbortController,currentUser:null,studentSubmissions:[],
+    fetch:async()=>({json:()=>({freeLibrary:true})}),BioBling:{browseFree:async()=>{calls++;return {items};}}
+  });
+  await tick();
+  const host=document.getElementById('bbGuestLibrary'),find=selector=>host.querySelector(selector);
+  assert.equal(find('h1').textContent,'Đề 2');
+  find('.fl-back').click();
+  assert.equal(find('.fl-copy strong').textContent,'Đề 10');
+  const order=find('select');order.querySelectorAll('option')[1].selected=true;order.onchange();
+  assert.equal(find('.fl-copy strong').textContent,'Đề 2');
+  const input=find('input');input.value='dieu hoa';input.oninput();
+  assert.equal(host.querySelectorAll('.fl-link').length,1);
+  find('[data-group="THPT 9+"]').click();
+  assert.ok(find('.fl-empty'));
+  find('.fl-empty button').click();
+  assert.equal(input.value,'');
+  find('[data-group="Chuyên Sinh"]').click();find('.fl-link').click();
+  assert.equal(location.hash,'#tai-lieu-mien-phi/b');
+  location.hash='#tai-lieu-mien-phi';window.hashchange();
+  assert.equal(host.querySelectorAll('.fl-link').length,1);
+  assert.equal(find('[aria-pressed="true"]').textContent,'Chuyên Sinh');
+  assert.equal(calls,1);
+  document.querySelector('.bb-open').click();
+  assert.ok(host.hidden);assert.equal(location.hash,'');assert.equal(host.childElementCount,0);
 });

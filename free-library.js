@@ -29,13 +29,13 @@ window.FreeLibrary=(()=>{
     version++;task?.abort();task=new AbortController();
     activePdf?.destroy().catch(()=>{});activePdf=null;
   }
-  function dismiss(){stop();root.classList.remove('is-editing');root.close();root.replaceChildren();}
+  function dismiss(){stop();root.classList.remove('is-editing');if(root.open)root.close();root.replaceChildren();}
   root.addEventListener('cancel',e=>{e.preventDefault();dismiss();});
   function view(title,back){
     stop();root.classList.remove('is-editing');
     const head=make('header',null,'fl-bar'),h=make('h2',title);h.id='freeHeading';
     if(back)head.append(button('← Quay lại',back));
-    const close=button('×',dismiss,'fl-close');close.setAttribute('aria-label','Đóng kho tài liệu');
+    const close=button('×',dismiss,'fl-close');close.setAttribute('aria-label','Đóng trình chỉnh sửa');
     head.append(h,close);
     const box=make('div',null,'fl-body');
     root.replaceChildren(head,box);
@@ -92,59 +92,192 @@ window.FreeLibrary=(()=>{
       box.append(el);
     }
   }
+  const route='#tai-lieu-mien-phi';
+  const requested=()=>window.location?.hash===route||!!window.location?.hash.startsWith(route+'/');
+  const catalog=make('div',null,'bb-library');
+  const guestHost=$('bbGuestLibrary'),memberHost=$('free_library');
+  let sort='newest',limit=50,previous='dashboard',returnScroll=0,focusCode,loaded=false;
+  function setRoute(hash,replace=false){
+    if(!window.location||window.location.hash===hash)return;
+    const method=replace?'replaceState':'pushState';
+    window.history[method](!replace&&hash.startsWith(route+'/')&&window.location.hash===route?{fromFreeList:true}:null,'',window.location.pathname+window.location.search+hash);
+  }
+  function scroll(top){
+    if(catalog.parentNode===guestHost)$('authOverlay').scrollTop=top;
+    else window.scrollTo?.({top,behavior:'instant'});
+  }
+  function showGuest(active){
+    guestHost.hidden=!active;
+    $('authOverlay').classList.toggle('fl-public',active);
+    $('authOverlay').querySelector('.bb-open').textContent=active?'Trang chủ':'Tài liệu miễn phí';
+    if(active&&typeof landingMotion!=='undefined')landingMotion.stop();
+  }
+  function leave(){
+    dismiss();catalog.remove();catalog.replaceChildren();
+    rows=[];manage=loaded=false;focusCode=null;returnScroll=0;
+    if(!guestHost.hidden)showGuest(false);
+  }
+  function guest(){
+    if(currentUser||!requested())return false;
+    if(!enabled){if(unavailable)showUnavailable();return unavailable;}
+    if(guestHost.hidden){
+      showGuest(true);
+      guestHost.append(catalog);scroll(0);open();
+    }
+    return true;
+  }
+  function page(id){
+    if(id!=='free_library'){
+      previous=id;
+      if(catalog.parentNode){leave();if(requested())setRoute('');}
+      return;
+    }
+    if(!enabled){
+      if(unavailable)return showUnavailable();
+      memberHost.replaceChildren(note('Đang kiểm tra kho tài liệu…'));
+      return;
+    }
+    if(!requested())setRoute(route);
+    if(!guestHost.hidden)showGuest(false);
+    memberHost.replaceChildren(catalog);scroll(0);
+    const next=userIntent;userIntent=null;
+    open(false,next);
+  }
+  function go(){
+    if(!guestHost.hidden&&!currentUser){
+      setRoute('');leave();$('authOverlay').scrollTop=0;
+      if(typeof landingMotion!=='undefined')landingMotion.start();
+      return;
+    }
+    setRoute(route);
+    if(currentUser)navigateTo('free_library');
+    else guest();
+  }
+  function routeItem(){
+    if(!requested()||window.location.hash===route)return null;
+    try{return {code:decodeURIComponent(window.location.hash.slice(route.length+1))};}
+    catch{return {code:''};}
+  }
+  window.addEventListener('hashchange',()=>{
+    if(!enabled&&!unavailable)return;
+    if(requested()){
+      if(catalog.parentNode&&loaded)renderRoute();
+      else if(currentUser)navigateTo('free_library');
+      else guest();
+    }else if(catalog.parentNode){
+      if(currentUser)navigateTo(previous);
+      else{
+        leave();$('authOverlay').scrollTop=0;
+        if(typeof landingMotion!=='undefined')landingMotion.start();
+      }
+    }
+  });
+  function renderRoute(next=routeItem()){
+    if(!next)return list();
+    const row=rows.find(r=>r.code===next.code&&r.published!==false);
+    if(row)return detail(row,next.part);
+    dismiss();catalog.replaceChildren(note('Tài liệu này không còn được chia sẻ.'),button('Về danh sách',list));
+  }
   async function open(management=false,returnTo=null){
-    manage=management&&admin();
-    const box=view(manage?'Quản lý kho miễn phí':'Tài liệu miễn phí'),v=version;
-    box.append(note('Đang tải danh sách…'));
+    dismiss();manage=management&&admin();loaded=false;rows=[];
+    const box=make('div',null,'fl-loading'),v=version;
+    box.setAttribute('role','status');box.append(note('Đang tải danh sách…'));
+    catalog.replaceChildren(make('h1','Tài liệu miễn phí'),box);
     try{
       const data=manage?await BioBling.call('/free/manage',{}, {signal:task.signal}):await BioBling.browseFree('',task.signal);
       if(v!==version)return;
-      rows=data.items.sort((a,b)=>b.updatedAt-a.updatedAt);
-      if(returnTo){
-        const item=rows.find(r=>r.code===returnTo.code);
-        if(item)return detail(item,returnTo.part);
-        box.replaceChildren(note('Tài liệu này không còn được chia sẻ.'),button('Về danh sách',()=>open()));
-        return;
-      }
-      list();
+      rows=data.items.sort((a,b)=>b.updatedAt-a.updatedAt);loaded=true;
+      renderRoute(returnTo||routeItem());
     }catch(e){if(v===version)error(box,e,()=>open(manage,returnTo));}
   }
+  const paths={
+    search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+    file:'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 12h8M8 16h6',
+    quiz:'M9 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3M9 2h6v4H9zM8 13l3 3 5-6',
+    next:'M9 6l6 6-6 6',back:'M20 12H4m7-7-7 7 7 7',plus:'M12 5v14M5 12h14',
+    books:'M3 4h4v16H3zM7 6h4v14H7zM12 5l4-1 5 15-4 1zM3 16h4M7 9h4'
+  };
+  function icon(key){
+    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+    path.setAttribute('d',paths[key]);svg.append(path);return svg;
+  }
+  function metadata(row){
+    if(quiz(row))return ['Trắc nghiệm',row.questions?row.questions+' câu':'',row.minutes?row.minutes+' phút':'Không giới hạn'].filter(Boolean).join(' · ');
+    return ['Tự luận',row.main?.type==='docx'?'Word':'PDF',row.hasRubric?'Có đáp án':'',row.allowDownload===false?'Chỉ xem':''].filter(Boolean).join(' · ');
+  }
   function list(){
-    const box=view(manage?'Quản lý kho miễn phí':'Tài liệu miễn phí');
-    const top=make('div',null,'fl-row');
+    dismiss();setRoute(route,true);
+    const heading=make('header',null,'page-header'),intro=make('div');
+    intro.append(make('h1','Tài liệu miễn phí'),make('p',manage?'Quản lý đề đã đăng và tài liệu đang ẩn.':'Đề luyện thi và bài tập Sinh học theo mục tiêu ôn tập.'));
+    heading.append(intro);
     if(admin()){
-      top.append(button(manage?'Xem như học viên':'Quản lý kho miễn phí',()=>open(!manage)));
-      if(manage)top.append(button('+ Thêm tài liệu',()=>edit(),'fl-main'));
+      const controls=make('div',null,'fl-row'),add=button('Thêm tài liệu',()=>edit(),'fl-main');
+      add.prepend(icon('plus'));
+      controls.append(button(manage?'Xem như học viên':'Quản lý kho',()=>open(!manage)),add);
+      heading.append(controls);
     }
-    const search=make('input');search.type='search';search.placeholder='Tìm theo tên đề hoặc chủ đề…';
+    const panel=make('div',null,'fl-index'),tools=make('div',null,'fl-tools');
+    const searchbox=make('label',null,'fl-find'),search=make('input');
+    search.type='search';search.placeholder='Tìm tên đề, chủ đề…';
     search.setAttribute('aria-label','Tìm tài liệu');search.value=query;
-    const filters=make('div',null,'fl-row'),grid=make('div',null,'fl-grid');
-    const count=note('');count.setAttribute('aria-live','polite');
+    searchbox.append(icon('search'),search);
+    const filters=make('div',null,'fl-groups'),results=make('div',null,'fl-results');
+    filters.setAttribute('role','group');filters.setAttribute('aria-label','Nhóm tài liệu');
+    const summary=make('div',null,'fl-summary'),count=make('strong'),order=make('select');
+    count.setAttribute('aria-live','polite');order.setAttribute('aria-label','Sắp xếp tài liệu');
+    for(const [value,text] of [['newest','Mới cập nhật'],['title','Tên từ A đến Z']]){
+      const option=make('option',text);option.value=value;option.selected=sort===value;order.append(option);
+    }
+    summary.append(count,order);tools.append(filters,searchbox);panel.append(tools,summary,results);
+    catalog.replaceChildren(heading,panel);
     function draw(){
-      grid.replaceChildren();
+      results.replaceChildren();
       for(const b of filters.children)b.setAttribute('aria-pressed',String(b.dataset.group===selected));
-      const found=rows.filter(r=>(!selected||r.group===selected)&&fold([r.title,r.description,r.group].join(' ')).includes(fold(query.trim())));
+      const key=fold(query.trim());
+      const found=rows.filter(r=>(!selected||r.group===selected)&&fold([r.title,r.description,r.group].join(' ')).includes(key));
+      if(sort==='title')found.sort((a,b)=>a.title.localeCompare(b.title,'vi',{numeric:true}));
       count.textContent=found.length+' tài liệu';
-      for(const row of found){
-        const card=make('article',null,'fl-card');
-        const badge=make('div',row.group,'fl-tag');
-        if(manage&&!row.published)badge.append('  ·  Đang ẩn');
-        const name=make('h3',row.title);
-        card.append(badge,name,note(kind(row)+(quiz(row)?'  ·  '+row.questions+' câu  ·  '+(row.minutes?row.minutes+' phút':'Không giới hạn'):'  ·  '+(row.main?.type==='docx'?'Word':'PDF')+(row.hasRubric?'  ·  Có đáp án':'')+(row.allowDownload===false?'  ·  Chỉ xem':''))),make('p',row.description));
-        const acts=make('div',null,'fl-row');
-        if(row.published!==false)acts.append(button('Xem tài liệu →',()=>detail(row),'fl-main'));
-        if(manage)acts.append(button('Sửa',()=>edit(row)),button(row.published?'Ẩn':'Hiện',()=>change(row,row.published?'hide':'publish')),button('Gỡ',()=>change(row,'remove')));
-        card.append(acts);grid.append(card);
+      if(!found.length){
+        const empty=make('div',null,'fl-empty'),filtered=selected||key;
+        empty.append(icon(filtered?'search':'books'),make('h2',filtered?'Không tìm thấy tài liệu':'Chưa có tài liệu nào'));
+        if(filtered)empty.append(button('Xóa bộ lọc',()=>{selected=query=search.value='';limit=50;draw();search.focus();}));
+        else empty.append(note(admin()?'Chọn “Thêm tài liệu” để đăng đề đầu tiên.':'Các đề luyện tập sẽ xuất hiện tại đây khi được đăng.'));
+        results.append(empty);return;
       }
-      if(!found.length)grid.append(note(rows.length?'Chưa có kết quả phù hợp.':'Chưa có tài liệu được đăng.'));
+      for(const row of found.slice(0,limit)){
+        const item=make('article',null,'fl-entry'),hidden=row.published===false;
+        const link=hidden?make('div',null,'fl-link'):button('',()=>{
+          focusCode=row.code;returnScroll=currentUser?window.scrollY:$('authOverlay').scrollTop;
+          setRoute(route+'/'+encodeURIComponent(row.code));detail(row);
+        },'fl-link');
+        const badge=make('span',null,'fl-symbol '+(quiz(row)?'quiz':'file')),copy=make('span',null,'fl-copy');
+        badge.append(icon(quiz(row)?'quiz':'file'));
+        copy.append(make('strong',row.title),make('span',metadata(row)));
+        const group=make('span',row.group,'fl-group');
+        if(hidden)group.append(make('span','Đang ẩn'));
+        link.append(badge,copy,group);
+        if(!hidden)link.append(icon('next'));
+        item.append(link);
+        if(manage){
+          const acts=make('div',null,'fl-row');
+          acts.append(button('Sửa',()=>edit(row)),button(hidden?'Hiện':'Ẩn',()=>change(row,hidden?'publish':'hide')),button('Gỡ',()=>change(row,'remove'),'fl-remove'));
+          item.append(acts);
+        }
+        results.append(item);
+        if(focusCode===row.code)link.focus({preventScroll:true});
+      }
+      if(found.length>limit)results.append(button('Xem thêm tài liệu',()=>{
+        const first=limit;limit+=50;draw();results.children[first]?.querySelector('button')?.focus();
+      },'fl-more'));
     }
     for(const g of ['',...groups]){
-      const b=button(g||'Tất cả',()=>{selected=g;draw();});b.dataset.group=g;filters.append(b);
+      const b=button(g||'Tất cả',()=>{selected=g;limit=50;draw();});b.dataset.group=g;filters.append(b);
     }
-    search.oninput=()=>{query=search.value;draw();};
-    if(top.children.length)box.append(top);
-    box.append(search,filters,count,grid);draw();
-    if(!manage)history(box);
+    search.oninput=()=>{query=search.value;limit=50;draw();};
+    order.onchange=()=>{sort=order.value;limit=50;draw();};
+    draw();if(!manage)history(catalog);
+    if(focusCode){scroll(returnScroll);focusCode=null;}
   }
   async function change(r,action){
     if(action==='remove'&&!confirm('Gỡ “'+r.title+'” khỏi kho? Các lượt đã lưu vẫn được giữ.'))return;
@@ -155,14 +288,22 @@ window.FreeLibrary=(()=>{
     }catch(e){if(v===version)alert(e.message);}
   }
   function detail(row,part){
-    const box=view('Xem tài liệu',list),v=version;
-    box.append(make('div',row.group+' · '+kind(row),'fl-tag'),make('h2',row.title),make('p',row.description));
+    dismiss();const box=make('article',null,'fl-detail'),v=version;
+    const back=button('Tất cả tài liệu',()=>{
+      if(window.history.state?.fromFreeList)window.history.back();
+      else list();
+    },'fl-back'),title=make('h1',row.title);
+    back.prepend(icon('back'));title.tabIndex=-1;
+    catalog.replaceChildren(back,box);
+    box.append(make('div',row.group+' · '+metadata(row),'fl-category'),title);
+    if(row.description)box.append(make('p',row.description));
+    scroll(0);title.focus({preventScroll:true});
     const actions=make('div',null,'fl-row'),message=note(''),reader=make('div');
     message.setAttribute('role','status');
     async function unlock(type){
       if(!currentUser){
         userIntent={code:row.code,part:type};
-        dismiss();openAuthPopup('register');return;
+        openAuthPopup('register');return;
       }
       if(type==='start'){
         const exam={code:row.code,title:row.title,scope:'free',format:'word'};
@@ -341,7 +482,7 @@ window.FreeLibrary=(()=>{
   }
   function edit(row=null){
     if(!admin())return;
-    const box=view(row?'Chỉnh sửa tài liệu':'Thêm tài liệu',list),signal=task.signal;
+    const box=view(row?'Chỉnh sửa tài liệu':'Thêm tài liệu',dismiss),signal=task.signal;
     root.classList.add('is-editing');
     const form=make('form',null,'fl-editor');
     const left=make('div',null,'fl-stack'),right=make('div',null,'fl-stack');
@@ -366,7 +507,7 @@ window.FreeLibrary=(()=>{
     const status=make('div',null,'fl-state'),footer=make('footer',null,'fl-foot');
     status.setAttribute('role','status');
     const save=make('button','Lưu tài liệu','fl-main');save.type='submit';
-    footer.append(status,button('Hủy',list),save);form.append(footer);
+    footer.append(status,button('Hủy',dismiss),save);form.append(footer);
     let paper=null,manual=!!row,cloud=false,busy=false,settings,loaded=false,dirty=false;
     const input=(max=160)=>{const el=make('input');el.maxLength=max;return el;};
     function field(parent,label,control,initial=''){
@@ -846,16 +987,16 @@ window.FreeLibrary=(()=>{
     refresh();
   }
   function account(user,was){
-    if(was?.uid&&(was.uid!==user?.uid||was.role!==user?.role)){
-      userIntent=null;dismiss();rows=[];query='';selected='';
+    if(was&&(was.id!==user?.id||was.uid!==user?.uid||was.role!==user?.role)){
+      userIntent=null;leave();query=selected='';sort='newest';limit=50;previous='dashboard';
+      if(requested())setRoute('',true);
       $('resultBreakdownText')?.querySelector('.fl-report')?.remove();
     }
     $('bbFreeStart').hidden=!enabled||!isFree(user);
   }
   function resume(){
     if(!userIntent||!currentUser)return;
-    const next=userIntent;userIntent=null;
-    open(false,next);
+    navigateTo('free_library');
   }
   function enable(){
     enabled=true;
@@ -863,12 +1004,34 @@ window.FreeLibrary=(()=>{
     title.textContent='Học miễn phí ngay sau khi đăng ký';
     title.nextElementSibling.textContent='Dùng Google để vào kho miễn phí. Giảng viên sẽ thêm bạn vào lớp chính thức sau khi xác nhận.';
     document.querySelectorAll('.bb-open').forEach(b=>{
-      b.hidden=false;b.onclick=()=>open(false);
+      b.hidden=false;b.onclick=go;
     });
     account(currentUser);
+    if(currentUser&&(memberHost.classList.contains('active')||requested()))navigateTo('free_library');
+    else guest();
   }
   // An older Worker still requires account approval. Keep that UI until the release is active.
-  fetch(window.BIOBLING_API_URL+'/health',{credentials:'omit',redirect:'error',cache:'no-store'})
-    .then(r=>r.json()).then(data=>{editorReady=!!data.freeDocuments;if(data.freeLibrary)enable();}).catch(()=>{});
-  return {account,resume,feedback,returnToList(){if(enabled&&currentUser)open();},cancel(){userIntent=null;}};
+  let unavailable=false;
+  function showUnavailable(){
+    if(currentUser)memberHost.replaceChildren(catalog);
+    else{showGuest(true);guestHost.append(catalog);}
+    catalog.replaceChildren(make('h1','Tài liệu miễn phí'),note('Kho tài liệu tạm thời chưa sẵn sàng.'),
+      button('Thử lại',()=>{catalog.replaceChildren(note('Đang kết nối…'));checkAvailability();}),
+      button('Trang chủ',()=>currentUser?navigateTo('dashboard'):go()));
+  }
+  async function checkAvailability(){
+    try{
+      const response=await fetch(window.BIOBLING_API_URL+'/health',{credentials:'omit',redirect:'error',cache:'no-store'});
+      const data=await response.json();editorReady=!!data.freeDocuments;
+      if(data.freeLibrary){
+        unavailable=false;
+        if(!guestHost.hidden)showGuest(false);
+        enable();return;
+      }
+    }catch{}
+    unavailable=true;
+    if(currentUser?memberHost.classList.contains('active'):requested())showUnavailable();
+  }
+  checkAvailability();
+  return {account,resume,feedback,page,guest,requested,returnToList(){if(enabled&&currentUser){setRoute(route,true);go();}},cancel(){userIntent=null;}};
 })();

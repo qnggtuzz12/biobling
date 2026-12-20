@@ -100,10 +100,12 @@ test('renderer jobs expire and cannot be replayed',async()=>{
   await assert.rejects(claimRender(store,'../accounts'),{status:401});
 });
 test('admin editor defaults, automatic title, hand edits, draft and independent Drive settings',async()=>{
-  const {document}=parseHTML('<html><body><div><strong id="bbJoinTitle"></strong><p></p></div><button class="bb-open"></button><button id="bbFreeStart"></button></body></html>');
+  const {document}=parseHTML('<html><body><div><strong id="bbJoinTitle"></strong><p></p></div><div id="authOverlay"><button class="bb-open" hidden></button><main id="bbGuestLibrary" hidden></main></div><section id="free_library" class="page"></section><button id="bbFreeStart"></button></body></html>');
   const tick=()=>new Promise(resolve=>setImmediate(resolve));
   const calls=[];
-  const ctx={document,window:{},URL,AbortController,currentUser:owner,studentSubmissions:[],setInterval:()=>1,clearInterval:()=>{},
+  const location={pathname:'/',search:'',hash:''};
+  const ctx={document,window:{location,history:{pushState(_,__,url){location.hash=new URL(url,'https://example.org').hash;},replaceState(...args){this.pushState(...args);}},addEventListener(event,fn){this[event]=fn;}},
+    navigateTo:id=>ctx.window.FreeLibrary.page(id),URL,AbortController,currentUser:owner,studentSubmissions:[],setInterval:()=>1,clearInterval:()=>{},
     fetch:async()=>({json:()=>({freeLibrary:true,freeDocuments:true})}),
     DocumentReader:{render:async()=>[page]},BioBling:{browseFree:async()=>({items:[]}),call:async(p,b)=>{
       calls.push([p,b]);return p==='/drive/free'?{ready:true,connected:true}:{items:[]};
@@ -111,7 +113,7 @@ test('admin editor defaults, automatic title, hand edits, draft and independent 
   vm.runInNewContext(readFileSync(new URL('../../free-library.js',import.meta.url),'utf8'),ctx);
   const d=document.querySelector('dialog');
   d.showModal=()=>{d.open=true;};d.close=()=>{d.open=false;};
-  const click=t=>[...d.querySelectorAll('button')].find(b=>b.textContent.includes(t)).click();
+  const click=t=>[...(d.open?d:document.querySelector('#free_library')).querySelectorAll('button')].find(b=>b.textContent.includes(t)).click();
   await tick();document.querySelector('.bb-open').click();await tick();click('Quản lý kho');await tick();click('Thêm tài liệu');
   assert.doesNotMatch(d.textContent,/Năm học/);
   const [only,cover,publish]=d.querySelectorAll('.fl-access .fl-switch input');

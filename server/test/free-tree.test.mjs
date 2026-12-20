@@ -144,15 +144,17 @@ test('admin review UI renders classifications, preserves checked rows, saves dra
   const {configure,scan,transfer,store}=await start();
   const first=file('folder00001','Đề.pdf'),one=file('folder00002','Bản A.pdf'),two=file('folder00002','Bản B.pdf');
   await transfer((await scan([first,one,two])).file);
-  const {document}=parseHTML('<html><body><div><strong id="bbJoinTitle"></strong><p></p></div><button class="bb-open"></button><button id="bbFreeStart"></button></body></html>');
+  const {document}=parseHTML('<html><body><div><strong id="bbJoinTitle"></strong><p></p></div><div id="authOverlay"><button class="bb-open" hidden></button><main id="bbGuestLibrary" hidden></main></div><section id="free_library" class="page"></section><button id="bbFreeStart"></button></body></html>');
   const tick=()=>new Promise(resolve=>setImmediate(resolve));
-  const ctx={document,window:{},URL,AbortController,currentUser:owner,studentSubmissions:[],setInterval:()=>1,clearInterval:()=>{},
+  const location={pathname:'/',search:'',hash:''};
+  const ctx={document,window:{location,history:{pushState(_,__,url){location.hash=new URL(url,'https://example.org').hash;},replaceState(...args){this.pushState(...args);}},addEventListener(event,fn){this[event]=fn;}},
+    navigateTo:id=>ctx.window.FreeLibrary.page(id),URL,AbortController,currentUser:owner,studentSubmissions:[],setInterval:()=>1,clearInterval:()=>{},
     confirm:()=>true,fetch:async()=>({json:()=>({freeLibrary:true,freeDocuments:true,freeTree:true})}),
     BioBling:{browseFree:async()=>({items:[]}),call:async(p,b)=>p==='/drive/free'?configure(b):{items:[]}}};
   vm.runInNewContext(readFileSync(new URL('../../free-library.js',import.meta.url),'utf8'),ctx);
   const d=document.querySelector('dialog');
   d.showModal=()=>{d.open=true;};d.close=()=>{d.open=false;};
-  const click=t=>[...d.querySelectorAll('button')].find(b=>b.textContent.includes(t)).click();
+  const click=t=>[...(d.open?d:document.querySelector('#free_library')).querySelectorAll('button')].find(b=>b.textContent.includes(t)).click();
   await tick();document.querySelector('.bb-open').click();await tick();click('Quản lý kho');await tick();click('Thêm tài liệu');
   click('Google Drive');await tick();
   assert.equal(d.querySelectorAll('.fl-candidate').length,2);

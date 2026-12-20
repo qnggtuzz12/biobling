@@ -2568,6 +2568,7 @@
       </div>
     </header>
 
+    <main id="bbGuestLibrary" aria-label="Tài liệu miễn phí" hidden></main>
     <div class="landing-ambient-orb orb-1"></div>
     <div class="landing-ambient-orb orb-2"></div>
 
@@ -2804,7 +2805,7 @@
             Tổng quan
           </button>
 
-          <button type="button" class="bb-open" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20"/></svg>Tài liệu miễn phí</button>
+          <button type="button" id="navBtnFreeLibrary" data-page="free_library" class="bb-open" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20"/></svg>Tài liệu miễn phí</button>
           <!-- TIỆN ÍCH: PHÒNG THI & LUYỆN ĐỀ -->
           <button id="navBtnExams" data-page="exams" onclick="navigateTo('exams')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="16" rx="2"/><rect x="9" y="2" width="6" height="5" rx="1"/><path d="M9 12h6m-6 4h6"/></svg>
             Phòng Khảo Thí & Luyện Đề
@@ -2865,6 +2866,8 @@
 
       <div class="content">
 
+        <section id="free_library" class="page" aria-label="Tài liệu miễn phí"></section>
+
         <!-- TIỆN ÍCH: PHÒNG KHẢO THÍ & LUYỆN ĐỀ (EXAMS) -->
         <section id="exams" class="page">
           <div class="page-header">
@@ -2924,7 +2927,7 @@
 
         <!-- 1. DASHBOARD TỔNG QUAN -->
         <section id="dashboard" class="page active">
-          <button type="button" class="bb-open primary" hidden id="bbFreeStart">Free Member · Mở kho tài liệu miễn phí →</button>
+          <button type="button" class="bb-open primary" hidden id="bbFreeStart">Xem tài liệu miễn phí</button>
           <div class="quote-box">
             <div class="quote-content">
               <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">
@@ -4836,6 +4839,7 @@
       
       const crumbMap = {
         dashboard: "Tổng quan cá nhân",
+        free_library: "Tài liệu miễn phí",
         exams: "Phòng Khảo Thí & Đề Thi",
         videos: "Kho Video Bài Giảng BioBling",
         documents: "Thư Viện Tài Liệu & Đề Thi",
@@ -4846,6 +4850,7 @@
         my_class: "Không Gian Lớp Học"
       };
       setElText('crumbLabel', crumbMap[pageId] || "Học tập");
+      window.FreeLibrary?.page(pageId);
 
       if(pageId==='dashboard') initDashboardView();
       if(pageId==='exams') initExamsView();
@@ -8409,14 +8414,14 @@
       }
       if (!currentUser) { 
         document.getElementById('authOverlay').style.display = 'block';
-        landingMotion.start();
+        if (!window.FreeLibrary?.guest()) landingMotion.start();
       } else { 
         landingMotion.stop();
         closeAuthPopup();
         document.getElementById('authOverlay').style.display = 'none'; 
         updateUserUI(); 
         const lastPage = safeStorage.getItem(ACTIVE_PAGE_STORAGE_KEY) || 'dashboard';
-        navigateTo(lastPage); 
+        navigateTo(window.FreeLibrary?.requested() ? 'free_library' : lastPage); 
       }
     }
 
