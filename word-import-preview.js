@@ -255,14 +255,26 @@ window.renderWordExam=function(exam,changed=null){
   }
 };
 
-let dialog,closeButton,prepareEditor,editTarget,freeImport;
+let dialog,closeButton,prepareEditor,editTarget,freeImport,readPlain;
+window.freeWordContent=async(file,signal)=>{
+  if(!requireAdmin())throw Error('Cần tài khoản quản trị.');
+  if(!readPlain)initializeWord(true);
+  const paras=await readPlain(await file.arrayBuffer(),signal,true);
+  const body=make('div');
+  for(const p of paras){
+    const line=make('div');
+    content(line,p.table?[{table:p.table}]:p.blocks);body.append(line);
+  }
+  return {body,geneStyle:geneStyle.cloneNode(true)};
+};
 window.importFreePaper=(title,done)=>{
   if(!requireAdmin()||dialog?.open)return;
   freeImport={title,done};
   trigger.click();
 };
 window.editWordExam=exam=>{editTarget=exam;trigger.click();editTarget=null;};
-trigger.addEventListener('click', () => {
+trigger.addEventListener('click',()=>initializeWord(false));
+function initializeWord(previewOnly){
  if (trigger.closest('#adminExamBtnContainer') && (currentUser?.role !== 'admin'||currentUser.status!=='approved')) return;
  ensureWordFonts();
  if(!dialog){
@@ -1008,7 +1020,7 @@ function keys(raw, items, tf=false){
   if(missing.length)err.push('Thiếu đáp án câu '+missing.join(', ')+'.');
   return {map,err};
 }
-async function readDoc(buffer,signal){
+async function readDoc(buffer,signal,plain=false){
   const open=await zipRead(buffer,signal),decode=new TextDecoder(),checkpoint=wordReadCheckpoint(signal);
   const source=await open('word/document.xml');
   if(!source)throw Error('Không tìm thấy nội dung trong file Word.');
@@ -1227,6 +1239,10 @@ async function readDoc(buffer,signal){
     return result;
   }
   const paras=await collect(body);
+  if(plain){
+    if(unsupported||problemNumber)throw Error('Có hình hoặc công thức Word chưa đọc được. Hãy xuất PDF để giữ nguyên bố cục.');
+    return paras;
+  }
   signal?.throwIfAborted();
   const all=paras.map(p=>p.text||'').join('\n');
   const parsed=splitParts(paras);
@@ -1238,6 +1254,7 @@ async function readDoc(buffer,signal){
     minutes:/(\d{1,3})\s*phút/iu.exec(all)?.[1]||''};
 }
 if(typeof module!=='undefined')module.exports={zipRead,splitParts,keys,readDoc};
+readPlain=readDoc;
 
 
 
@@ -2123,6 +2140,6 @@ $('submit').onclick=()=>{
 
 })();
  }
- if(!dialog.open){dialog.showModal();prepareEditor(editTarget);}
-});
+ if(!previewOnly&&!dialog.open){dialog.showModal();prepareEditor(editTarget);}
+}
 })();

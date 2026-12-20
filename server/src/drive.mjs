@@ -1,3 +1,4 @@
+import {configureFree,processFree,dueFree} from './free-drive.mjs';
 import {admin,assigned,canAccess,classesOf,HttpError,id,list,object,requireAdmin,requireValue,text} from './domain.mjs';
 import {configureSource,dueSource,importClass} from './drive-import.mjs';
 import {contentVersion} from './conditional.mjs';
@@ -92,13 +93,21 @@ export async function driveAction(path,body,user,identity,env,store){
   if(path==='/drive/settings')return status(store,env,user,identity);
   if(path==='/drive/begin'||path==='/drive/part')return stage(path,body,user,env,store);
   requireValue(driveOwner(user,identity,env),invalid,403);
+  if(path==='/drive/free'){
+    if(body.action==='save')requireValue(![env.BIOBLING_DRIVE_GRADE_TEN,env.BIOBLING_DRIVE_SOURCE].includes(body.folder),
+      'Hãy dùng thư mục riêng cho kho miễn phí.');
+    return configureFree(store,body,await store.get(cfgPath),ownerAddress(env));
+  }
   if(path==='/drive/source'){
+    if(body.action==='add')requireValue(body.folder!==(await store.get('drive/freeSource'))?.folder,'Thư mục này đang dùng cho kho miễn phí.');
     const result=await configureSource(store,body,ownerAddress(env));
     if(['scan','secure','folder'].includes(body.action))await store.put('drive/accessRetry',uidKey());
     return result;
   }
   if(path==='/drive/pair'||path==='/drive/options'){
     const sources=list(await store.get('drive/sources'));
+    const free=await store.get('drive/freeSource');
+    requireValue(!free||![body.backup,body.playback].includes(free.folder),'Thư mục này đang dùng cho kho miễn phí.');
     requireValue(!sources.some(s=>s.folder===body.backup||s.folder===body.playback),'Không dùng thư mục của lớp làm kho riêng.');
   }
   if(path==='/drive/pair'){
@@ -254,17 +263,21 @@ export async function driveBridge(body,token,env,store){
   requireValue(cfg?.hash===hash&&cfg.owner===owner,invalid,403);
   const activeOwner=await store.get('accounts/'+id(cfg.adminId));
   requireValue(admin(activeOwner)&&activeOwner.uid===cfg.uid&&(email(activeOwner.email)===owner||driveManager(activeOwner,env)),invalid,403);
+  if(['freeScan','freeFile','freeFail'].includes(body.op))return processFree(store,body,cfg,now);
   if(body.op==='access')return accessReceipt(store,body,now);
   if(body.op==='scan')return importClass(store,body,cfg,now,sourceId);
   if(body.op==='poll'){
     const reader=[2,3,4].includes(body.reader),accessReader=[3,4].includes(body.reader),folderAcl=body.reader===4;
-    if(now-cfg.lastSeen>=90000||!!cfg.folderReader!==reader||!!cfg.accessReader!==accessReader||!!cfg.folderAcl!==folderAcl)
-      await store.patch(cfgPath,{lastSeen:now,folderReader:reader,accessReader,folderAcl});
+    const freeReader=body.freeReader===true;
+    if(!!cfg.freeReader!==freeReader||now-cfg.lastSeen>=90000||!!cfg.folderReader!==reader||!!cfg.accessReader!==accessReader||!!cfg.folderAcl!==folderAcl)
+      await store.patch(cfgPath,{lastSeen:now,freeReader,folderReader:reader,accessReader,folderAcl});
     if(folderAcl)await enrollGradeTen(store,env);
     if(cfg.next)return {next:cfg.next};
     const [work,source,access]=await Promise.all([cfg.folders?nextWork(store,cfg,now):{videos:[],files:[],folders:{}},reader?dueSource(store,now):null,accessReader?accessWork(store,now,folderAcl,env):null]);
     if(access?.length)work.access=access;
-    if(source)work.source=source;return work;
+    if(source)work.source=source;
+    if(freeReader)work.freeSource=await dueFree(store,now);
+    return work;
   }
   if(body.op==='checked'){
     await store.transaction(cfgPath,c=>{

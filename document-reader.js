@@ -221,7 +221,7 @@ window.DocumentReader=(()=>{
       signal.addEventListener('abort',abort,{once:true});
     });
     const fetchAndDecode=(async()=>{
-      const {image}=await BioBling.call('/documents/page',{...ref,page:n},{signal});
+      const {image}=await BioBling.call(ref.free?'/free/page':'/documents/page',{...ref,page:n},{signal});
       if(signal.aborted)throw Error('Đã ngừng tải trang.');
       picture=new Image();
       picture.alt='Trang '+n+' / '+count;picture.decoding='async';picture.draggable=false;
@@ -392,7 +392,9 @@ window.DocumentReader=(()=>{
     const s=active;active=null;
     clearTimeout(s.ahead);stopLoading(s);
     for(const n of s.cache.keys())discard(s,n);
-    s.saving?.abort();root.hidden=true;stage.replaceChildren();
+    s.saving?.abort();s.free?.contact?.remove();
+    if(s.free)queueMicrotask(()=>{if(!active&&owner()===s.account)s.free.back();});
+    root.hidden=true;stage.replaceChildren();
     $('docViewerIframe').hidden=false;$('btnDocViewerNewTab').hidden=false;
   }
   function matches(item){
@@ -403,22 +405,24 @@ window.DocumentReader=(()=>{
     const expected=globalThis.BioDrive?.forAccount(source)??source;
     return expected===$('btnDocViewerNewTab').getAttribute('href');
   }
-  function open(item){
-    if(!canRead(item))return;
+  function open(item,free=null){
+    if(free?(!currentUser?.uid||!item.documentKey):!canRead(item))return;
     const id=String(item.id),prepared=warm.get(id),cache=new Map();
-    if(reusable(prepared,item)){
+    if(!free&&reusable(prepared,item)){
       clearTimeout(prepared.expiry);warm.delete(id);cache.set(1,prepared.entry);
     }
     resetWarm();closeDocViewer();
     const allowed=item.allowDownload===true;
-    openMediaId=id;
-    active={allowed,ref:makeRef(item),account:owner(),updatedAt:item.updatedAt,title:item.title,
+    openMediaId=free?null:id;
+    if(free?.contact)root.append(free.contact);
+    const ref=free?{free:true,code:free.code,part:free.part,documentKey:item.documentKey}:makeRef(item);
+    active={allowed,ref,free,account:owner(),updatedAt:item.updatedAt,title:item.title,
       count:item.pageCount,cache,limit:innerWidth<700||navigator.deviceMemory<=4?4:5,
       zoom:100,page:1,shown:0,turn:0,direction:1};
     root.hidden=false;$('docViewerIframe').hidden=true;
     $('btnDocViewerNewTab').hidden=true;
     $('docViewerTitle').textContent=item.title;
-    download.hidden=!allowed;download.disabled=false;download.textContent='Tải PDF';$('readerViewOnly').hidden=allowed;
+    download.hidden=!allowed;download.disabled=false;download.textContent=free?'Tải tệp gốc':'Tải PDF';$('readerViewOnly').hidden=allowed;
     $('docViewerModal').classList.add('open');document.body.style.overflow='hidden';
     showPage(1);stage.focus({preventScroll:true});
   }
@@ -453,6 +457,16 @@ window.DocumentReader=(()=>{
     const timeout=setTimeout(()=>controller.abort(),60000);
     const stopped=new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('Đã ngừng tải PDF.')),{once:true}));
     try{
+      if(s.free){
+        const file=await Promise.race([BioBling.call('/free/resource',s.ref,{signal}),stopped]);
+        if(!current())return;
+        const link=document.createElement('a');
+        const type=file.type==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+        link.href=URL.createObjectURL(new Blob([decode(file.data)],{type}));
+        link.download=file.name;
+        link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+        return;
+      }
       const [{pages},{PDFDocument}]=await Promise.race([Promise.all([
         BioBling.call('/documents/download',s.ref,{signal}),
         import('/reader/pdf-lib.js')
@@ -487,10 +501,11 @@ window.DocumentReader=(()=>{
       if(active!==s)return;
       // Do not replace a page's loading message or its retry action.
       if(denied(error))failure(error);
+      else if(s.free)showToast('Chưa tải được tệp gốc. Vui lòng mở lại tài liệu.');
       else showToast('Chưa tải được PDF. Kiểm tra kết nối rồi bấm Tải PDF để thử lại.');
     }finally{
       clearTimeout(timeout);
-      if(active===s){s.saving=null;download.textContent='Tải PDF';download.disabled=false;}
+      if(active===s){s.saving=null;download.textContent=s.free?'Tải tệp gốc':'Tải PDF';download.disabled=false;}
     }
   };
   $('readerPrev').onclick=()=>showPage(active.page-1);
@@ -519,5 +534,5 @@ window.DocumentReader=(()=>{
   });
   document.addEventListener('biobling-session-reset',()=>{session++;resetWarm();close();});
   setup(document.querySelector('#class_admin .upload-studio-panel form'));
-  return {setup,enabled,open,save,close,matches,report,prepareList,reconcile,resetWarm};
+  return {setup,enabled,open,save,render,encodePage,close,matches,report,prepareList,reconcile,resetWarm};
 })();

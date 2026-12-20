@@ -1,0 +1,110 @@
+import {requireValue,id,text,list,object} from './domain.mjs';
+import {fileTitle,groups,storeFile} from './free-library.mjs';
+
+const sourcePath='drive/freeSource';
+const uuid=()=>crypto.randomUUID();
+const folderId=x=>typeof x==='string'&&/^[\w-]{10,180}$/.test(x);
+const types={pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'};
+const validFile=f=>object(f)&&folderId(f.id)&&typeof f.name==='string'&&f.name.length<=255&&
+  Object.hasOwn(types,f.type)&&f.name.toLowerCase().endsWith('.'+f.type)&&fileTitle(f.name);
+const isAnswer=name=>/(^|[^a-z0-9])(dap[ _-]*an|barem|answer[s]?|key|huong[ _-]*dan[ _-]*cham|da|private)([^a-z0-9]|$)/.test(
+  name.normalize('NFD').toLowerCase().replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d'));
+
+async function dedicated(store,cfg,folder){
+  const classes=list(await store.get('drive/sources'));
+  requireValue(![cfg?.folders?.backup,cfg?.folders?.playback,cfg?.next?.backup,cfg?.next?.playback,
+    ...classes.map(c=>c.folder)].includes(folder),'Hãy chọn thư mục riêng cho kho miễn phí.');
+}
+export async function configureFree(store,body,cfg,owner){
+  const current=await store.get(sourcePath);
+  const connected=!!cfg?.hash&&!!owner&&cfg.owner===owner;
+  if(body.action==='status')return {connected,ready:connected&&!!cfg.freeReader,lastSeen:cfg?.lastSeen||0,
+    source:current?{...current,pending:undefined}:null};
+  requireValue(['save','scan','remove'].includes(body.action));
+  const version=uuid();
+  if(body.action!=='remove')requireValue(connected&&cfg.freeReader,'Cập nhật Apps Script Google Drive trước khi đồng bộ.',409);
+  if(body.action==='save'){
+    requireValue(folderId(body.folder)&&groups.includes(body.group)&&typeof body.published==='boolean'&&typeof body.allowDownload==='boolean');
+    await dedicated(store,cfg,body.folder);
+  }
+  await store.transaction(sourcePath,old=>{
+    requireValue((old?.version||'')===(body.version||''),'Cấu hình đã thay đổi. Hãy tải lại.',409);
+    if(body.action==='remove')return null;
+    if(body.action==='scan'){
+      requireValue(old,'Chưa kết nối thư mục.');
+      return {...old,version,due:0,pending:null,error:''};
+    }
+    return {folder:body.folder,version,group:body.group,published:body.published,allowDownload:body.allowDownload,
+      due:0,lastScan:old?.folder===body.folder?old.lastScan||0:0,error:''};
+  });
+  return {ok:true};
+}
+export async function dueFree(store,now){
+  const src=await store.get(sourcePath);
+  if(src&&src.due<=now)return {folder:src.folder,version:src.version};
+}
+
+// Only the server renderer receives the short-lived, single-use job ID.
+export async function claimRender(store,token){
+  requireValue(typeof token==='string'&&/^[a-f0-9-]{36}$/.test(token),'Phiên không hợp lệ.',401);
+  let pdf;
+  await store.transaction('freeRender/'+id(token),job=>{
+    requireValue(job?.until>Date.now()&&job.pdf,'Phiên tạo trang hết hạn.',410);
+    pdf=job.pdf;return null;
+  });
+  return {pdf};
+}
+async function renderDrivePDF(store,pdf){
+  requireValue(typeof pdf==='string'&&pdf.startsWith('JVBERi0')&&pdf.length<=12000000,'Tệp quá lớn hoặc không phải PDF.');
+  const token=uuid(),path='freeRender/'+token;
+  await store.put(path,{pdf,until:Date.now()+90000});
+  try{
+    const res=await fetch('https://biobling.vercel.app/api/free-render',{method:'POST',redirect:'manual',
+      headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(85000)});
+    requireValue(res.ok,'Không chuyển được tệp sang bản xem trên web.',502);
+    const data=await res.text();
+    requireValue(data.length<=10001000,'Bản đọc quá lớn.');
+    const pages=data.trim().split('\n');
+    requireValue(pages.pop()==='END '+pages.length,'Thiếu trang trong bản đọc.');
+    return pages;
+  }finally{await store.put(path,null);}
+}
+export async function processFree(store,b,cfg,now,render=renderDrivePDF){
+  const source=await store.get(sourcePath);
+  requireValue(source&&source.folder===b.folder&&source.version===b.version,'Nguồn đã thay đổi.',409);
+  const update=patch=>store.transaction(sourcePath,old=>{
+    requireValue(old&&old.version===source.version,'Nguồn đã thay đổi.',409);
+    return {...old,...patch};
+  });
+  if(b.op==='freeFail'){
+    await update({failedId:source.pending?.id||null,pending:null,error:text(b.error,250,true),lastScan:now,due:now+300000});
+    return {ok:true};
+  }
+  await dedicated(store,cfg,b.folder);
+  if(b.op==='freeScan'){
+    requireValue(Array.isArray(b.files)&&b.files.length<=1500&&b.files.every(validFile));
+    const seen=await store.get('drive/freeIndex')||{};
+    const files=b.files.filter(f=>!isAnswer(f.name)&&!seen['f_'+f.id]);
+    // Rotate past a failed file so a corrupt PDF cannot block the folder.
+    const file=files.find(f=>f.id!==source.pending?.id&&f.id!==source.failedId)||files[0];
+    const pending=file?{id:file.id,name:file.name,type:file.type}:null;
+    await update({pending,lastScan:now,due:now+(file?60000:300000),remaining:files.length,error:''});
+    return {file:pending};
+  }
+  const f=source.pending;
+  requireValue(b.op==='freeFile'&&f&&f.id===b.file&&validFile(f),'Tệp không nằm trong đợt đồng bộ.',409);
+  const key='drive/freeIndex/f_'+f.id;
+  const prior=await store.get(key);if(prior)return {ok:true};
+  const pages=await render(store,f.type==='pdf'?b.data:b.converted);
+  const main=await storeFile(store,{type:f.type,name:f.name,data:b.data,pages});
+  const active=await store.get(sourcePath);
+  requireValue(active?.version===source.version&&active.pending?.id===f.id,'Nguồn đã thay đổi.',409);
+  const code='free_'+uuid();
+  // Index and publication share a single atomic update. There is one connector under the script lock.
+  const row={code,main,title:fileTitle(f.name),kind:'essay',group:source.group,description:'',preview:'',
+    version:uuid(),published:source.published,allowDownload:source.allowDownload,updatedAt:now};
+  await store.patch('',{[key]:code,['freeLibrary/'+code]:row});
+  await update({lastScan:now,error:'',pending:null,failedId:null,remaining:Math.max(0,source.remaining-1),
+    added:(source.added||0)+1,due:now+(source.remaining>1?0:300000)});
+  return {ok:true};
+}

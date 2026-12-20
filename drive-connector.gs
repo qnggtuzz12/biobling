@@ -3,7 +3,7 @@
 // Mã ghép nối hết hạn sau 10 phút. Không chia sẻ dự án hoặc mã này.
 const SETUP = __BB_PAIR__;
 const ENDPOINT = 'https://biobling-api.biobling-secure-api.workers.dev/drive/bridge';
-const fieldsBB = 'id,mimeType,name,trashed,parents,owners(emailAddress),permissions(id,type,role,emailAddress),appProperties,copyRequiresWriterPermission,capabilities(canCopy,canShare)';
+const fieldsBB = 'id,size,mimeType,name,trashed,parents,owners(emailAddress),permissions(id,type,role,emailAddress),appProperties,copyRequiresWriterPermission,capabilities(canCopy,canShare)';
 
 function setupBioBling(){
   verifyOwner_();
@@ -24,9 +24,9 @@ function callBB_(message,token){
   const key=token||PropertiesService.getUserProperties().getProperty('BB_DRIVE');
   if(!key)throw Error('Cần chạy setupBioBling trước.');
   const response=UrlFetchApp.fetch(ENDPOINT,{method:'post',contentType:'application/json',followRedirects:false,
-    muteHttpExceptions:true,headers:{Authorization:'Bearer '+key,...(['access','scan'].includes(message.op)?{'X-BioBling-Scan':'2'}:{})},payload:JSON.stringify({...message,owner:SETUP.owner})});
+    muteHttpExceptions:true,headers:{Authorization:'Bearer '+key,...(message.op==='freeFile'?{'X-BioBling-Scan':'3'}:['access','scan','freeScan'].includes(message.op)?{'X-BioBling-Scan':'2'}:{})},payload:JSON.stringify({...message,owner:SETUP.owner})});
   if(response.getResponseCode()!==200){
-    if(response.getResponseCode()===403&&!token){
+    if(response.getResponseCode()===403&&!token&&!message.op.startsWith('free')){
       for(const job of ScriptApp.getProjectTriggers())if(job.getHandlerFunction()==='syncBioBling')ScriptApp.deleteTrigger(job);
     }
     throw Error('BioBling chưa xác nhận kết nối. Kiểm tra mã ghép nối và máy chủ ('+response.getResponseCode()+').');
@@ -96,6 +96,39 @@ function sourceFiles_(folder,onlyFolders){
     pageToken=result.nextPageToken;
   }while(pageToken);
   return all;
+}
+function driveBytes_(file,exportPDF){
+  const url='https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(file)+
+    (exportPDF?'/export?mimeType=application%2Fpdf':'?alt=media');
+  const response=UrlFetchApp.fetch(url,{headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()}});
+  return response.getBlob();
+}
+function syncFreeSource_(link){
+  try{
+    privateFolder_(link.folder);
+    const types={'application/pdf':'pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document':'docx'};
+    const files=sourceFiles_(link.folder,false).map(f=>({id:f.id,name:f.name,type:types[f.mimeType]}))
+      .filter(f=>f.type&&f.name.length<=255&&f.name.toLowerCase().endsWith('.'+f.type));
+    const selected=callBB_({...link,op:'freeScan',files}).file;
+    if(!selected)return;
+    const f=files.find(item=>item.id===selected.id);
+    bbCheck_(f&&f.name===selected.name&&f.type===selected.type,'Tệp đã thay đổi.');
+    const meta=meta_(f.id);
+    bbCheck_(exclusive_(meta)&&meta.parents.includes(link.folder)&&meta.name===f.name&&types[meta.mimeType]===f.type,
+      'Tệp cần thuộc Gmail quản trị và chỉ chia sẻ riêng tư.');
+    bbCheck_(Number(meta.size)<=6291456,'Tệp vượt 6 MB. Hãy giảm dung lượng hoặc chuyển ra ngoài thư mục.');
+    const blob=driveBytes_(f.id,false).setName(f.name).setContentType(meta.mimeType);
+    const payload={...link,op:'freeFile',file:f.id,data:Utilities.base64Encode(blob.getBytes())};
+    if(f.type==='docx'){
+      const tmp=Drive.Files.create({name:'BioBling - bản chuyển đổi tạm',mimeType:'application/vnd.google-apps.document',
+        appProperties:{biobling:'free-temp'}},blob,{fields:'id'});
+      try{
+        payload.converted=Utilities.base64Encode(driveBytes_(tmp.id,true).getBytes());
+        bbCheck_(payload.converted.length<=12000000,'Bản PDF chuyển đổi quá lớn.');
+      }finally{Drive.Files.update({trashed:true},tmp.id,null,{fields:'id'});}
+    }
+    callBB_(payload);
+  }catch(err){callBB_({...link,op:'freeFail',error:safeMessage_(err)});}
 }
 function scanSource_(link,folders){
   let report={};
@@ -171,7 +204,7 @@ function syncBioBling(){
   verifyOwner_();
   const lock=LockService.getScriptLock();if(!lock.tryLock(500))return;
   try{
-    const tasks=callBB_({op:'poll',reader:4});
+    const tasks=callBB_({op:'poll',reader:4,freeReader:true});
     if(tasks.next){
       let error='';
       try{checkFolders_(tasks.next);}catch(e){error=safeMessage_(e);}
@@ -190,6 +223,7 @@ function syncBioBling(){
       callBB_({op:'stored',key:job.key,file,retry:tasks.retry,error});
     }
     if(tasks.source)scanSource_(tasks.source,tasks.folders);
+    if(tasks.freeSource)syncFreeSource_(tasks.freeSource);
   }finally{lock.releaseLock();}
 }
 

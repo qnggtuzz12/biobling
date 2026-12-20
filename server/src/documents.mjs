@@ -104,6 +104,24 @@ export async function discardRemoved(store,previous,rows){
     }
   }
 }
+export function validatePages(pages){
+    requireValue(Array.isArray(pages)&&pages.length>=1&&pages.length<=120,'Hãy chọn PDF từ 1 đến 120 trang.');
+    let size=0;
+    for(const page of pages){
+      requireValue(typeof page==='string'&&page.length>=32&&page.length<=1500000&&page.startsWith('/9j/')&&
+        page.length%4===0&&!/[^A-Za-z0-9+/=]/.test(page),'Trang tài liệu không hợp lệ.');
+      size+=page.length;
+    }
+    requireValue(size<=10000000,'Bản đọc quá lớn. Hãy chia nhỏ tài liệu.',413);
+}
+export async function savePages(store,pages){
+  validatePages(pages);
+  const documentKey=crypto.randomUUID();
+  const data=Object.fromEntries(pages.map((p,i)=>['p'+(i+1),p]));
+  if(store.putSilent)await store.putSilent(pagePath(documentKey),data);
+  else await store.put(pagePath(documentKey),data);
+  return {documentKey,pageCount:pages.length};
+}
 async function publish(store,body,validateCatalog){
   const {item,pages,editing}=body;
   requireValue(object(item)&&item.type==='drive_doc'&&typeof item.allowDownload==='boolean'&&typeof editing==='boolean');
@@ -114,14 +132,7 @@ async function publish(store,body,validateCatalog){
   requireValue(!old?.driveKey,'Không thể đổi video riêng tư thành tài liệu.');
   requireValue(editing?old&&(old.updatedAt||'')===body.expectedUpdatedAt&&(old.documentKey||'')===body.expectedKey:!old,modified,409);
   if(pages!==undefined){
-    requireValue(Array.isArray(pages)&&pages.length>=1&&pages.length<=120,'Hãy chọn PDF từ 1 đến 120 trang.');
-    let size=0;
-    for(const page of pages){
-      requireValue(typeof page==='string'&&page.length>=32&&page.length<=1500000&&page.startsWith('/9j/')&&
-        page.length%4===0&&!/[^A-Za-z0-9+/=]/.test(page),'Trang tài liệu không hợp lệ.');
-      size+=page.length;
-    }
-    requireValue(size<=10000000,'Bản đọc quá lớn. Hãy chia nhỏ tài liệu.',413);
+    validatePages(pages);
   }else requireValue(old?.documentKey&&(old.url||'')===(item.url||''),'Hãy chọn bản PDF để tạo bản đọc mới.');
   const documentKey=pages?crypto.randomUUID():old.documentKey;
   const now=new Date().toISOString();
@@ -181,6 +192,10 @@ export async function readDocument(path,body,user,store,media){
   const mediaId=id(body.id);
   const item=list(media).find(m=>String(m.id)===mediaId);
   requireValue(item?.type==='drive_doc'&&item.documentKey&&item.documentKey===body.documentKey&&canAccess(user,item),missing,403);
+  return readAuthorizedPages(path,body,item,store);
+}
+// The caller has resolved the current item and checked membership or free publication.
+export async function readAuthorizedPages(path,body,item,store){
   const base=pagePath(item.documentKey);
   if(path==='/documents/download'){
     requireValue(item.allowDownload===true,'Giảng viên chỉ cho phép xem tài liệu này trên BioBling.',403);

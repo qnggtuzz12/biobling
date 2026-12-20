@@ -24,15 +24,15 @@ window.FreeLibrary=(()=>{
   const kind=r=>quiz(r)?'Trắc nghiệm':'Tự luận';
   const date=v=>new Date(v).toLocaleString('vi-VN',{dateStyle:'short',timeStyle:'short'});
   const fold=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replaceAll('đ','d');
-  let enabled=false,rows=[],selected='',query='',manage=false,version=0,task,userIntent,activePdf;
+  let editorReady=false,enabled=false,rows=[],selected='',query='',manage=false,version=0,task,userIntent,activePdf;
   function stop(){
     version++;task?.abort();task=new AbortController();
     activePdf?.destroy().catch(()=>{});activePdf=null;
   }
-  function dismiss(){stop();root.close();root.replaceChildren();}
+  function dismiss(){stop();root.classList.remove('is-editing');root.close();root.replaceChildren();}
   root.addEventListener('cancel',e=>{e.preventDefault();dismiss();});
   function view(title,back){
-    stop();
+    stop();root.classList.remove('is-editing');
     const head=make('header',null,'fl-bar'),h=make('h2',title);h.id='freeHeading';
     if(back)head.append(button('← Quay lại',back));
     const close=button('×',dismiss,'fl-close');close.setAttribute('aria-label','Đóng kho tài liệu');
@@ -116,21 +116,21 @@ window.FreeLibrary=(()=>{
       top.append(button(manage?'Xem như học viên':'Quản lý kho miễn phí',()=>open(!manage)));
       if(manage)top.append(button('+ Thêm tài liệu',()=>edit(),'fl-main'));
     }
-    const search=make('input');search.type='search';search.placeholder='Tìm theo tên đề, năm hoặc chủ đề…';
+    const search=make('input');search.type='search';search.placeholder='Tìm theo tên đề hoặc chủ đề…';
     search.setAttribute('aria-label','Tìm tài liệu');search.value=query;
     const filters=make('div',null,'fl-row'),grid=make('div',null,'fl-grid');
     const count=note('');count.setAttribute('aria-live','polite');
     function draw(){
       grid.replaceChildren();
       for(const b of filters.children)b.setAttribute('aria-pressed',String(b.dataset.group===selected));
-      const found=rows.filter(r=>(!selected||r.group===selected)&&fold([r.title,r.description,r.year].join(' ')).includes(fold(query.trim())));
+      const found=rows.filter(r=>(!selected||r.group===selected)&&fold([r.title,r.description,r.group].join(' ')).includes(fold(query.trim())));
       count.textContent=found.length+' tài liệu';
       for(const row of found){
         const card=make('article',null,'fl-card');
-        const badge=make('div',row.group+(row.year?'  ·  '+row.year:''),'fl-tag');
+        const badge=make('div',row.group,'fl-tag');
         if(manage&&!row.published)badge.append('  ·  Đang ẩn');
         const name=make('h3',row.title);
-        card.append(badge,name,note(kind(row)+(quiz(row)?'  ·  '+row.questions+' câu  ·  '+(row.minutes?row.minutes+' phút':'Không giới hạn'):'  ·  PDF và barem')),make('p',row.description));
+        card.append(badge,name,note(kind(row)+(quiz(row)?'  ·  '+row.questions+' câu  ·  '+(row.minutes?row.minutes+' phút':'Không giới hạn'):'  ·  '+(row.main?.type==='docx'?'Word':'PDF')+(row.hasRubric?'  ·  Có đáp án':'')+(row.allowDownload===false?'  ·  Chỉ xem':''))),make('p',row.description));
         const acts=make('div',null,'fl-row');
         if(row.published!==false)acts.append(button('Xem tài liệu →',()=>detail(row),'fl-main'));
         if(manage)acts.append(button('Sửa',()=>edit(row)),button(row.published?'Ẩn':'Hiện',()=>change(row,row.published?'hide':'publish')),button('Gỡ',()=>change(row,'remove')));
@@ -156,7 +156,7 @@ window.FreeLibrary=(()=>{
   }
   function detail(row,part){
     const box=view('Xem tài liệu',list),v=version;
-    box.append(make('div',row.group+' · '+kind(row)+(row.year?' · '+row.year:''),'fl-tag'),make('h2',row.title),make('p',row.description));
+    box.append(make('div',row.group+' · '+kind(row),'fl-tag'),make('h2',row.title),make('p',row.description));
     const actions=make('div',null,'fl-row'),message=note(''),reader=make('div');
     message.setAttribute('role','status');
     async function unlock(type){
@@ -171,6 +171,19 @@ window.FreeLibrary=(()=>{
       for(const b of actions.children)b.disabled=true;
       message.textContent='Đang mở tệp…';
       try{
+        if(type==='pdf'?row.main:row.answer){
+          const uid=currentUser.uid,code=row.code;
+          const file=await BioBling.call('/free/read',{code,part:type},{signal:task.signal});
+          if(v!==version||currentUser?.uid!==uid)return;
+          dismiss();
+          const after=version;
+          const link=type==='rubric'?contact('Gửi bài làm để Mentor góp ý miễn phí (lần đầu) ↗'):null;
+          DocumentReader.open({...file,title:row.title+(link?' · Đáp án và barem':'')},
+            {code,part:type,contact:link,back:()=>{
+              if(after===version&&currentUser?.uid===uid&&!root.open)detail(row);
+            }});
+          return;
+        }
         const {pdf}=await BioBling.call('/free/resource',{code:row.code,part:type},{signal:task.signal});
         if(v!==version)return;
         const bytes=Uint8Array.from(atob(pdf),c=>c.charCodeAt(0));
@@ -185,6 +198,7 @@ window.FreeLibrary=(()=>{
       finally{if(v===version)for(const b of actions.children)b.disabled=false;}
     }
     if(quiz(row))actions.append(button('Làm đề online',()=>unlock('start'),'fl-main'));
+    if(row.main)actions.append(button('Xem đề '+(row.main.type==='pdf'?'PDF':'Word'),()=>unlock('pdf'),quiz(row)?'':'fl-main'));
     if(row.hasPdf)actions.append(button('Tải đề PDF',()=>unlock('pdf'),quiz(row)?'':'fl-main'));
     if(row.hasRubric)actions.append(button('Xem đáp án và barem',()=>unlock('rubric')));
     box.append(actions,message,reader);
@@ -247,41 +261,232 @@ window.FreeLibrary=(()=>{
     reader.onerror=()=>reject(Error('Không đọc được tệp.'));
     reader.readAsDataURL(file);
   });
+  // Use the same sanitized Word blocks as the exam importer. The browser lays out
+  // Vietnamese text, tables and gene fractions, then we paint only the visible runs.
+  async function wordPages(file,signal,progress){
+    const {body,geneStyle}=await window.freeWordContent(file,signal);
+    signal.throwIfAborted();
+    const host=make('div'),shadow=host.attachShadow({mode:'closed'});
+    host.style.cssText='position:fixed;left:-10000px;top:0;pointer-events:none;width:704px;';
+    shadow.append(geneStyle,make('style',
+      ':host{font:18px/1.45 "Times New Roman",serif;white-space:pre-wrap;overflow-wrap:anywhere}'+
+      '.paper>div{margin-bottom:7px}img{display:block;margin:8px auto;max-width:100%;max-height:900px}'+
+      'table{border-collapse:collapse;width:100%;table-layout:fixed}td{padding:5px;border:1px solid #555}'),body);
+    body.className='paper';document.body.append(host);
+    const canvas=make('canvas'),ctx=canvas.getContext('2d',{alpha:false});
+    const invalid=()=>Error('Bố cục Word quá phức tạp. Hãy xuất PDF để giữ nguyên nội dung.');
+    try{
+      await Promise.all([...body.querySelectorAll('img')].map(i=>i.decode()));
+      await document.fonts.ready;signal.throwIfAborted();
+      const origin=body.getBoundingClientRect(),height=1004;
+      if(origin.height>height*120||body.scrollWidth>706)throw invalid();
+      const marks=[],frames=[];
+      function mark(r,draw,list=marks){
+        list.push({top:r.top-origin.top,bottom:r.bottom-origin.top,draw});
+      }
+      for(const el of body.querySelectorAll('td,img,.bb-gene')){
+        const r=el.getBoundingClientRect(),x=r.left-origin.left;
+        if(el.tagName==='TD')mark(r,y=>ctx.strokeRect(x,y,r.width,r.height),frames);
+        else if(el.tagName==='IMG')mark(r,y=>ctx.drawImage(el,x,y,r.width,r.height));
+        else{
+          const line=el.firstElementChild.getBoundingClientRect();
+          mark(r,y=>ctx.fillRect(x,y+line.bottom-r.top-1,r.width,1.25));
+        }
+      }
+      const walker=document.createTreeWalker(body,NodeFilter.SHOW_TEXT),range=document.createRange();
+      for(let node;node=walker.nextNode();){
+        const parent=node.parentElement,style=getComputedStyle(parent);
+        if(!parseFloat(style.fontSize))continue;
+        const font=[style.fontStyle,style.fontWeight,style.fontSize,style.fontFamily].join(' ');
+        const underline=parent.closest('u');
+        for(const match of node.data.matchAll(/\S+/gu)){
+          const word=match[0];
+          range.setStart(node,match.index);range.setEnd(node,match.index+word.length);
+          if(range.getClientRects().length>1)throw invalid();
+          const r=range.getBoundingClientRect(),x=r.left-origin.left;
+          if(!r.width)continue;
+          mark(r,y=>{
+            ctx.font=font;ctx.fillText(word,x,y+r.height/2,r.width+1);
+            if(underline)ctx.fillRect(x,y+r.height-1,r.width,1);
+          });
+          if(marks.length>50000)throw invalid();
+        }
+      }
+      if(!marks.length)throw Error('Không tìm thấy nội dung trong Word.');
+      marks.sort((a,b)=>a.top-b.top);
+      const pages=[],all=[...frames,...marks];
+      let size=0;
+      canvas.width=1568;canvas.height=2216;
+      ctx.scale(2,2);ctx.textBaseline='middle';ctx.strokeStyle='#555';
+      for(let start=0;start<origin.height;){
+        signal.throwIfAborted();
+        let end=start+height;
+        for(let i=marks.length-1;i>=0;i--){
+          const m=marks[i];
+          if(m.bottom>end&&m.top<end)end=m.top;
+        }
+        if(end<=start||pages.length>=120)throw invalid();
+        progress('Đang dàn trang Word · Trang '+(pages.length+1));
+        ctx.fillStyle='#fff';ctx.fillRect(0,0,784,1108);ctx.fillStyle='#111';
+        ctx.save();ctx.beginPath();ctx.rect(39,51,706,end-start+2);ctx.clip();
+        for(const m of all)if(m.bottom>start&&m.top<end)m.draw(52+m.top-start);
+        ctx.restore();
+        const page=await DocumentReader.encodePage(canvas,(10000000-size)/Math.max(1,Math.ceil((origin.height-start)/height)));
+        if((size+=page.length)>10000000)throw invalid();
+        pages.push(page);start=end;
+        if(marks.at(-1).bottom<=end&&marks.every(m=>m.bottom<=end))break;
+      }
+      return pages;
+    }finally{host.remove();canvas.width=0;}
+  }
   function edit(row=null){
     if(!admin())return;
-    const box=view(row?'Chỉnh sửa tài liệu':'Thêm tài liệu',list);
-    let paper=null;
-    const form=make('form',null,'fl-form');
-    box.append(form);
-    function field(label,name,control,initial=''){
-      const el=make('label',label);
-      control.name=name;
-      if(control.type!=='file')control.value=row?.[name]??initial;
-      el.append(control);form.append(el);return control;
+    const box=view(row?'Chỉnh sửa tài liệu':'Thêm tài liệu',list),signal=task.signal;
+    root.classList.add('is-editing');
+    const form=make('form',null,'fl-editor');
+    const left=make('div',null,'fl-stack'),right=make('div',null,'fl-stack');
+    box.append(form);form.append(left,right);
+    const icon=name=>{
+      const icons={'folder-open':'fa-folder-open','pen-to-square':'fa-pen-to-square',sliders:'fa-sliders',
+        laptop:'fa-laptop',cloud:'fa-cloud','cloud-arrow-up':'fa-cloud-arrow-up','list-check':'fa-list-check'};
+      const el=make('i',null,'fa-solid '+icons[name]);el.setAttribute('aria-hidden','true');return el;
+    };
+    function section(parent,name,symbol){
+      const el=make('section',null,'fl-panel'),h=make('h3',name);
+      h.prepend(icon(symbol));el.append(h);parent.append(el);return el;
     }
-    function select(choices){
-      const el=make('select');
-      for(const [value,label] of choices)el.add(new Option(label,value));
-      return el;
+    const source=section(left,'Nguồn và tệp tài liệu','folder-open');
+    const info=section(right,'Thông tin hiển thị','pen-to-square');
+    const access=section(right,'Quyền xem và xuất bản','sliders');
+    const tabs=make('div',null,'fl-tabs'),local=make('div',null,'fl-stack'),drive=make('div',null,'fl-stack');
+    const fromPC=button('Tải từ máy tính',()=>switchTab(false)),fromDrive=button('Google Drive',()=>switchTab(true));
+    fromPC.prepend(icon('laptop'));fromDrive.prepend(icon('cloud'));
+    tabs.append(fromPC,fromDrive);tabs.hidden=!!row;source.append(tabs,local,drive);
+    const status=make('div',null,'fl-state'),footer=make('footer',null,'fl-foot');
+    status.setAttribute('role','status');
+    const save=make('button','Lưu tài liệu','fl-main');save.type='submit';
+    footer.append(status,button('Hủy',list),save);form.append(footer);
+    let paper=null,manual=!!row,cloud=false,busy=false,settings,loaded=false,dirty=false;
+    const input=(max=160)=>{const el=make('input');el.maxLength=max;return el;};
+    function field(parent,label,control,initial=''){
+      const el=make('label',label,'fl-field');control.value=initial;el.append(control);parent.append(el);return control;
     }
-    function input(max=160){
-      const el=make('input');el.maxLength=max;return el;
+    const title=field(info,'Tên tài liệu',input(),row?.title);
+    title.name='title';title.placeholder='Tự điền khi chọn tệp đề';
+    title.oninput=()=>{manual=!!title.value.trim();};
+    const chips=make('div',null,'fl-row fl-chips');
+    chips.setAttribute('role','group');chips.setAttribute('aria-label','Danh mục');
+    const category=make('div','Danh mục','fl-field');category.append(chips);info.append(category);
+    const localOptions={group:row?.group||groups[0],only:row?row.allowDownload===false:true,published:!!row?.published};
+    const driveOptions={group:groups[0],only:true,published:false};
+    const options=()=>cloud?driveOptions:localOptions;
+    for(const name of groups)chips.append(button(name,()=>{options().group=name;if(cloud)dirty=true;refresh();}));
+    const details=make('details',null,'fl-extra'),summary=make('summary','Mô tả và xem trước');
+    summary.append(make('small','Không bắt buộc'));details.append(summary);info.append(details);
+    function area(label,name,max){
+      const a=field(details,label,make('textarea'),row?.[name]);a.name=name;a.maxLength=max;
+      a.rows=2;a.placeholder='Không bắt buộc';return a;
     }
-    function file(){const el=input();el.type='file';el.accept='application/pdf,.pdf';return el;}
-    const type=field('Loại tài liệu','kind',select([['quiz','Trắc nghiệm'],['essay','Tự luận']]),'quiz');
-    type.disabled=!!row;
-    const group=field('Nhóm','group',select(groups.map(g=>[g,g])),groups[0]);
-    const title=field('Tên tài liệu','title',input());title.required=true;
-    const year=field('Năm học','year',input(12));
-    const description=field('Mô tả công khai','description',make('textarea'));description.required=true;description.maxLength=900;
-    const preview=field('Nội dung xem trước công khai','preview',make('textarea'));preview.maxLength=1400;
-    preview.placeholder='Ví dụ một câu hỏi mẫu, không kèm đáp án';
-    const upload=button(row?.questions?'Thay đề Word và đáp án':'Nhập đề Word và đáp án',()=>{
-      const owner=currentUser?.uid;
+    const description=area('Mô tả ngắn','description',900),preview=area('Nội dung xem trước công khai','preview',1400);
+    function toggle(label,on,change){
+      const line=make('label',null,'fl-switch'),el=make('input');
+      el.type='checkbox';el.setAttribute('role','switch');el.checked=on;
+      el.onchange=()=>{change(el.checked);if(cloud)dirty=true;refresh();};
+      line.append(make('span',label),el);access.append(line);return el;
+    }
+    const only=toggle('Chỉ xem trên web (không cho tải)',true,x=>options().only=x);
+    const cover=toggle('Công khai ảnh trang đầu làm xem trước',!!row?.hasImage,()=>{});
+    const publish=toggle('Hiển thị ngay trong kho miễn phí',false,x=>options().published=x);
+    const privacy=note('');access.append(privacy);
+    const slots=[];
+    function attachment(part,label,existing){
+      const wrap=make('div',null,'fl-file'),caption=make('div',label,'fl-caption'),hint=make('small');
+      caption.append(hint);
+      const select=input();select.type='file';select.accept='.docx,.pdf';select.hidden=true;
+      select.setAttribute('aria-label',label);
+      const zone=make('div',null,'fl-zone'),message=note('');
+      message.setAttribute('role','status');
+      const sample=make('details',null,'fl-sample');
+      wrap.append(caption,select,zone,message,sample);local.append(wrap);
+      const slot={part,hint,existing,file:existing,zone,message,select,sample};slots.push(slot);
+      function draw(){
+        zone.replaceChildren();sample.replaceChildren();sample.hidden=true;
+        const f=slot.file;
+        zone.classList.toggle('has-file',!!f);
+        if(!f){
+          const pick=button('Kéo tệp vào đây hoặc chọn tệp',()=>select.click(),'fl-pick');
+          pick.prepend(icon('cloud-arrow-up'));pick.append(make('small','Word (.docx) hoặc PDF · Tối đa 6 MB'));
+          zone.append(pick);return;
+        }
+        const meta=make('div',null,'fl-meta'),badge=make('b',f.type==='pdf'?'PDF':'Word','fl-ext '+f.type);
+        const size=f.size?(f.size>=1048576?(f.size/1048576).toFixed(1)+' MB':Math.ceil(f.size/1024)+' KB'):'Đã lưu';
+        meta.append(make('strong',f.name),make('small',size+(slot.pages?' · '+slot.pages.length+' trang':'')));
+        const change=button('Đổi tệp',()=>select.click()),remove=button('Gỡ',()=>choose(null),'fl-remove');
+        remove.setAttribute('aria-label','Gỡ '+label.toLowerCase());
+        zone.append(badge,meta,change,remove);
+        if(slot.pages){
+          const image=make('img');image.alt='Bản đọc của '+f.name;
+          const nav=make('div',null,'fl-row'),pos=make('span');
+          let index=0;
+          const prev=button('Trước',()=>show(index-1)),next=button('Sau',()=>show(index+1));
+          function show(i){
+            index=i;image.src='data:image/jpeg;base64,'+slot.pages[i];
+            pos.textContent=(i+1)+' / '+slot.pages.length;prev.disabled=!i;next.disabled=i===slot.pages.length-1;
+          }
+          nav.append(prev,pos,next);sample.hidden=false;
+          sample.append(make('summary','Kiểm tra bản đọc'),nav,image);
+          sample.ontoggle=()=>{if(sample.open&&slot.pages)show(0);};
+        }
+      }
+      async function choose(file){
+        if(busy)return;
+        select.value='';message.textContent='';
+        if(!file){
+          slot.file=null;slot.ref=slot.pages=null;
+          if(part==='pdf'){cover.checked=false;if(!manual)title.value=paper?.exam.title||'';}
+          draw();refresh();return;
+        }
+        const type=file.name.split('.').pop().toLowerCase();
+        if(!/\.(docx|pdf)$/i.test(file.name)||file.size>6291456||!file.size){
+          message.textContent='Hãy chọn tệp DOCX hoặc PDF có nội dung, tối đa 6 MB.';return;
+        }
+        busy=true;refresh();
+        try{
+          const pages=await convert(file,type,t=>message.textContent=t);
+          signal.throwIfAborted();
+          slot.pages=pages;slot.ref=null;slot.file={name:file.name,size:file.size,type,blob:file};
+          if(part==='pdf'){
+            if(!manual||!title.value.trim())title.value=file.name.replace(/\.(pdf|docx)$/i,'')
+              .replace(/_+|[-–—]{2,}|(?<!\d)-|-(?!\d)/g,' ').replace(/\s+/g,' ').trim().slice(0,160);
+            cover.checked=false;
+          }
+          draw();
+          message.textContent=type==='docx'?'Word đã dàn lại trang. Kiểm tra hình, bảng và số câu trước khi lưu.':'Đã sẵn sàng để lưu.';
+        }catch(e){message.textContent=e.message||'Không đọc được tệp.';}
+        finally{busy=false;if(!signal.aborted)refresh();}
+      }
+      select.onchange=()=>{if(select.files[0])choose(select.files[0]);};
+      zone.ondragover=e=>{e.preventDefault();if(!busy)zone.classList.add('dragging');};
+      zone.ondragleave=()=>zone.classList.remove('dragging');
+      zone.ondrop=e=>{
+        e.preventDefault();zone.classList.remove('dragging');
+        if(e.dataTransfer.files.length===1)choose(e.dataTransfer.files[0]);
+        else message.textContent='Chọn một tệp cho mỗi ô.';
+      };
+      draw();return slot;
+    }
+    const legacy=name=>({type:'pdf',legacy:true,name:name+'.pdf'});
+    const main=attachment('pdf','Tệp đề',row?.main||(row?.hasPdf?legacy('Đề'):null));
+    attachment('rubric','Đáp án / Barem',row?.answer||(row?.hasRubric?legacy('Barem'):null));
+    const auto=section(left,'Trắc nghiệm tự chấm','list-check');
+    const mapping=make('details'),tags=make('div',null,'fl-tags');
+    mapping.append(make('summary','Gắn chuyên đề cho từng câu (tùy chọn)'),tags);mapping.hidden=true;
+    const existingQuiz=row?.kind==='quiz';
+    const upload=button(existingQuiz?'Thay đề Word và đáp án':'Nhập đề Word và đáp án tự động',()=>{
       window.importFreePaper(title.value,payload=>{
-        if(!root.open||!form.isConnected||owner!==currentUser?.uid||!payload)return;
+        if(signal.aborted||!form.isConnected||!payload)return;
         paper=payload;
-        if(!title.value)title.value=paper.exam.title;
+        if(!title.value.trim())title.value=paper.exam.title;
         upload.textContent='Đã nhập '+paper.items.length+' câu · Thay đề Word';
         tags.replaceChildren();
         for(const q of paper.items){
@@ -289,50 +494,162 @@ window.FreeLibrary=(()=>{
           const tag=input(100);tag.dataset.key=({mc:'mcq',tf:'tf',short:'sa'})[q.type]+'_'+q.no;
           tag.placeholder='Ví dụ Di truyền liên kết';label.append(tag);tags.append(label);
         }
-        mapping.hidden=false;
+        mapping.hidden=false;refresh();
       });
+    },'fl-import');
+    const clearQuiz=button('Bỏ đề tự chấm',()=>{
+      paper=null;tags.replaceChildren();mapping.hidden=true;upload.textContent='Nhập đề Word và đáp án tự động';refresh();
     });
-    const mapping=make('details'),tags=make('div',null,'fl-tags');
-    mapping.append(make('summary','Gắn chuyên đề cho từng câu (tùy chọn)'),tags);mapping.hidden=true;
-    form.append(upload,mapping);
-    const pdf=field('Đề PDF'+(row?.hasPdf?' · Đã có tệp':''),'pdf',file());
-    const rubric=field('Đáp án / barem PDF'+(row?.hasRubric?' · Đã có tệp':''),'rubric',file());
-    const image=field('Công khai ảnh trang đầu khi tải PDF mới','cover',input());image.type='checkbox';
-    form.append(note('Tối đa 6 MB mỗi PDF. Đề tự luận cần cả hai tệp. Để trống để giữ tệp cũ. Chỉ công khai trang đầu nếu trang đó không chứa đáp án.'));
-    const published=field('Hiển thị trong kho','published',input());published.type='checkbox';published.checked=!!row?.published;
-    const submit=make('button','Lưu tài liệu','fl-main');submit.type='submit';
-    const status=note('');status.setAttribute('role','status');form.append(submit,status);
-    type.onchange=()=>{upload.hidden=type.value!=='quiz';mapping.hidden=upload.hidden||!paper;};type.onchange();
+    auto.append(upload,clearQuiz,mapping);
+    async function convert(file,type,progress){
+      progress('Đang đọc tệp…');
+      if(type==='docx')return wordPages(file,signal,progress);
+      return DocumentReader.render(new Uint8Array(await file.arrayBuffer()),progress,()=>signal.throwIfAborted());
+    }
+    const driveState=make('strong',null,'fl-drive-state'),last=note(''),alertBox=note('');
+    drive.append(make('strong','Đồng bộ tự động từ Google Drive'),driveState);
+    const folder=field(drive,'Liên kết hoặc ID thư mục',input(1000));
+    folder.placeholder='https://drive.google.com/drive/folders/…';
+    folder.oninput=()=>{dirty=true;refresh();};
+    const actions=make('div',null,'fl-row');
+    const scan=button('Đồng bộ ngay',()=>driveAction('scan'));
+    const disconnect=button('Ngắt liên kết',()=>driveAction('remove'),'fl-remove');
+    const reload=button('Cập nhật trạng thái',()=>loadStatus());
+    actions.append(scan,disconnect,reload);
+    const help=make('a','Mã cập nhật cho Apps Script ↗');
+    help.href='/drive-upgrade.txt';help.target='_blank';help.rel='noopener';
+    drive.append(note('Dùng thư mục riêng tư của Gmail quản trị. Chỉ đặt đề Word hoặc PDF tại đây. Thêm đáp án sau khi đồng bộ.'),last,alertBox,help,actions);
+    const cloudInfo=note('Tên lấy từ từng tệp. Bạn có thể sửa tên, thêm mô tả và đáp án trong kho sau khi đồng bộ.');
+    info.append(cloudInfo);
+    function refresh(){
+      form.setAttribute('aria-busy',String(busy));
+      for(const el of form.querySelectorAll('section'))el.inert=busy;
+      fromPC.setAttribute('aria-pressed',String(!cloud));fromDrive.setAttribute('aria-pressed',String(cloud));
+      drive.hidden=cloudInfo.hidden=!cloud;local.hidden=auto.hidden=title.parentElement.hidden=details.hidden=cloud;
+      title.required=!cloud;folder.required=cloud;
+      for(const chip of chips.children)chip.setAttribute('aria-pressed',String(chip.textContent===options().group));
+      const graded=paper||existingQuiz;
+      main.hint.textContent=graded?'Không bắt buộc':'Bắt buộc';
+      slots[1].hint.textContent='Không bắt buộc';
+      clearQuiz.hidden=!paper||existingQuiz;
+      only.checked=options().only;publish.checked=options().published;
+      cover.parentElement.hidden=cloud||main.file?.type!=='pdf';
+      privacy.textContent=cover.checked&&!cover.parentElement.hidden?'Khách chưa đăng nhập cũng xem được trang đầu. Hãy kiểm tra trang này không có đáp án.':
+        only.checked?'Học viên đọc từng trang trên BioBling.':'Học viên có thể tải tệp gốc, kể cả đáp án.';
+      const src=settings?.source;
+      save.textContent=cloud?'Lưu cấu hình':'Lưu tài liệu';
+      save.disabled=busy||cloud&&!settings?.ready;
+      scan.disabled=busy||dirty||!settings?.ready;scan.hidden=disconnect.hidden=!src;
+      if(cloud){
+        driveState.textContent=!loaded?'Đang kiểm tra kết nối…':!settings?'Chưa lấy được kết nối':!settings.connected?'Chưa kết nối Drive':
+          !settings.ready?'Cần cập nhật Apps Script':src?'Đã liên kết thư mục':'Đã kết nối Drive';
+        last.textContent=src?'Đồng bộ gần nhất · '+(src.lastScan?date(src.lastScan):'Đang chờ')+
+          ' · Đã thêm '+(src.added||0)+' tệp'+(src.remaining?' · Còn '+src.remaining+' tệp':''):'';
+        if(settings)alertBox.textContent=!settings.connected?'Kết nối tài khoản Drive quản trị trong Quản lý học liệu.':
+          !settings.ready?'Thay mã trong dự án Apps Script đã ghép nối rồi chạy syncBioBling.':src?.error||
+          (src?.due===0?'Đã lên lịch. Drive sẽ kiểm tra ở lượt quét tiếp theo.':'');
+        help.hidden=!settings?.connected||settings.ready;
+      }
+      status.classList.remove('is-error');
+      status.textContent=!editorReady?'Máy chủ cũ chỉ nhận đề tự chấm hoặc cặp PDF cho phép tải.':busy?'Đang xử lý…':
+        (cloud?'Tệp mới · ':'')+(publish.checked?'Sẽ hiển thị công khai':'Bản nháp');
+    }
+    function switchTab(value){
+      if(busy)return;
+      cloud=value;refresh();if(cloud&&!loaded)loadStatus();
+    }
+    async function loadStatus(force=false){
+      if(!editorReady||signal.aborted)return;
+      try{
+        const data=await BioBling.call('/drive/free',{action:'status'},{signal});
+        if(signal.aborted)return;
+        const src=data.source;
+        if(!dirty||force){
+          settings=data;folder.value=src?.folder||'';
+          Object.assign(driveOptions,{group:src?.group||groups[0],only:src?.allowDownload!==true,published:!!src?.published});
+          dirty=false;
+        }else if(settings?.source?.version===src?.version)settings=data;
+      }catch(e){
+        if(signal.aborted)return;
+        settings=null;alertBox.textContent=e.status===403?'Chỉ quản trị viên có quyền Drive mới được cấu hình thư mục.':e.message;
+      }
+      loaded=true;refresh();
+    }
+    function parseFolder(raw){
+      const value=raw.trim(),valid=/^[\w-]{10,180}$/;
+      if(valid.test(value))return value;
+      try{
+        const u=new URL(value);
+        if(u.origin==='https://drive.google.com'){
+          const result=u.pathname.match(/\/folders\/([\w-]+)/)?.[1]||u.searchParams.get('id');
+          if(valid.test(result))return result;
+        }
+      }catch{}
+      throw Error('Dán đúng liên kết hoặc ID thư mục Drive.');
+    }
+    async function driveAction(action){
+      if(busy||!editorReady)return;
+      if(action==='remove'&&!confirm('Ngừng đồng bộ thư mục? Các đề đã nhập vẫn được giữ.'))return;
+      busy=true;refresh();let error;
+      try{
+        const b={action,version:settings?.source?.version||''};
+        if(action==='save')Object.assign(b,{folder:parseFolder(folder.value),group:driveOptions.group,
+          published:driveOptions.published,allowDownload:!driveOptions.only});
+        await BioBling.call('/drive/free',b,{signal});
+        await loadStatus(true);
+      }catch(e){error=e.message;}
+      finally{busy=false;if(!signal.aborted){refresh();if(error)fail(error);}}
+    }
+    function fail(message){status.textContent=message;status.classList.add('is-error');}
+    async function stage(slot){
+      const f=slot.file;
+      if(!f||slot.ref||!f.blob&&!f.legacy)return slot.ref;
+      const progress=t=>{slot.message.textContent=t;status.textContent=t;};
+      let data,pages=slot.pages;
+      if(f.legacy){
+        const old=await BioBling.call('/free/legacy',{code:row.code,version:row.version,part:slot.part},{signal});
+        data=old.pdf;
+        pages=await DocumentReader.render(Uint8Array.from(atob(data),c=>c.charCodeAt(0)),progress,()=>signal.throwIfAborted());
+      }else data=await fileData(f.blob);
+      progress(slot.part==='pdf'?'Đang tải tệp đề…':'Đang tải đáp án…');
+      const result=await BioBling.call('/free/upload',{name:f.name,type:f.type,data,pages},{signal});
+      slot.ref=result.ref;slot.message.textContent='Đã tải lên';return slot.ref;
+    }
     form.onsubmit=async e=>{
       e.preventDefault();
-      const v=version;
-      submit.disabled=true;status.textContent='Đang kiểm tra tài liệu…';
+      if(busy)return;
+      if(cloud)return driveAction('save');
+      const graded=paper||existingQuiz;
+      if(!main.file&&!graded)return fail('Chọn tệp đề hoặc nhập đề tự chấm.');
+      if(!title.value.trim()){title.focus();return fail('Nhập tên tài liệu.');}
+      busy=true;refresh();let error;
       try{
-        const body={code:row?.code,version:row?.version,kind:type.value,group:group.value,title:title.value,description:description.value,
-          year:year.value,preview:preview.value,published:published.checked};
-        if(type.value==='quiz'&&paper){
-          body.paper=paper;
-          body.topics=Object.fromEntries([...tags.querySelectorAll('input')].filter(t=>t.value.trim()).map(t=>[t.dataset.key,t.value.trim()]));
+        const topics=Object.fromEntries([...tags.querySelectorAll('input')].map(t=>[t.dataset.key,t.value.trim()]));
+        const data={editor:2,code:row?.code,version:row?.version,title:title.value.trim(),kind:graded?'quiz':'essay',
+          group:localOptions.group,published:publish.checked,allowDownload:!only.checked,description:description.value.trim(),
+          preview:preview.value.trim(),cover:cover.checked&&main.file?.type==='pdf',paper,topics,
+          removeMain:!main.file,removeAnswer:!slots[1].file};
+        if(editorReady){
+          data.mainRef=await stage(main);data.answerRef=await stage(slots[1]);
+        }else{
+          // During rollout never send an original to an API that cannot enforce its policy.
+          if(slots.some(s=>s.file&&(only.checked||s.file.type!=='pdf')||s.existing&&!s.file)||
+            !graded&&!slots[1].file||cover.checked&&main.file?.blob)
+            throw Error('Cập nhật máy chủ BioBling rồi tải lại trang để lưu với tùy chọn này.');
+          if(!data.description)data.description=data.title;
+          data.year='';
+          for(const s of slots)if(s.file?.blob)data[s.part]=await fileData(s.file.blob);
+          delete data.editor;
         }
-        for(const f of [pdf,rubric]){
-          const selected=f.files[0];if(!selected)continue;
-          if(selected.size>6*1024*1024)throw Error('Mỗi PDF tối đa 6 MB.');
-          if(await selected.slice(0,5).text()!=='%PDF-')throw Error('Hãy chọn đúng tệp PDF.');
-          body[f.name]=await fileData(selected);
-          if(f===pdf&&image.checked){
-            const job=await pdfTask(new Uint8Array(await selected.arrayBuffer()));
-            try{
-              body.image=(await pageCanvas(await job.promise,1,850)).toDataURL('image/jpeg',0.75);
-            }finally{await job.destroy();}
-          }
-        }
-        if(v!==version||!admin())return;
-        status.textContent='Đang lưu…';
-        await BioBling.call('/free/save',body);
-        if(v===version){selected='';query='';open(true);}
-      }catch(err){if(v===version)status.textContent=err.message;}
-      finally{submit.disabled=false;}
+        status.textContent='Đang lưu tài liệu…';
+        await BioBling.call('/free/save',data,{signal});
+        if(!signal.aborted){query=selected='';open(true);}
+      }catch(e){error=e.message;if(e.status===409)for(const slot of slots)slot.ref=null;}
+      finally{busy=false;if(!signal.aborted){refresh();if(error)fail(error);}}
     };
+    const timer=setInterval(()=>{if(cloud&&!busy&&!dirty&&settings?.ready&&settings.source)loadStatus();},30000);
+    signal.addEventListener('abort',()=>clearInterval(timer),{once:true});
+    refresh();
   }
   function account(user,was){
     if(was?.uid&&(was.uid!==user?.uid||was.role!==user?.role)){
@@ -358,6 +675,6 @@ window.FreeLibrary=(()=>{
   }
   // An older Worker still requires account approval. Keep that UI until the release is active.
   fetch(window.BIOBLING_API_URL+'/health',{credentials:'omit',redirect:'error',cache:'no-store'})
-    .then(r=>r.json()).then(data=>{if(data.freeLibrary)enable();}).catch(()=>{});
+    .then(r=>r.json()).then(data=>{editorReady=!!data.freeDocuments;if(data.freeLibrary)enable();}).catch(()=>{});
   return {account,resume,feedback,returnToList(){if(enabled&&currentUser)open();},cancel(){userIntent=null;}};
 })();
