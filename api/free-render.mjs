@@ -1,14 +1,46 @@
 // Convert a private Drive PDF on a server without sending original bytes to a student.
-import {createCanvas,DOMMatrix,ImageData,Path2D} from '@napi-rs/canvas';
-import {createRequire} from 'node:module';
-import {dirname} from 'node:path';
-const root=dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'));
-globalThis.DOMMatrix??=DOMMatrix;
-globalThis.ImageData??=ImageData;
-globalThis.Path2D??=Path2D;
+const root=process.cwd()+'/node_modules/pdfjs-dist';
+let health;
+
+async function runtime(){
+  const {createCanvas,DOMMatrix,ImageData,Path2D}=(await import('@napi-rs/canvas')).default;
+  globalThis.DOMMatrix??=DOMMatrix;
+  globalThis.ImageData??=ImageData;
+  globalThis.Path2D??=Path2D;
+  const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
+  globalThis.pdfjsWorker??=await import('pdfjs-dist/legacy/build/pdf.worker.mjs');
+  return {createCanvas,getDocument};
+}
+
+// Render one synthetic page once per instance. Never consume a real document on GET.
+async function check(){
+  let task,stage='canvas';
+  try{
+    const {getDocument,createCanvas}=await runtime();
+    stage='sample';
+    const {PDFDocument}=(await import('pdf-lib')).default;
+    const sample=await PDFDocument.create();
+    sample.addPage([72,72]).drawRectangle({x:12,y:12,width:24,height:24});
+    stage='decode';
+    task=getDocument({data:await sample.save(),useWasm:false,isEvalSupported:false});
+    const page=await (await task.promise).getPage(1);
+    stage='render';
+    const canvas=createCanvas(72,72);
+    await page.render({canvas,canvasContext:canvas.getContext('2d'),viewport:page.getViewport({scale:1})}).promise;
+    const ok=canvas.toBuffer('image/jpeg',85).length>100&&canvas.getContext('2d').getImageData(20,50,1,1).data[0]<100;
+    return {ok,stage};
+  }catch(error){return {ok:false,stage,reason:error.code||error.name};}
+  finally{await task?.destroy().catch(()=>{});}
+}
 
 export default async function convert(req,res){
   res.setHeader('Cache-Control','private, no-store');
+  if(req.method==='GET'){
+    const result=await (health??=check());
+    res.setHeader('Content-Type','application/json');
+    res.statusCode=result.ok?200:503;
+    return res.end(JSON.stringify(result));
+  }
   const auth=req.headers.authorization||'';
   if(req.method!=='POST'||!/^Bearer [a-f0-9-]{36}$/.test(auth))return res.status(401).end();
   let task;
@@ -17,7 +49,7 @@ export default async function convert(req,res){
       method:'POST',headers:{Authorization:auth},redirect:'error',signal:AbortSignal.timeout(18000)});
     if(!job.ok)return res.status(410).end();
     const {pdf}=await job.json();
-    const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const {getDocument,createCanvas}=await runtime();
     task=getDocument({data:new Uint8Array(Buffer.from(pdf,'base64')),useWasm:false,isEvalSupported:false,
       maxImageSize:22000000,standardFontDataUrl:root+'/standard_fonts/',cMapUrl:root+'/cmaps/',cMapPacked:true});
     const doc=await task.promise;
