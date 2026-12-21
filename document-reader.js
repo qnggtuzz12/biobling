@@ -1,6 +1,73 @@
 // Published copies are static. Google links and the original PDF stay out of the student reader.
-window.DocumentReader=(()=>{
+// Reuse the same versioned, same-origin script for the download worker.
+// Only authorized page images are sent to it. It has no session or network client.
+((scope)=>{
   'use strict';
+  // Avoid a character iterator and a temporary array of numbers for large PDFs.
+  function decode(b64){
+    if(Uint8Array.fromBase64)return Uint8Array.fromBase64(b64);
+    const binary=atob(b64),bytes=new Uint8Array(binary.length);
+    for(let i=0;i<bytes.length;i++)bytes[i]=binary.charCodeAt(i);
+    return bytes;
+  }
+  async function assemble(PDFDocument,pages,title,progress,current,background=false){
+      const doc=await PDFDocument.create();
+      doc.setTitle(title);
+      let processed=0,yieldAt=Date.now()+12;
+      for(const image of pages){
+        if(!current())return;
+        if(processed&&(processed%5===0||Date.now()>=yieldAt)){
+          progress(processed);
+          if(!background)await new Promise(resolve=>setTimeout(resolve,0));
+          if(!current())return;
+          yieldAt=Date.now()+12;
+        }
+        processed++;
+        const jpg=await doc.embedJpg(decode(image));
+        if(!current())return;
+        const scale=842/Math.max(jpg.width,jpg.height),width=jpg.width*scale,height=jpg.height*scale;
+        doc.addPage([width,height]).drawImage(jpg,{x:0,y:0,width,height});
+      }
+      if(!current())return;
+      progress(pages.length);
+      return doc.save();
+  }
+  const loadLibrary=()=>import('/reader/pdf-lib.js');
+  if(typeof document==='undefined'){
+    const lib=loadLibrary();
+    lib.catch(()=>{}); // Report a module load failure when the page data arrives.
+    scope.onmessage=async({data:{pages,title}})=>{
+      try{
+        const {PDFDocument}=await lib;
+        const bytes=await assemble(PDFDocument,pages,title,n=>scope.postMessage({n}),()=>true,true);
+        scope.postMessage({bytes},[bytes.buffer]);
+      }catch{scope.postMessage({failed:true});}
+    };
+    return;
+  }
+  const script=document.currentScript?.src;
+  function startExport(){
+    if(script&&typeof Worker==='function'){
+      try{
+        const worker=new Worker(script,{name:'BioBling PDF'});
+        worker.onerror=()=>{worker.failed=true;};
+        return worker;
+      }catch{}
+    }
+  }
+  function exportInWorker(worker,pages,title,progress){
+    return new Promise((resolve,reject)=>{
+      if(worker.failed)return reject(Error('PDF'));
+      worker.onmessage=({data})=>{
+        if(data.failed)reject(Error('PDF'));
+        else if(data.bytes)resolve(data.bytes);
+        else progress(data.n);
+      };
+      worker.onmessageerror=worker.onerror=()=>reject(Error('PDF'));
+      worker.postMessage({pages,title});
+    });
+  }
+  scope.DocumentReader=(()=>{
   const $=id=>document.getElementById(id);
   const activeForms=new WeakMap();
   let active=null,session=0;
@@ -89,10 +156,11 @@ window.DocumentReader=(()=>{
     return result;
   }
   // No PDF parser is loaded while browsing the catalog or viewing a document.
+  const loadParser=()=>import('/reader/pdf.min.mjs');
   async function render(bytes,progress,check){
     if(bytes.byteLength>15*1024*1024)throw Error('Tệp vượt 15 MB. Hãy chia nhỏ tài liệu.');
     if(String.fromCharCode(...bytes.subarray(0,5))!=='%PDF-')throw Error('Hãy chọn tệp PDF hợp lệ.');
-    const pdfjs=await import('/reader/pdf.min.mjs');
+    const pdfjs=await loadParser();
     pdfjs.GlobalWorkerOptions.workerSrc='/reader/pdf.worker.min.mjs';
     const task=pdfjs.getDocument({data:bytes,isEvalSupported:false,useWasm:false,
       cMapUrl:'/reader/cmaps/',cMapPacked:true,standardFontDataUrl:'/reader/standard_fonts/',wasmUrl:'/reader/wasm/'});
@@ -101,15 +169,20 @@ window.DocumentReader=(()=>{
     try{
       const doc=await task.promise;
       if(doc.numPages>120)throw Error('Hãy chia tài liệu thành các phần tối đa 120 trang.');
+      let nextPage;
       for(let n=1;n<=doc.numPages;n++){
         check();progress('Đang tạo bản đọc · Trang '+n+' / '+doc.numPages);
-        const page=await doc.getPage(n);
+        const page=await (nextPage||doc.getPage(n));
+        check();
         const {width,height}=page.getViewport({scale:1});
         const scale=Math.min(2100/Math.max(width,height),1600/width);
         const viewport=page.getViewport({scale});
         canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
         if(!(canvas.width>0&&canvas.height>0))throw Error('Trang '+n+' có kích thước không hợp lệ.');
         await page.render({canvas,canvasContext:canvas.getContext('2d',{alpha:false}),viewport,background:'#fff'}).promise;
+        check();
+        // Overlap at most one page lookup with JPEG encoding, without a second canvas.
+        if(n<doc.numPages){nextPage=doc.getPage(n+1);nextPage.catch(()=>{});}
         const budget=(10000000-size)/(doc.numPages-n+1);
         const image=await encodePage(canvas,budget);
         check();
@@ -122,13 +195,6 @@ window.DocumentReader=(()=>{
       if(error.name==='InvalidPDFException')throw Error('Không đọc được PDF. Hãy xuất tệp mới rồi thử lại.');
       throw error;
     }finally{canvas.width=0;await task.destroy();}
-  }
-  // Avoid a character iterator and a temporary array of numbers for large PDFs.
-  function decode(b64){
-    if(Uint8Array.fromBase64)return Uint8Array.fromBase64(b64);
-    const binary=atob(b64),bytes=new Uint8Array(binary.length);
-    for(let i=0;i<bytes.length;i++)bytes[i]=binary.charCodeAt(i);
-    return bytes;
   }
   async function save(form,item){
     const {choice,file,url}=fields(form),old=activeForms.get(form);
@@ -149,11 +215,14 @@ window.DocumentReader=(()=>{
     locked.forEach(el=>el.disabled=true);
     try{
       progress('Đang kiểm tra quyền đăng tài liệu…');
-      const api=await BioBling.call('/health');
+      const [api,source]=await Promise.all([
+        BioBling.call('/health'),local?.arrayBuffer(),same?null:loadParser()
+      ]);
+      check();
       if(!api?.documentReader)throw Error('Máy chủ chưa bật trình đọc. Tài liệu chưa được đăng. Hãy cập nhật máy chủ và thử lại.');
       if(!same){
         progress(local?'Đang đọc PDF…':'Đang lấy bản PDF từ Google…');
-        const bytes=local?new Uint8Array(await local.arrayBuffer()):decode((await BioBling.call('/documents/source',{url:item.url})).pdf);
+        const bytes=local?new Uint8Array(source):decode((await BioBling.call('/documents/source',{url:item.url})).pdf);
         check();body.pages=await render(api.driveSync?bytes.slice():bytes,progress,check);
         if(api.driveSync)body.driveTicket=await BioDrive.stage('pdf',local?.name||item.title+'.pdf',bytes,progress,check);
       }
@@ -161,7 +230,12 @@ window.DocumentReader=(()=>{
       const saved=await BioBling.call('/documents/publish',body);
       if(saved?.backupQueued===false)safeAlert('Tài liệu đã đăng nhưng bản gốc chưa vào hàng đợi sao lưu. Hãy giữ lại tệp và báo quản trị viên.');
       progress('Đã đăng · Đang cập nhật danh sách…');
-      await BioBling.refresh({after:true});check();
+      try{await BioBling.refresh({after:true});}
+      catch{
+        check();
+        safeAlert('Đã lưu tài liệu. Danh sách chưa cập nhật, hãy tải lại trang để kiểm tra.');
+      }
+      check();
       message(form);
     }finally{
       locked.forEach(el=>el.disabled=false);
@@ -450,12 +524,12 @@ window.DocumentReader=(()=>{
   },{passive:true});
   download.onclick=async()=>{
     const s=active;if(!s?.allowed||download.disabled)return;
-    download.disabled=true;download.textContent='Đang tạo…';
+    download.disabled=true;download.textContent='Đang tải…';
     const controller=s.saving=new AbortController(),signal=controller.signal;
     const current=()=>active===s&&s.account===owner()&&!signal.aborted;
     // The API fetch timeout does not cover token lookup or the PDF module.
-    const timeout=setTimeout(()=>controller.abort(),60000);
-    const stopped=new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('Đã ngừng tải PDF.')),{once:true}));
+    let timeout=setTimeout(()=>controller.abort(),s.free?100000:60000);
+    const stopped=new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('Đã ngừng tải tệp.')),{once:true}));
     try{
       if(s.free){
         const file=await Promise.race([BioBling.call('/free/resource',s.ref,{signal}),stopped]);
@@ -467,30 +541,27 @@ window.DocumentReader=(()=>{
         link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
         return;
       }
-      const [{pages},{PDFDocument}]=await Promise.race([Promise.all([
-        BioBling.call('/documents/download',s.ref,{signal}),
-        import('/reader/pdf-lib.js')
-      ]),stopped]);
-      clearTimeout(timeout);
-      if(!current())return;
-      const doc=await PDFDocument.create();
-      doc.setTitle(s.title);
-      let processed=0,yieldAt=Date.now()+12;
-      for(const image of pages){
+      // Start loading the library while the server checks permission and reads the pages.
+      const worker=startExport();
+      let bytes;
+      try{
+        const pagesRequest=BioBling.call('/documents/download',s.ref,{signal});
+        const [{pages},lib]=await Promise.race([Promise.all([pagesRequest,worker?null:loadLibrary()]),stopped]);
         if(!current())return;
-        if(processed&&(processed%5===0||Date.now()>=yieldAt)){
-          download.textContent=processed+' / '+pages.length;
-          await new Promise(resolve=>setTimeout(resolve,0));
-          if(!current())return;
-          yieldAt=Date.now()+12;
-        }
-        processed++;
-        const jpg=await doc.embedJpg(decode(image));
-        if(!current())return;
-        const scale=842/Math.max(jpg.width,jpg.height),width=jpg.width*scale,height=jpg.height*scale;
-        doc.addPage([width,height]).drawImage(jpg,{x:0,y:0,width,height});
-      }
-      const bytes=await doc.save();
+        clearTimeout(timeout);timeout=setTimeout(()=>controller.abort(),60000);
+        const progress=n=>{
+          if(current())download.textContent=n===pages.length?'Đang lưu…':n+' / '+pages.length;
+        };
+        progress(0);
+        if(worker){
+          try{bytes=await Promise.race([exportInWorker(worker,pages,s.title,progress),stopped]);}
+          catch(error){
+            if(!current())throw error;
+            worker.terminate();
+            bytes=await Promise.race([loadLibrary().then(m=>assemble(m.PDFDocument,pages,s.title,progress,current)),stopped]);
+          }
+        }else bytes=await Promise.race([assemble(lib.PDFDocument,pages,s.title,progress,current),stopped]);
+      }finally{worker?.terminate();}
       if(!current())return;
       const link=document.createElement('a');
       link.href=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
@@ -534,5 +605,6 @@ window.DocumentReader=(()=>{
   });
   document.addEventListener('biobling-session-reset',()=>{session++;resetWarm();close();});
   setup(document.querySelector('#class_admin .upload-studio-panel form'));
-  return {setup,enabled,open,save,render,encodePage,close,matches,report,prepareList,reconcile,resetWarm};
+  return {setup,enabled,open,save,render,encodePage,decode,close,matches,report,prepareList,reconcile,resetWarm};
 })();
+})(typeof window==='undefined'?self:window);

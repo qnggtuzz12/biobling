@@ -7,17 +7,18 @@ import {parseHTML} from 'linkedom';
 const text=path=>readFileSync(new URL('../../'+path,import.meta.url),'utf8');
 const source=text('document-reader.js'),html=text('index.html');
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
-function setup({saveData=false}={}){
+function setup({saveData=false,Worker}={}){
   const {document,window}=parseHTML(html);
   const el=id=>document.getElementById(id),stage=el('readerStage');
   stage.scrollTo=()=>{};
   // linkedom implements select.value as a getter only.
   for(const choice of document.querySelectorAll('.doc-choice'))Object.defineProperty(choice,'value',{writable:true,value:'view'});
   for(const field of document.querySelectorAll('.doc-local'))field.files=[];
+  if(Worker)Object.defineProperty(document,'currentScript',{value:{src:'https://example.org/assets/reader.js'}});
   const item={id:'a',title:'A',documentKey:'file',pageCount:12,allowDownload:false,type:'drive_doc'};
   const calls=[],timers=new Map();
   const ctx={
-    document,window:{},currentUser:{id:4,uid:'alice',role:'student',status:'approved',classIds:['c']},
+    document,Worker,window:{},currentUser:{id:4,uid:'alice',role:'student',status:'approved',classIds:['c']},
     navigator:{connection:{saveData}},innerWidth:1200,innerHeight:900,AbortController,queueMicrotask,URL,atob,Blob,
     safeWebUrl:value=>value?new URL(value).href:'',
     setTimeout:(fn,delay)=>{if(delay===0)queueMicrotask(fn);else timers.set(fn,delay);return fn;},clearTimeout:fn=>timers.delete(fn),
@@ -331,4 +332,61 @@ test('switching account while preparing a PDF never starts a download',async()=>
   api.open({...item,allowDownload:true});calls[0].resolve();await flush();
   const job=el('readerDownload').onclick();calls[1].resolve({pages:['AQ==','Ag==']});await job;
   assert.equal(read,1);assert.equal(links,0);api.close();
+});
+
+test('export worker receives only approved pages and title, terminates on close and transfers completed bytes',async()=>{
+  const workers=[];
+  class Worker{
+    constructor(url){assert.equal(url,'https://example.org/assets/reader.js');workers.push(this);}
+    postMessage(message){this.sent=message;}
+    terminate(){this.stopped=true;}
+  }
+  const {ctx,item,api,calls,el}=setup({Worker,saveData:true});
+  const links=[];
+  ctx.URL={createObjectURL:blob=>{links.push(blob);return 'blob:test';},revokeObjectURL(){}};
+  api.open({...item,allowDownload:true});calls[0].resolve();await flush();
+  const button=el('readerDownload'),first=button.onclick();
+  calls[1].resolve({pages:['AQ==','Ag==']});await flush();
+  assert.deepEqual(Object.keys(workers[0].sent).sort(),['pages','title']);
+  workers[0].onmessage({data:{n:1}});assert.equal(button.textContent,'1 / 2');
+  workers[0].onmessage({data:{bytes:new Uint8Array([10,20])}});await first;
+  assert.equal(links[0].size,2);assert.ok(workers[0].stopped);
+  const second=button.onclick();calls[2].resolve({pages:['AQ==']});await flush();
+  api.close();await second;
+  assert.ok(workers[1].stopped);assert.equal(links.length,1);
+});
+
+test('worker entry assembles ordered images without access to the DOM or session',async()=>{
+  const messages=[],pages=[];
+  const self={postMessage:(data,transfers)=>messages.push({data,transfers})};
+  const doc={setTitle(t){assert.equal(t,'Sinh học');},async embedJpg(data){pages.push(data[0]);return {width:50,height:90};},
+    addPage(){return {drawImage(){}};},async save(){return Uint8Array.of(1,2,3);}};
+  vm.runInNewContext(source.replace("import('/reader/pdf-lib.js')",'load()'),{self,atob,
+    load:async()=>({PDFDocument:{create:async()=>doc}})});
+  await self.onmessage({data:{pages:['AQ==','BA=='],title:'Sinh học'}});
+  assert.deepEqual(pages,[1,4]);
+  assert.equal(messages.at(-1).transfers[0],messages.at(-1).data.bytes.buffer);
+});
+
+test('a large admin catalog retains scroll, mounted rows, and accent-insensitive search across changes',()=>{
+  const model=setup(),{ctx,el}=model;
+  documentLibrary(model);
+  ctx.currentUser.role='admin';
+  ctx.mediaSessionLabelForAdmin=()=> 'Buổi 2';
+  ctx.getAssignedClassNames=()=> 'Lớp Sinh';
+  const list=el('adminUploadedMediaList'),input=el('adminMediaSearchInput');
+  for(const id of ['adminMediaFilterClass','adminMediaFilterType'])Object.defineProperty(el(id),'value',{value:'all',writable:true});
+  vm.runInContext(html.slice(html.indexOf('let mediaSearchTimer'),html.indexOf('function renderAdminClassDashboard()')),ctx);
+  const rows=Array.from({length:1000},(_,id)=>({id:String(id),type:'drive_doc',title:'Đề Sinh học '+id,classIds:['c']}));
+  ctx.mediaDatabase=rows;ctx.renderUploadedMediaTable();
+  const entries=()=>list.querySelectorAll('.media-admin-row');
+  assert.equal(entries().length,32);list.lastElementChild.click();
+  assert.equal(entries().length,64);
+  const stable=entries()[51];list.scrollTop=3050;
+  ctx.mediaDatabase=rows.map((r,i)=>i===4?{...r,title:'Bài mới'}:r);ctx.renderUploadedMediaTable();
+  assert.equal(entries()[51],stable);assert.equal(list.scrollTop,3050);assert.match(entries()[4].textContent,/Bài mới/);
+  input.value='de sinh hoc 999';ctx.renderUploadedMediaTable();
+  assert.equal(entries().length,1);assert.match(list.textContent,/Đề Sinh học 999/);
+  assert.equal(list.scrollTop,0);
+  ctx.mediaDatabase=[];ctx.renderUploadedMediaTable();assert.equal(entries().length,0);
 });

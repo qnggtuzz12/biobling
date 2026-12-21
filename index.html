@@ -9992,24 +9992,51 @@
     }
 
     let mediaSearchTimer,mediaPager;
+    const foldMediaText=value=>value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replaceAll('đ','d');
+    function mediaSearchText(view,item){
+      if(!view.search.has(item)){
+        const label=[item.title,item.note,mediaSessionLabelForAdmin(item),getAssignedClassNames(item)].join(' ');
+        view.search.set(item,foldMediaText(label));
+      }
+      return view.search.get(item);
+    }
     // Only mount the next batch when it approaches the scrollable panel.
     // The search and filters still run against the complete catalog.
-    function mountAdminMedia(list,items,render){
-      let offset=0;
+    function mountAdminMedia(list,items,previous,render){
+      const view=mediaViews.get(list);
+      const top=previous?list.scrollTop:0;
+      const offsetStart=Math.min(items.length,Math.max(32,previous?.offset||0));
+      const cards=view.cards=new Map(),fresh=[];
+      for(const item of items.slice(0,offsetStart)){
+        const id=String(item.id),html=render(item),old=previous?.cards?.get(id);
+        if(old?.node.parentNode===list&&old.html===html)cards.set(id,old);
+        else{cards.set(id,{html});fresh.push(html);}
+      }
+      previous?.more?.remove();
+      mountMediaCards(list,previous?.cards,cards,fresh);
+      list.scrollTop=top;
+      let offset=view.offset=offsetStart;
+      if(offset===items.length)return;
       const more=document.createElement('button');
       more.type='button';more.className='secondary';
-      list.replaceChildren(more);
+      view.more=more;list.append(more);
+      const label=()=>more.textContent='Xem thêm học liệu ('+offset+'/'+items.length+')';
+      label();
       function append(){
         if(!more.isConnected||currentUser?.role!=='admin')return;
         const next=Math.min(offset+32,items.length);
-        more.insertAdjacentHTML('beforebegin',items.slice(offset,next).map(render).join(''));
-        offset=next;
+        const part=items.slice(offset,next),html=part.map(render);
+        more.insertAdjacentHTML('beforebegin',html.join(''));
+        let node=more.previousElementSibling;
+        for(let i=part.length-1;i>=0;i--){
+          cards.set(String(part[i].id),{node,html:html[i]});node=node.previousElementSibling;
+        }
+        view.offset=offset=next;
         if(offset===items.length){
           mediaPager?.disconnect();mediaPager=null;more.remove();
-        }else more.textContent='Xem thêm học liệu ('+offset+'/'+items.length+')';
+        }else label();
       }
       more.onclick=append;
-      append();
       if(more.isConnected&&window.IntersectionObserver){
         mediaPager=new IntersectionObserver(entries=>{
           if(entries.some(e=>e.isIntersecting))append();
@@ -10029,7 +10056,9 @@
       const filterClsSel = document.getElementById('adminMediaFilterClass');
       if (!list) return;
 
-      if (filterClsSel) {
+      const previous=mediaViews.get(list);
+      const sameCatalog=previous?.key[0]===mediaDatabase&&previous.key[2]===classDatabase;
+      if (filterClsSel&&!sameCatalog) {
         const prev = filterClsSel.value || 'all';
         filterClsSel.innerHTML = `<option value="all">🏫 Tất cả các lớp (${mediaDatabase.length})</option>` +
           classDatabase.map(c => `<option value="${escapeHTML(c.id)}">🏫 ${escapeHTML(c.name)} (${countMediaForClass(c.id)})</option>`).join('');
@@ -10038,19 +10067,18 @@
 
       const clsFilter = filterClsSel ? filterClsSel.value : 'all';
       const typeFilter = document.getElementById('adminMediaFilterType')?.value || 'all';
-      const q = (document.getElementById('adminMediaSearchInput')?.value || '').trim().toLowerCase();
+      const q=foldMediaText((document.getElementById('adminMediaSearchInput')?.value||'').trim());
 
       if(reuseMediaView(list,clsFilter,typeFilter,q))return;
       mediaPager?.disconnect();mediaPager=null;
-      if(list.childElementCount)list.scrollTop=0;
+      const view=mediaViews.get(list);
+      view.search=sameCatalog&&previous.key[1]===sessionDatabase?previous.search:new WeakMap();
+      const sameFilters=previous?.key.slice(3).every((v,i)=>view.key[i+3]===v);
       const filtered = mediaDatabase.filter(m => {
         if (!m) return false;
         if (clsFilter !== 'all' && !isForClass(m, clsFilter)) return false;
         if (typeFilter !== 'all' && m.type !== typeFilter) return false;
-        if (q) {
-          const hay = `${m.title || ''} ${m.note || ''} ${mediaSessionLabelForAdmin(m)} ${getAssignedClassNames(m)}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
+        if(q&&!mediaSearchText(view,m).includes(q))return false;
         return true;
       });
 
@@ -10059,7 +10087,7 @@
         return;
       }
 
-      mountAdminMedia(list,filtered,m => {
+      mountAdminMedia(list,filtered,sameFilters?previous:null,m => {
         const isVid = m.type === 'drive_video';
         return `
           <div class="media-admin-row">

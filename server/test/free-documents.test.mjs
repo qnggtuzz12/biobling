@@ -119,8 +119,8 @@ test('admin editor defaults, automatic title, hand edits, draft and independent 
   const [only,cover,publish]=d.querySelectorAll('.fl-access .fl-switch input');
   assert.ok(only.checked);assert.ok(!publish.checked);assert.ok(cover.parentElement.hidden);
   const title=d.querySelector('[name=title]');
-  const drop=async name=>{
-    d.querySelector('.fl-zone').ondrop({preventDefault(){},dataTransfer:{files:[{name,size:260,arrayBuffer:async()=>new ArrayBuffer(1)}]}});
+  const drop=async (name,index=0)=>{
+    d.querySelectorAll('.fl-zone')[index].ondrop({preventDefault(){},dataTransfer:{files:[{name,size:260,arrayBuffer:async()=>new ArrayBuffer(1)}]}});
     await tick();
   };
   await drop('Sinh_học--mới.pdf');assert.equal(title.value,'Sinh học mới');assert.equal(cover.parentElement.hidden,false);
@@ -132,4 +132,49 @@ test('admin editor defaults, automatic title, hand edits, draft and independent 
   const saved=calls.find(c=>c[1]?.action==='save')[1];
   assert.equal(saved.folder,'abcdefghijk');assert.equal(saved.published,false);assert.equal(saved.allowDownload,false);
   click('Tải từ máy tính');assert.equal(title.value,'Tên tự đặt');
+  await drop('DapAn.pdf',1);
+  ctx.FileReader=class{readAsDataURL(){this.result='data:application/pdf;base64,JVBERi0=';this.onload();}};
+  const staged=[];let savedFile;
+  ctx.BioBling.call=async(path,data)=>{
+    if(path==='/free/upload')return new Promise((resolve,reject)=>staged.push({data,resolve,reject}));
+    if(path==='/free/save')savedFile=data;
+    return {items:[]};
+  };
+  const submit=()=>d.querySelector('form').onsubmit({preventDefault(){}});
+  const first=submit();await tick();
+  assert.equal(staged.length,2);
+  staged[0].resolve({ref:'main'});staged[1].reject(Error('offline'));await first;
+  assert.ok(d.open);assert.equal(savedFile,undefined);
+  const retry=submit();await tick();
+  assert.equal(staged.length,3);assert.equal(staged[2].data.name,'DapAn.pdf');
+  staged[2].resolve({ref:'answer'});await retry;
+  assert.equal(savedFile.mainRef,'main');assert.equal(savedFile.answerRef,'answer');
+});
+
+test('free reader shares metadata on intent then click and cancels it when leaving',async()=>{
+  const {document}=parseHTML('<html><body><div><strong id="bbJoinTitle"></strong><p></p></div><div id="authOverlay"><button class="bb-open" hidden></button><main id="bbGuestLibrary" hidden></main></div><section id="free_library" class="page"></section><button id="bbFreeStart"></button></body></html>');
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  const requests=[],opened=[],items=[{code:'one',title:'Bài 1',main:{type:'pdf'}}];
+  const location={pathname:'/',search:'',hash:''};
+  const ctx={document,window:{location,history:{pushState(_,__,url){location.hash=new URL(url,'https://example.org').hash;},replaceState(...args){this.pushState(...args);}},addEventListener(event,fn){this[event]=fn;}},
+    navigateTo:id=>ctx.window.FreeLibrary.page(id),URL,AbortController,currentUser:owner,studentSubmissions:[],
+    navigator:{connection:{saveData:false}},fetch:async()=>({json:()=>({freeLibrary:true})}),
+    DocumentReader:{open:(item,options)=>opened.push({item,options})},
+    BioBling:{browseFree:async()=>({items}),call:(path,body,{signal})=>new Promise(resolve=>requests.push({path,body,signal,resolve}))}};
+  vm.runInNewContext(readFileSync(new URL('../../free-library.js',import.meta.url),'utf8'),ctx);
+  await tick();document.querySelector('.bb-open').click();await tick();
+  const find=s=>document.querySelector('#free_library '+s);
+  find('.fl-link').click();
+  const button=find('.fl-detail button');
+  button.onpointerenter();button.onfocus();button.click();
+  assert.equal(requests.length,1);assert.equal(requests[0].path,'/free/read');
+  requests[0].resolve({documentKey:'one',pageCount:2});await tick();
+  assert.equal(opened.length,1);
+  opened[0].options.back();
+  ctx.navigator.connection.saveData=true;find('.fl-detail button').onpointerenter();
+  assert.equal(requests.length,1);
+  ctx.navigator.connection.saveData=false;find('.fl-detail button').onpointerenter();
+  find('.fl-back').click();assert.ok(requests[1].signal.aborted);
+  requests[1].resolve({documentKey:'old'});await tick();
+  assert.equal(opened.length,1);
 });
