@@ -1,6 +1,6 @@
 import {fileRole,treeStatus,treeTask,reviewTree,processTree} from './free-tree.mjs';
 import {requireValue,id,text,list,object} from './domain.mjs';
-import {fileTitle,groups,storeFile} from './free-library.mjs';
+import {fileTitle,groups,storeFile,normalizeGroup,detectHsg} from './free-library.mjs';
 
 const sourcePath='drive/freeSource';
 const uuid=()=>crypto.randomUUID();
@@ -22,13 +22,13 @@ export async function configureFree(store,body,cfg,owner,primary=false){
   if(['choose','approve','preview'].includes(body.action))return reviewTree(store,body,current);
   if(body.action==='status')return {connected,treeAvailable:primary,treeReady:primary&&connected&&!!cfg.freeTree,
     review:current?.tree?await treeStatus(store,current,body.revision):null,ready:connected&&!!cfg.freeReader,lastSeen:cfg?.lastSeen||0,
-    source:current?{...current,pending:undefined}:null};
+    source:current?{...current,group:normalizeGroup(current.group),pending:undefined}:null};
   requireValue(['save','scan','remove'].includes(body.action));
   const version=uuid();
   if(body.action!=='remove')requireValue(connected&&cfg.freeReader,'Cập nhật Apps Script Google Drive trước khi đồng bộ.',409);
   if(body.action==='save'){
     if(body.tree)requireValue(primary&&cfg.freeTree,'Cập nhật Apps Script và sử dụng tài khoản quản trị Drive.',409);
-    requireValue(folderId(body.folder)&&groups.includes(body.group)&&typeof body.published==='boolean'&&typeof body.allowDownload==='boolean');
+    requireValue(folderId(body.folder)&&groups.includes(normalizeGroup(body.group))&&typeof body.published==='boolean'&&typeof body.allowDownload==='boolean');
     await dedicated(store,cfg,body.folder);
   }
   await store.transaction(sourcePath,old=>{
@@ -38,7 +38,7 @@ export async function configureFree(store,body,cfg,owner,primary=false){
       requireValue(old,'Chưa kết nối thư mục.');
       return {...old,version,due:0,pending:null,error:'',scanning:false};
     }
-    return {folder:body.folder,version,group:body.group,published:body.tree?false:body.published,allowDownload:body.allowDownload,
+    return {folder:body.folder,version,group:normalizeGroup(body.group),published:body.tree?false:body.published,allowDownload:body.allowDownload,
       tree:body.tree===true,shared:body.tree===true&&body.shared===true,
       due:0,lastScan:old?.folder===body.folder?old.lastScan||0:0,error:''};
   });
@@ -111,7 +111,7 @@ export async function processFree(store,b,cfg,now,render=renderDrivePDF,env={}){
   requireValue(active?.version===source.version&&active.pending?.id===f.id,'Nguồn đã thay đổi.',409);
   const code='free_'+uuid();
   // Index and publication share a single atomic update. There is one connector under the script lock.
-  const row={code,main,title:fileTitle(f.name),kind:'essay',group:source.group,description:'',preview:'',
+  const row={code,main,title:fileTitle(f.name),kind:'essay',group:detectHsg(f.name,source.group)||normalizeGroup(source.group),description:'',preview:'',
     version:uuid(),published:source.published,allowDownload:source.allowDownload,updatedAt:now};
   await store.patch('',{[key]:code,['freeLibrary/'+code]:row});
   await update({lastScan:now,error:'',pending:null,failedId:null,remaining:Math.max(0,source.remaining-1),
