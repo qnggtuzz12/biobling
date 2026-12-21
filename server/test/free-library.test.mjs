@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {dispatch,createHandler} from '../src/worker.mjs';
-import {browse} from '../src/free-library.mjs';
+import {browse,detectHsg} from '../src/free-library.mjs';
 import {parseHTML} from 'linkedom';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
@@ -205,4 +205,10 @@ test('public library deep links, search, group filters and back navigation stay 
   assert.equal(calls,1);
   document.querySelector('.bb-open').click();
   assert.ok(host.hidden);assert.equal(location.hash,'');assert.equal(host.childElementCount,0);
+});
+
+test('HSG filenames prefer an explicit grade over the default folder group',()=>{
+  assert.equal(detectHsg('HSG_Tỉnh_Lớp_12.pdf','HSG Tỉnh THCS'),'HSG Tỉnh THPT');
+  assert.equal(detectHsg('Học sinh giỏi - lớp 9.docx','HSG Tỉnh THPT'),'HSG Tỉnh THCS');
+  assert.equal(detectHsg('HSG Tỉnh.pdf','HSG Tỉnh THPT'),'HSG Tỉnh THPT');
 });
