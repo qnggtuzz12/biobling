@@ -47,6 +47,28 @@ async function start(){
   const transfer=job=>run({...job,op:'freeTreeFile',file:job.id,data:job.type==='docx'?docx.data:pdf.data,converted:pdf.data});
   return {store,call,configure,src,status,request,run,scan,transfer};
 }
+test('HSG levels use paper and folder labels and preserve published categories',async()=>{
+  const cases=[
+    ['Đề thi HSG tỉnh THPT','Đề.pdf','HSG Tỉnh THPT'],
+    ['HSG tỉnh','Sinh_lớp_10.docx','HSG Tỉnh THPT'],
+    ['Đề 2026','HSG-TINH-LOP-11.pdf','HSG Tỉnh THPT'],
+    ['Học sinh giỏi cấp tỉnh lớp 12','Đề.docx','HSG Tỉnh THPT'],
+    ['2026','HSG_Tinh_THCS_Lop_9.pdf','HSG Tỉnh THCS'],
+    ['Đề HSG tỉnh 2025-2026','Đề.pdf','HSG Tỉnh THCS'],
+    ['Đề vào 10 chuyên Sinh','Đề.pdf','Chuyên Sinh'],
+    ['Thi tốt nghiệp THPT lớp 12','Đề.pdf','THPT 9+']
+  ];
+  for(const [folderName,name,group] of cases){
+    const files=[{...file('folder00001',name),folderName},{...file('folder00001','Đáp án HSG THPT.docx'),folderName}];
+    const result=await planTree(source,files);
+    const [r]=Object.values(result.rows);
+    assert.equal(r.group,group,folderName+' / '+name);
+    const old={code:'prior',treeKey:r.treeKey,group:'HSG Tỉnh',treeFingerprint:r.fingerprint,published:true};
+    const rescan=await planTree(source,files,[],result,{prior:old});
+    assert.equal(Object.values(rescan.rows)[0].group,'HSG Tỉnh THCS');
+  }
+});
+
 test('Vietnamese names, variants, missing pages, grouped files and answer keys',async()=>{
   for(const name of ['HDC_Quang_Ninh_26_BioBling.docx','ĐA.pdf','Huong-dan-cham.pdf','Barem.docx','Đáp án.pdf'])
     assert.equal(fileRole(name),'answer');
@@ -60,7 +82,7 @@ test('Vietnamese names, variants, missing pages, grouped files and answer keys',
   const result=await planTree(source,files);
   const [a,b,c]=Object.values(result.rows);
   assert.equal(result.ignored,1);assert.equal(a.phase,'review');assert.equal(a.answer,files[2].id);
-  assert.equal(b.phase,'queued');assert.equal(b.group,'HSG Tỉnh');assert.equal(c.group,'Chuyên Sinh');
+  assert.equal(b.phase,'queued');assert.equal(b.group,'HSG Tỉnh THCS');assert.equal(c.group,'Chuyên Sinh');
   assert.equal(c.phase,'queued');assert.equal(c.answer,files[6].id);
   const missing=await planTree(source,[{...files[0],folderName:'Lâm Đồng - Bản 2 thiếu trang'}]);
   assert.equal(Object.values(missing.rows)[0].phase,'review');

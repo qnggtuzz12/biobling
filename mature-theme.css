@@ -1128,7 +1128,7 @@ body:has(.bb-theater){overflow:hidden}
 .bb-library :is(.fl-index,.fl-detail,.fl-loading,.fl-record){background:white;border:1px solid var(--line);border-radius:var(--radius)}
 .bb-library .fl-tools,.bb-library .fl-summary{display:flex;align-items:center;justify-content:space-between;padding-inline:var(--gutter);gap:12px}
 .bb-library .fl-tools{border-bottom:1px solid var(--line)}
-.bb-library .fl-groups{display:flex;align-self:stretch;gap:clamp(14px,2.4cqi,30px)}
+.bb-library .fl-groups{display:flex;align-self:stretch;flex-wrap:wrap;gap:clamp(12px,1.65cqi,22px)}
 .bb-library .fl-groups button{padding:0;position:relative;border:none;background:transparent;color:var(--muted);white-space:nowrap}
 .bb-library .fl-groups button:is(:hover,[aria-pressed=true]){color:var(--green)}
 .bb-library .fl-groups button[aria-pressed=true]::after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:3px;background:var(--green);border-radius:2px}
@@ -1171,7 +1171,7 @@ body:has(.bb-theater){overflow:hidden}
 .bb-library .fl-image{display:block;width:min(100%,780px);height:auto;border:1px solid var(--line);margin:auto}
 .bb-library .fl-record{margin-top:12px;padding:16px;width:100%;overflow-wrap:anywhere}
 .bb-library summary{font-weight:600;cursor:pointer}
-@container (max-width:780px){
+@container (max-width:930px){
   .bb-library .fl-tools{flex-direction:column-reverse;gap:0}
   .bb-library .fl-find{width:100%;margin:16px 0 6px}
   .bb-library .fl-find input{font-size:16px}
@@ -1191,8 +1191,12 @@ body:has(.bb-theater){overflow:hidden}
   .bb-library .page-header .fl-row{width:100%}
   .bb-library .page-header button{padding-inline:8px;font-size:13px;flex:auto}
 }
-@container (max-width:306px){
-  .bb-library .fl-groups{display:grid;grid-template-columns:1fr 1fr}
+@container (max-width:560px){
+  .bb-library .fl-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px;padding-block:8px}
+  .bb-library .fl-groups button{min-height:44px;white-space:normal;line-height:1.35;border-radius:9px}
+  .bb-library .fl-groups button:first-child{grid-column:1/-1}
+  .bb-library .fl-groups button[aria-pressed=true]{background:#e8f1ec}
+  .bb-library .fl-groups button[aria-pressed=true]::after{display:none}
 }
 
 .fl-report{margin:14px 0;text-align:left;display:grid;gap:8px;overflow-wrap:anywhere}
