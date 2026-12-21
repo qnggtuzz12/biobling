@@ -59,15 +59,120 @@ window.FreeLibrary=(()=>{
     if(!lookup.has(row))lookup.set(row,fold([row.title,row.group,...(row.tags||[]),row.description,...(row.files||[]).map(f=>f.name)].join(' ')));
     return lookup.get(row).includes(key);
   }
+  // Only server-reported work survives the editor. Never cache folder IDs or filenames here.
+  let driveVisited=false,canCloseDrive=null;
+  function drivePhase(data,items=[],problem=null){
+    const state=(kind,title,detail,done,total)=>({kind,title,detail,done,total});
+    if(problem?.status===403)return state('error','Không có quyền quản lý Drive',
+      'Hãy đăng nhập bằng Gmail quản trị Drive. Tài khoản này không xem được tiến độ hoặc gửi lệnh đồng bộ.');
+    if(problem)return state('error','Chưa đọc được trạng thái Drive',
+      'Chưa thể xác nhận tiến độ. Kiểm tra kết nối rồi thử lại.');
+    if(!data)return state('checking','Đang kiểm tra kết nối Drive…','Đang lấy trạng thái từ máy chủ.');
+    if(!data.connected)return state('warning','Chưa kết nối Google Drive','Kết nối tài khoản Drive trong Quản lý học liệu.');
+    const s=data.source,r=data.review;
+    if(!data.ready||s?.tree&&!data.treeReady)return state('warning','Cần cập nhật Apps Script','Cập nhật mã trong dự án đã ghép nối rồi chạy syncBioBling.');
+    if(!s)return state('idle','Đã kết nối Drive','Chọn thư mục và lưu để bắt đầu đồng bộ.');
+    if(s.error)return state('error','Đồng bộ gặp lỗi',s.error);
+    const background='Có thể đóng cửa sổ. Drive tiếp tục đồng bộ trong nền.';
+    const now=Date.now();
+    if((data.lastSeen&&now-data.lastSeen>360000)||(s.scanning&&s.started&&now-s.started>360000))
+      return state('warning','Chưa có tín hiệu mới từ Drive','Kiểm tra lịch chạy syncBioBling trong Apps Script. Chưa thể xác nhận tiến độ.');
+    if(s.scanning)return state('active','Đang quét thư mục Drive',background);
+    if(s.tree&&r?.remaining>0){
+      const n=r.count-r.remaining;
+      return state('active', 'Đang tạo bản đọc · Còn '+r.remaining+'/'+r.count+' nhóm đề',
+        background,n,r.count);
+    }
+    if(!s.tree&&s.remaining>0)return state('active','Đang đồng bộ · Còn '+s.remaining+' tệp',
+      'Đã nhập '+(s.added||0)+' tệp từ thư mục. '+background);
+    if(s.due===0||!s.lastScan)return state('waiting','Đã lên lịch · Chờ Drive nhận lệnh',
+      'Apps Script kiểm tra theo lịch mỗi phút. Bạn có thể đóng cửa sổ.');
+    if(s.tree&&r){
+      const ready=items.filter(x=>x.phase==='ready').length;
+      const check=items.filter(x=>x.phase==='review'||x.phase==='error').length;
+      const drafts=items.filter(x=>x.phase==='draft').length;
+      if(check||ready||drafts)return state(check?'warning':'review','Đã quét · Chờ duyệt',
+        [ready&&ready+' sẵn sàng',check&&check+' cần kiểm tra',drafts&&drafts+' bản nháp'].filter(Boolean).join(' · ')+'. Chưa tự động đăng các đề này.');
+    }
+    return state('done','Đã đồng bộ',(!s.tree?'Đã nhập '+(s.added||0)+' tệp. ':'')+'Drive sẽ tự kiểm tra lại theo lịch.');
+  }
+  function driveIndicator(){
+    const box=make('div',null,'fl-sync'),body=make('div',null,'fl-sync-body');
+    const label=make('strong'),detail=make('span'),meta=make('small'),bar=make('progress');
+    body.setAttribute('role','status');body.setAttribute('aria-atomic','true');
+    bar.setAttribute('aria-label','Tiến độ xử lý nhóm đề');
+    body.append(label,detail,bar,meta);box.append(body);
+    function paint(state,data){
+      const s=data?.source;
+      const when=s?.lastScan?'Quét gần nhất '+date(s.lastScan):'';
+      const seen=data?.lastSeen?'Kết nối gần nhất '+date(data.lastSeen):'';
+      const time=[when,seen].filter(Boolean).join(' · ');
+      if(label.textContent===state.title&&detail.textContent===state.detail&&meta.textContent===time&&box.dataset.phase===state.kind)return;
+      box.dataset.phase=state.kind;label.textContent=state.title;detail.textContent=state.detail;
+      meta.textContent=time;meta.hidden=!time;
+      bar.hidden=!state.total;
+      if(state.total){bar.max=state.total;bar.value=state.done;}
+    }
+    return {box,paint};
+  }
+  function watchDrive(){
+    if(!editorReady||!admin()||(!manage&&!driveVisited)||!catalog.querySelector('.fl-index')||root.open)return;
+    const signal=task.signal;
+    const indicator=driveIndicator(),strip=indicator.box;
+    strip.classList.add('fl-sync-strip');strip.hidden=true;
+    catalog.querySelector('.fl-sync-strip')?.remove();
+    catalog.querySelector('.fl-index').before(strip);
+    const inspect=button('Mở Drive',()=>edit(null,true));
+    const reload=button('Tải lại kho',()=>open(manage));
+    strip.append(inspect);
+    let reading=false,revision='',items=[],nextTime=0,blocked=false;
+    async function check(){
+      if(signal.aborted||blocked||reading||document.hidden||!admin()||root.open||!catalog.contains(strip)||Date.now()<nextTime)return;
+      reading=true;
+      try{
+        const data=await BioBling.call('/drive/free',{action:'status',revision},{signal});
+        if(signal.aborted||!admin())return;
+        const r=data.review;
+        if(r?.items)items=r.items;
+        if(!r)items=[];
+        revision=r?.revision||'';
+        const state=drivePhase(data,items);
+        strip.hidden=!data.source;
+        if(!strip.hidden){
+          if(state.kind==='waiting')state.detail='Apps Script kiểm tra theo lịch mỗi phút.';
+          if(state.kind==='active')state.detail=data.source.tree?'Drive đang đồng bộ trong nền.':'Đã nhập '+(data.source.added||0)+' tệp từ thư mục.';
+          indicator.paint(state,data);
+          if(!data.source.tree&&data.source.added&&!strip.contains(reload))strip.insertBefore(reload,inspect);
+          if(data.source.tree||!data.source.added)reload.remove();
+          inspect.textContent=state.kind==='review'?'Duyệt tài liệu':'Mở Drive';
+        }
+        nextTime=Date.now()+(['active','waiting'].includes(state.kind)?8000:45000);
+        if(!data.source){blocked=true;clearInterval(timer);}
+      }catch(e){
+        if(signal.aborted)return;
+        blocked=e.status===403;
+        if(blocked)clearInterval(timer);
+        strip.hidden=!driveVisited;
+        reload.remove();inspect.textContent='Mở Drive';
+        if(!strip.hidden)indicator.paint(drivePhase(null,[],e));
+        nextTime=Date.now()+30000;
+      }finally{reading=false;}
+    }
+    const timer=setInterval(check,8000);
+    check();
+    signal.addEventListener('abort',()=>clearInterval(timer),{once:true});
+  }
   function stop(){
+    canCloseDrive=null;
     version++;task?.abort();task=new AbortController();
     activePdf?.destroy().catch(()=>{});activePdf=null;
   }
   function dismiss(){stop();root.classList.remove('is-editing');if(root.open)root.close();root.replaceChildren();}
   let reviewChanged=false;
   function exitEditor(){
+    if(canCloseDrive&&!canCloseDrive())return;
     if(reviewChanged&&admin())open(manage);
-    else dismiss();
+    else{dismiss();watchDrive();}
   }
   root.addEventListener('cancel',e=>{e.preventDefault();exitEditor();});
   function view(title,back){
@@ -327,7 +432,7 @@ window.FreeLibrary=(()=>{
     }
     search.oninput=()=>{query=search.value;limit=50;draw();};
     order.onchange=()=>{sort=order.value;limit=50;draw();};
-    draw();if(!manage)history(catalog);
+    draw();if(!manage)history(catalog);watchDrive();
     if(focusCode){scroll(returnScroll);focusCode=null;}
   }
   let updating=false;
@@ -598,7 +703,7 @@ window.FreeLibrary=(()=>{
       return pages;
     }finally{host.remove();canvas.width=0;}
   }
-  function edit(row=null){
+  function edit(row=null,startDrive=false){
     if(!admin())return;
     reviewChanged=false;
     const box=view(row?'Chỉnh sửa tài liệu':'Thêm tài liệu',exitEditor),signal=task.signal;
@@ -626,7 +731,8 @@ window.FreeLibrary=(()=>{
     const status=make('div',null,'fl-state'),footer=make('footer',null,'fl-foot');
     status.setAttribute('role','status');
     const save=make('button','Lưu tài liệu','fl-main');save.type='submit';
-    footer.append(status,button('Hủy',exitEditor),save);form.append(footer);
+    const closeEditor=button('Hủy',exitEditor);
+    footer.append(status,closeEditor,save);form.append(footer);
     let paper=null,manual=!!row,cloud=false,busy=false,settings,loaded=false,dirty=false;
     const input=(max=160)=>{const el=make('input');el.maxLength=max;return el;};
     function field(parent,label,control,initial=''){
@@ -829,15 +935,16 @@ window.FreeLibrary=(()=>{
       if(type==='docx')return wordPages(file,signal,progress);
       return DocumentReader.render(new Uint8Array(await file.arrayBuffer()),progress,()=>signal.throwIfAborted());
     }
-    const driveState=make('strong',null,'fl-drive-state'),last=note(''),alertBox=note('');
-    drive.append(make('strong','Đồng bộ tự động từ Google Drive'),driveState);
+    const indicator=driveIndicator();
+    let statusError=null,reading=false,operation='',lastPoll=0;
+    drive.append(indicator.box);
     const folder=field(drive,'Liên kết hoặc ID thư mục',input(1000));
     folder.placeholder='https://drive.google.com/drive/folders/…';
     folder.oninput=()=>{dirty=true;refresh();};
     const actions=make('div',null,'fl-row');
     const scan=button('Đồng bộ ngay',()=>driveAction('scan'));
     const disconnect=button('Ngắt liên kết',()=>driveAction('remove'),'fl-remove');
-    const reload=button('Cập nhật trạng thái',()=>loadStatus());
+    const reload=button('Cập nhật trạng thái',()=>loadStatus(false,true));
     actions.append(scan,disconnect,reload);
     const help=make('a','Mã cập nhật cho Apps Script ↗');
     help.href='/drive-upgrade.txt';help.target='_blank';help.rel='noopener';
@@ -845,7 +952,7 @@ window.FreeLibrary=(()=>{
     const shared=toggle('Cho phép đọc nguồn đã chia sẻ',false,()=>{});
     const treeLine=tree.parentElement,sharedLine=shared.parentElement;
     const helpText=note('');
-    drive.append(treeLine,sharedLine,helpText,last,alertBox,help,actions);
+    drive.append(treeLine,sharedLine,helpText,help,actions);
     const cloudInfo=note('');
     info.append(cloudInfo);
     const review=section(form,'Duyệt tài liệu từ Drive','list-check');
@@ -861,7 +968,14 @@ window.FreeLibrary=(()=>{
     const selectedRows=new Map(),choices=new Map();
     const stateNames={queued:'Đang xử lý',review:'Cần chọn bản',ready:'Sẵn sàng',error:'Cần thử lại',
       linked:'Đã nhập riêng',draft:'Đã lưu nháp',published:'Đã đăng',removed:'Đã gỡ'};
-    let allRows=[],revision='',filter='all',polling=false,requestNo=0;
+    let allRows=[],revision='',filter='all',requestNo=0;
+    canCloseDrive=()=>{
+      if(cloud&&busy){status.textContent='Chờ máy chủ xác nhận trước khi đóng.';return false;}
+      if(dirty||selectedRows.size||[...choices.values()].some(c=>c.changed||c.pendingTag)){
+        return confirm('Đóng và bỏ các thay đổi chưa lưu? Tác vụ Drive đã nhận vẫn chạy theo lịch.');
+      }
+      return true;
+    };
     function safePick(r){
       const c=choices.get(r.treeKey);
       return r.phase==='ready'&&!r.notes.length&&!r.existing&&(!c||c.main===r.main&&c.answer===r.answer);
@@ -920,7 +1034,7 @@ window.FreeLibrary=(()=>{
         const locked=['draft','published','removed','linked'].includes(r.phase);
         const grid=make('div',null,'fl-pair');
         const group=selectControl('Danh mục' ,groups.map(g=>[g,g]),choice.group);group.disabled=locked;
-        group.onchange=()=>choice.group=group.value;
+        group.onchange=()=>{choice.group=group.value;choice.changed=true;};
         const inputs={};
         for(const [part,label] of [['main','Đề thi'],['answer','Đáp án']]){
           const entries=r.files.filter(f=>part==='main'?f.role!=='answer':f.role==='answer');
@@ -938,7 +1052,7 @@ window.FreeLibrary=(()=>{
             if(f?.pages)view.textContent='Xem '+f.pages+' trang';
           };
           s.onchange=()=>{
-            choice[part]=s.value;pick.checked=false;selectedRows.delete(key);syncButtons();update();
+            choice.changed=true;choice[part]=s.value;pick.checked=false;selectedRows.delete(key);syncButtons();update();
             pick.disabled=true;prepare.hidden=false;
             if(part==='main'&&r.files.find(f=>f.id===s.value)?.role==='combined'){
               inputs.answer.value='';inputs.answer.onchange();
@@ -955,7 +1069,7 @@ window.FreeLibrary=(()=>{
         groupBlock.append(prepare);grid.append(groupBlock);el.append(grid);cards.append(el);
         if(!prepare.hidden)pick.disabled=true;
         if(tagSupport&&['ready','draft'].includes(r.phase)){
-          choice.picker=tagPicker(el,choice,'Tag tài liệu',()=>{});
+          choice.picker=tagPicker(el,choice,'Tag tài liệu',()=>{choice.changed=true;});
         }else showTags(el,r.tags);
       }
       if(shown<visible.length){
@@ -1010,6 +1124,7 @@ window.FreeLibrary=(()=>{
     }
     async function sendReview(body){
       if(busy||dirty)return;
+      operation=body.action==='choose'?'Đang gửi lựa chọn…':body.publish?'Đang đăng tài liệu…':'Đang lưu nháp…';
       busy=true;refresh();let message,error;
       try{
         const r=await BioBling.call('/drive/free',{...body,version:settings.source.version},{signal});
@@ -1021,7 +1136,7 @@ window.FreeLibrary=(()=>{
         message=r.count?'Đã '+(body.publish?'đăng ':'lưu nháp ')+r.count+' tài liệu.':'Đã nhận lựa chọn.';
         await loadStatus(true);
       }catch(e){error=e.message;}
-      finally{busy=false;if(!signal.aborted){refresh();if(error)fail(error);else status.textContent=message;}}
+      finally{busy=false;operation='';if(!signal.aborted){refresh();if(error)fail(error);else if(!statusError)status.textContent=message;}}
     }
     function displayReview(){
       const report=settings?.review;
@@ -1042,11 +1157,12 @@ window.FreeLibrary=(()=>{
         }
         drawRows();
       }
+      progress.hidden=!report.remaining;
       progress.max=Math.max(1,report.count);progress.value=report.count-report.remaining;
       const ready=allRows.filter(r=>r.phase==='ready').length;
       const check=allRows.filter(r=>['review','error'].includes(r.phase)||r.phase==='ready'&&(r.notes.length||r.existing)).length;
       counts.textContent=report.folders+' thư mục con · '+report.count+' nhóm đề · '+ready+' sẵn sàng · '+check+' cần xem lại · '+
-        report.remaining+' đang xử lý · '+report.ignored+' mục bỏ qua';
+        report.remaining+' chờ tạo bản đọc · '+report.ignored+' mục bỏ qua';
     }
     function refresh(){
       form.setAttribute('aria-busy',String(busy));
@@ -1075,37 +1191,62 @@ window.FreeLibrary=(()=>{
         'Tên lấy từ từng tệp. Bạn có thể sửa tên, thêm mô tả và đáp án trong kho sau khi đồng bộ.';
       displayReview();
       save.textContent=cloud?reviewing?'Lưu và quét':'Lưu cấu hình':'Lưu tài liệu';
-      save.disabled=busy||cloud&&!settings?.ready||reviewing&&(!settings?.treeReady||!!src&&!dirty);
-      scan.disabled=busy||dirty||!settings?.ready||reviewing&&!settings?.treeReady;scan.hidden=disconnect.hidden=!src;
+      const locked=cloud&&(!settings?.ready||!!statusError||!editorReady);
+      save.disabled=busy||locked||reviewing&&(!settings?.treeReady||!!src&&!dirty);
+      scan.disabled=busy||dirty||locked||reviewing&&!settings?.treeReady;scan.hidden=disconnect.hidden=!src;
+      disconnect.disabled=busy||!!statusError;
+      closeEditor.textContent=cloud?'Đóng':'Hủy';
+      closeEditor.disabled=cloud&&busy;
+      for(const b of root.querySelectorAll('.fl-bar button'))b.disabled=cloud&&busy;
+      status.classList.remove('is-error');
       if(cloud){
         const needsUpgrade=settings?.connected&&(!settings.ready||reviewing&&!settings.treeReady);
-        driveState.textContent=!loaded?'Đang kiểm tra kết nối…':!settings?'Chưa lấy được kết nối':!settings.connected?'Chưa kết nối Drive':
-          needsUpgrade?'Cần cập nhật Apps Script':src?'Đã liên kết thư mục':'Đã kết nối Drive';
-        last.textContent=src?'Đồng bộ gần nhất · '+(src.lastScan?date(src.lastScan):'Đang chờ')+
-          (src.tree?'': ' · Đã thêm '+(src.added||0)+' tệp'+(src.remaining?' · Còn '+src.remaining+' tệp':'')):'';
-        if(settings)alertBox.textContent=settings.treeAvailable===undefined?'Cập nhật máy chủ để quét thư mục con. Hiện chỉ đọc tệp ở cấp ngoài cùng.':!settings.connected?'Kết nối tài khoản Drive quản trị trong Quản lý học liệu.':
-          needsUpgrade?'Thay mã trong dự án Apps Script đã ghép nối rồi chạy syncBioBling.':src?.error||
-          (src?.scanning?'Đang quét các thư mục…':src?.due===0?'Đã lên lịch. Drive sẽ kiểm tra ở lượt quét tiếp theo.':'');
+        const phase=needsUpgrade&&!statusError?drivePhase({...settings,ready:false}):drivePhase(settings,allRows,statusError);
+        const pending=['active','waiting'].includes(phase.kind);
+        const blocked=locked||needsUpgrade;
+        folder.disabled=blocked;
+        info.inert=access.inert=busy||!!blocked;
+        tree.disabled=!!locked;shared.disabled=!!blocked;
+        review.inert=busy||!!blocked;
+        scan.disabled||=pending;
+        save.disabled||=!!src&&!dirty&&pending;
         help.hidden=!needsUpgrade;
+        reload.disabled=busy||reading;
+        reload.textContent=reading?'Đang kiểm tra…':statusError?'Thử lại':'Cập nhật trạng thái';
+        helpText.hidden=!!blocked;
+        if(!editorReady)indicator.paint({kind:'warning',title:'Chưa thể đồng bộ',detail:'Máy chủ chưa hỗ trợ nhập tài liệu Drive.'});
+        else if(busy)indicator.paint({kind:'checking',title:operation||'Đang gửi yêu cầu…',detail:'Vui lòng chờ máy chủ xác nhận trước khi đóng.'});
+        else indicator.paint(phase,settings);
+        const problem=phase.kind==='error'||phase.kind==='warning'||!editorReady;
+        status.classList.toggle('is-error',!busy&&problem);
+        status.textContent=busy?operation||'Đang xử lý…':!editorReady?'Chưa thể đồng bộ':
+          problem?phase.title:dirty?'Chưa lưu thay đổi':pending?'Đồng bộ nền · Có thể đóng':phase.title;
+        if(!busy&&!dirty&&pending&&!selectedRows.size)closeEditor.textContent='Đóng và theo dõi';
+      }else{
+        info.inert=access.inert=busy;
+        status.textContent=!editorReady?'Máy chủ cũ chỉ nhận đề tự chấm hoặc cặp PDF cho phép tải.':busy?'Đang xử lý…':
+          publish.checked?'Sẽ hiển thị công khai':'Bản nháp';
       }
-      status.classList.remove('is-error');
-      status.textContent=!editorReady?'Máy chủ cũ chỉ nhận đề tự chấm hoặc cặp PDF cho phép tải.':busy?'Đang xử lý…':
-        reviewing?(settings?.review?.remaining?'Đang tạo bản đọc · Còn '+settings.review.remaining+' nhóm':'Chờ duyệt trước khi đăng'):
-        (cloud?'Tệp mới · ':'')+(publish.checked?'Sẽ hiển thị công khai':'Bản nháp');
     }
     function switchTab(value){
       if(busy)return;
-      cloud=value;refresh();if(cloud&&!loaded)loadStatus();
+      cloud=value;if(cloud)driveVisited=true;
+      refresh();if(cloud&&!reading)loadStatus();
     }
-    async function loadStatus(force=false){
-      if(!editorReady||signal.aborted)return;
+    async function loadStatus(force=false,manualCheck=false){
+      if(!editorReady||signal.aborted||reading&&!force)return;
       const n=++requestNo;
+      reading=true;lastPoll=Date.now();
+      if(manualCheck||!loaded)refresh();
       try{
         const data=await BioBling.call('/drive/free',{action:'status',revision},{signal});
         if(signal.aborted||requestNo!==n)return;
+        statusError=null;
         const src=data.source;
         if(!dirty||force){
-          if(settings?.source?.version!==src?.version){selectedRows.clear();choices.clear();shown=batch;}
+          if(settings?.source?.version!==src?.version){
+            selectedRows.clear();choices.clear();shown=batch;revision='';allRows=[];cards.replaceChildren();
+          }
           if(tagSupport&&(!settings||settings.source?.version!==src?.version||force)){
             driveOptions.pendingTag=driveTags.field.value='';driveOptions.tags=[...(src?.tags||[])];remember(driveOptions.tags);driveTags.paint();
           }
@@ -1117,9 +1258,13 @@ window.FreeLibrary=(()=>{
         }else if(settings?.source?.version===src?.version)settings=data;
       }catch(e){
         if(signal.aborted||requestNo!==n)return;
-        settings=null;alertBox.textContent=e.status===403?'Chỉ quản trị viên có quyền Drive mới được cấu hình thư mục.':e.message;
+        statusError=e;
+        if(e.status===403){
+          settings=null;revision='';allRows=[];selectedRows.clear();choices.clear();cards.replaceChildren();
+          folder.value='';dirty=false;
+        }
       }
-      loaded=true;refresh();
+      reading=false;loaded=true;refresh();
     }
     function parseFolder(raw){
       const value=raw.trim(),valid=/^[\w-]{10,180}$/;
@@ -1134,9 +1279,10 @@ window.FreeLibrary=(()=>{
       throw Error('Dán đúng liên kết hoặc ID thư mục Drive.');
     }
     async function driveAction(action){
-      if(busy||!editorReady)return;
+      if(busy||!editorReady||statusError||!settings?.ready)return;
       if(action==='save'&&tagSupport&&!driveTags.commit())return;
       if(action==='remove'&&!confirm('Ngừng đồng bộ thư mục? Các đề đã nhập vẫn được giữ.'))return;
+      operation=action==='remove'?'Đang ngắt liên kết…':action==='scan'?'Đang gửi lệnh quét…':'Đang lưu và lên lịch đồng bộ…';
       busy=true;refresh();let error;
       try{
         const b={action,version:settings?.source?.version||''};
@@ -1145,7 +1291,7 @@ window.FreeLibrary=(()=>{
         await BioBling.call('/drive/free',b,{signal});
         await loadStatus(true);
       }catch(e){error=e.message;}
-      finally{busy=false;if(!signal.aborted){refresh();if(error)fail(error);}}
+      finally{busy=false;operation='';if(!signal.aborted){refresh();if(error)fail(error);}}
     }
     function fail(message){status.textContent=message;status.classList.add('is-error');}
     async function stage(slot){
@@ -1209,20 +1355,20 @@ window.FreeLibrary=(()=>{
       }catch(e){error=e.message;if(e.status===409)for(const slot of slots)slot.ref=null;}
       finally{busy=false;if(!signal.aborted){refresh();if(error)fail(error);}}
     };
-    let lastPoll=0;
-    const timer=setInterval(async()=>{
+    const timer=setInterval(()=>{
       const s=settings?.source;
-      if(document.hidden||!cloud||busy||dirty||polling||!settings?.ready||!s||review.contains(document.activeElement)&&['SELECT','INPUT'].includes(document.activeElement.tagName))return;
-      const delay=s.tree&&(s.due===0||s.scanning||settings.review?.remaining)?5000:30000;
-      if(Date.now()-lastPoll<delay)return;
-      polling=true;lastPoll=Date.now();try{await loadStatus();}finally{polling=false;}
+      if(document.hidden||!cloud||busy||dirty||reading||statusError?.status===403||
+        review.contains(document.activeElement)&&['SELECT','INPUT'].includes(document.activeElement.tagName))return;
+      if(!s&&!statusError)return;
+      const active=s&&(s.due===0||s.scanning||s.remaining||settings.review?.remaining);
+      if(Date.now()-lastPoll>=(active&&!statusError?5000:30000))loadStatus();
     },5000);
     signal.addEventListener('abort',()=>clearInterval(timer),{once:true});
-    refresh();
+    if(startDrive)switchTab(true);else refresh();
   }
   function account(user,was){
     if(was&&(was.id!==user?.id||was.uid!==user?.uid||was.role!==user?.role)){
-      userIntent=null;leave();query=selected=tagFilter='';sort='newest';limit=50;previous='dashboard';
+      driveVisited=false;userIntent=null;leave();query=selected=tagFilter='';sort='newest';limit=50;previous='dashboard';
       if(requested())setRoute('',true);
       $('resultBreakdownText')?.querySelector('.fl-report')?.remove();
     }

@@ -1239,7 +1239,44 @@ body:has(.bb-theater){overflow:hidden}
 #freeLibrary .fl-panel h3 i{color:#155038;font-size:15px}
 #freeLibrary .fl-panel .fl-note,#freeLibrary .fl-panel small{color:#536579;font-size:13px;font-weight:450}
 #freeLibrary .fl-panel .fl-note:empty{display:none}
-#freeLibrary .fl-panel a,#freeLibrary .fl-drive-state{color:#155038}
+#freeLibrary .fl-panel a{color:#155038}
+:is(#freeLibrary,.bb-library) .fl-sync{
+  --sync:#155038;--surface:#f0f8f3;--edge:#c8e4d3;
+  display:flex;align-items:center;gap:14px;min-width:0;color:var(--sync);
+  padding:13px 15px;border-radius:12px;background:var(--surface);border:1px solid var(--edge)
+}
+.bb-library .fl-sync-strip{margin:0 0 16px;flex-wrap:wrap}
+.bb-library .fl-sync-strip[hidden]{display:none!important}
+.bb-library .fl-sync-strip button{background:white;color:var(--sync);border:1px solid var(--edge);font-size:14px;min-height:40px;flex:none}
+:is(#freeLibrary,.bb-library) .fl-sync:is([data-phase=error],[data-phase=warning]){
+  --sync:#93411c;--surface:#fff8ef;--edge:#f1d4b4
+}
+:is(#freeLibrary,.bb-library) .fl-sync[data-phase=error]{--sync:#982e24;--surface:#fff5f3;--edge:#f4cfc8}
+:is(#freeLibrary,.bb-library) .fl-sync-body{display:grid;gap:5px;flex:1 1 245px;min-width:0;overflow-wrap:anywhere}
+:is(#freeLibrary,.bb-library) .fl-sync-body strong{display:flex;gap:9px;align-items:center;font-size:15px;line-height:1.4;color:var(--sync)}
+:is(#freeLibrary,.bb-library) .fl-sync-body strong:before{
+  content:"";box-sizing:border-box;flex:none;width:10px;height:10px;background:currentColor;border-radius:50%
+}
+:is(#freeLibrary,.bb-library) .fl-sync:is([data-phase=active],[data-phase=checking],[data-phase=waiting]) strong:before{
+  width:16px;height:16px;background:transparent;border:2px solid #b1d2bd;border-top-color:currentColor;
+  animation:fl-sync-spin .95s linear infinite
+}
+:is(#freeLibrary,.bb-library) .fl-sync[data-phase=waiting] strong:before{animation-duration:2.4s}
+:is(#freeLibrary,.bb-library) .fl-sync-body span{font-size:14px;color:#35483f;font-weight:450;line-height:1.5}
+:is(#freeLibrary,.bb-library) .fl-sync-body small{font-size:12px;color:#52635a;line-height:1.5}
+:is(#freeLibrary,.bb-library) .fl-sync-body progress{width:100%;height:9px;accent-color:#155038;margin:3px 0}
+@keyframes fl-sync-spin{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){
+  :is(#freeLibrary,.bb-library) .fl-sync .fl-sync-body strong:before{animation:none!important}
+}
+#freeLibrary .fl-editor .fl-panel[inert]{opacity:.64}
+#freeLibrary .fl-editor .fl-sync + .fl-field input:disabled{background:#f5f7f6;cursor:not-allowed}
+@media(max-width:580px){
+  #freeLibrary .fl-foot:has(.fl-state) .fl-state{flex-basis:100%}
+  #freeLibrary .fl-foot button{flex:1 1 auto;padding-inline:8px}
+  #freeLibrary .fl-foot button.fl-main{padding-inline:10px}
+  .bb-library .fl-sync-strip button{width:100%}
+}
 #freeLibrary .fl-editor :is(button,input,textarea){border-radius:10px;font-size:14px;min-height:42px}
 #freeLibrary .fl-editor button{gap:8px;font-weight:600;padding:9px 14px;line-height:1.4;transition:background-color .16s,border-color .16s}
 #freeLibrary .fl-editor :is(button,input,summary,textarea,a):focus-visible{outline:3px solid #65af88;outline-offset:2px}
