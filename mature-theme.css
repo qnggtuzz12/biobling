@@ -1343,3 +1343,66 @@ dialog.fl-proof strong{overflow-wrap:anywhere}
 #readerStage.reader-flow{-webkit-user-select:none;-webkit-touch-callout:none}
 @media print{body.bb-view-only{display:none!important}}
 @media(max-width:700px){#readerStage.reader-flow{padding:10px 6px}}
+
+/* Christmas accents on the public landing page only. */
+@media screen {
+  #authOverlay .landing-hero .kinetic-gradient-text,
+  #authOverlay .landing-hero .landing-bottom-line { position:relative; }
+
+  #authOverlay .landing-hero .kinetic-gradient-text::after,
+  #authOverlay .landing-hero .landing-bottom-line::after,
+  #authOverlay .landing-hero::before {
+    content:"";
+    position:absolute;
+    pointer-events:none;
+    user-select:none;
+  }
+  #authOverlay .landing-hero .kinetic-gradient-text::after {
+    width:.83em;
+    aspect-ratio:64/48;
+    right:-.27em;
+    bottom:calc(50% + .12em);
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 48'%3E%3Cpath fill='%23c82d43' d='M5 30Q21 -3 39 6Q50 10 57 29L51 31L42 22L41 40Z'/%3E%3Cpath fill='%23f44950' d='M6 29Q20 2 37 5Q47 7 54 23Q45 15 40 17Q36 22 36 35Z'/%3E%3Cpath fill='none' stroke='%23ff8580' stroke-width='2.5' stroke-linecap='round' d='M19 17Q25 11 31 10'/%3E%3Cpath fill='%23d1e9ef' d='M7 23Q25 23 43 34Q47 37 43 43Q41 46 36 43Q21 35 5 34Q0 34 1 28Q2 23 7 23'/%3E%3Cpath fill='white' d='M7 23Q24 23 42 33Q47 37 42 40Q39 41 35 38Q20 31 5 30Q-1 29 3 25Z'/%3E%3Ccircle cx='56' cy='30' r='7.5' fill='%23d1e9ef'/%3E%3Ccircle cx='55' cy='28.5' r='6.5' fill='white'/%3E%3C/svg%3E") center/contain no-repeat;
+  }
+  #authOverlay .landing-hero .landing-bottom-line::after {
+    width:clamp(108px,13vw,170px);
+    aspect-ratio:184/110;
+    right:4%;
+    bottom:calc(100% - 3px);
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 184 110'%3E%3Cdefs%3E%3CradialGradient id='ice' cx='.35' cy='.25' r='.75'%3E%3Cstop stop-color='%23fff'/%3E%3Cstop offset='.65' stop-color='%23f2fbff'/%3E%3Cstop offset='1' stop-color='%23b4dce8'/%3E%3C/radialGradient%3E%3Cg id='friend'%3E%3Cpath stroke='%23b17652' stroke-linecap='round' stroke-linejoin='round' stroke-width='3.4' fill='none' d='M-18 72L-36 59L-39 50M-36 59L-45 57M18 71L34 56L36 49M34 56L42 53'/%3E%3Cellipse cy='78' rx='28' ry='25' fill='url(%23ice)'/%3E%3Cg fill='%23233e48'%3E%3Ccircle cx='-3' cy='77' r='2.5'/%3E%3Ccircle cx='-3' cy='88' r='2.5'/%3E%3C/g%3E%3Ccircle cy='43' r='21' fill='url(%23ice)'/%3E%3Cpath stroke='%23ffb1a0' stroke-linecap='round' stroke-width='5' d='M-15 49h2M10 49h2'/%3E%3Cg fill='%23173744'%3E%3Ccircle cx='-10' cy='43' r='2.3'/%3E%3Ccircle cx='5' cy='43' r='2.3'/%3E%3C/g%3E%3Cpath fill='%23fa852f' d='M-4 45Q0 48-4 50L-16 48Z'/%3E%3Cpath stroke='%23284357' stroke-linecap='round' stroke-width='1.8' fill='none' d='M-7 53Q-3 57 2 52'/%3E%3Cpath fill='currentColor' d='M7 62Q18 60 21 81L11 83L7 70Z'/%3E%3Cpath stroke='currentColor' stroke-width='10' stroke-linecap='round' fill='none' d='M-16 59Q1 66 17 58'/%3E%3Cpath stroke='%23fff' stroke-width='2.6' d='M10 77L20 75M-11 59L-13 65M-6 60L-8 67' opacity='.8'/%3E%3C/g%3E%3C/defs%3E%3Cpath fill='%23c7e9f5' d='M0 106Q28 98 46 101Q76 92 104 98Q132 92 156 101L184 106Q100 112 0 106'/%3E%3Cuse href='%23friend' transform='translate(119 1)' color='%23ee414c'/%3E%3Cg transform='rotate(9 119 31)'%3E%3Cpath fill='%230aa685' d='M98 34Q101 7 120 9Q139 10 140 34Z'/%3E%3Cpath stroke='%2352d5ad' fill='none' stroke-width='3' d='M107 30Q107 19 115 12M116 30L119 12M127 30L124 13M135 30L129 15'/%3E%3Ccircle cx='119' cy='8' r='7.5' fill='%23f1ffed'/%3E%3Crect x='95' y='26' width='48' height='11' rx='5' fill='%2388edc9'/%3E%3C/g%3E%3Cuse href='%23friend' transform='translate(66 31) scale(-.72 .72)' color='%230ba987'/%3E%3Cg transform='rotate(-12 66 52)'%3E%3Cpath fill='%23f14950' d='M51 55Q51 35 65 35Q80 36 81 55Z'/%3E%3Cpath stroke='%23ff8a78' stroke-width='2.5' fill='none' d='M58 51L62 37M66 51V37M74 51L70 37'/%3E%3Ccircle cx='65' cy='35' r='5.6' fill='%23fff'/%3E%3Crect x='49' y='49' width='34' height='8' rx='4' fill='%23fff4e7'/%3E%3C/g%3E%3Cpath fill='%23fff' d='M8 106Q34 97 55 102Q73 98 89 103Q112 96 130 101Q154 98 175 106Z'/%3E%3Cpath fill='%23ffe4a1' d='M33 28L35 35L41 37L35 39L33 46L31 39L25 37L31 35ZM160 24L161.5 29L166 30.5L161.5 32L160 37L158.5 32L154 30.5L158.5 29Z'/%3E%3Cg fill='%23e6fbff'%3E%3Ccircle cx='16' cy='76' r='2'/%3E%3Ccircle cx='77' cy='14' r='2'/%3E%3Ccircle cx='169' cy='71' r='2.2'/%3E%3C/g%3E%3C/svg%3E") center/contain no-repeat;
+  }
+  #authOverlay .landing-hero::before {
+    inset:-48px calc(50% - 50vw + 14px) 56px;
+    z-index:-1;
+    --bb-flakes:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 418 300' fill='%23f1ffff'%3E%3Ccircle cx='44' cy='12' r='1.6'/%3E%3Ccircle cx='135' cy='86' r='1.5'/%3E%3Ccircle cx='278' cy='33' r='2.25'/%3E%3Ccircle cx='395' cy='136' r='1.3'/%3E%3Ccircle cx='72' cy='246' r='2'/%3E%3Ccircle cx='185' cy='181' r='2.4'/%3E%3Ccircle cx='307' cy='218' r='1.4'/%3E%3Cg opacity='.55'%3E%3Ccircle cx='202' cy='51' r='1.1'/%3E%3Ccircle cx='31' cy='147' r='2.6'/%3E%3Ccircle cx='345' cy='62' r='1.8'/%3E%3Ccircle cx='268' cy='137' r='1.3'/%3E%3Ccircle cx='91' cy='188' r='1.25'/%3E%3Ccircle cx='381' cy='264' r='2.8'/%3E%3Ccircle cx='219' cy='270' r='1.8'/%3E%3C/g%3E%3Cpath stroke='%23f1ffff' stroke-width='1.4' stroke-linecap='round' d='M319 100v14M313 103.5l12 7M313 110.5l12-7M317 102l2 2l2-2M317 112l2-2l2 2'/%3E%3C/svg%3E");
+    background-image:var(--bb-flakes),var(--bb-flakes);
+    background-size:418px 300px, 321px 230px;
+    background-position:0 0, 124px -60px;
+    opacity:.64;
+    mask-image:linear-gradient(90deg,#000 0%,#0004 18%,#0003 44%,#000 72%),
+               linear-gradient(transparent,#000 10% 90%,transparent);
+    mask-composite:intersect;
+  }
+  @media (max-width:760px) {
+    #authOverlay .landing-hero .landing-bottom-line::after { width:80px; right:1%; }
+    #authOverlay .landing-hero::before {
+      top:-28px;
+      opacity:.48;
+      mask-image:linear-gradient(90deg,#0009,#0003 20% 69%,#000 97%),
+                 linear-gradient(transparent,#000 10% 90%,transparent);
+    }
+  }
+  @media (prefers-reduced-motion:no-preference) {
+    #authOverlay .landing-hero::before {
+      animation:bb-snowfall 14s linear infinite paused;
+    }
+    #authOverlay.motion-on.hero-in-view:not(:has(#authPopupModal.open)) .landing-hero::before {
+      animation-play-state:running;
+    }
+  }
+}
+@keyframes bb-snowfall {
+  0%   { background-position:0 0, 124px -60px; }
+  50%  { background-position:26px 300px, 107px 55px; }
+  100% { background-position:0 600px, 124px 170px; }
+}
