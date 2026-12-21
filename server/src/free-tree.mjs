@@ -1,6 +1,6 @@
 import {object,requireValue,list,id,text} from './domain.mjs';
 import {contentVersion} from './conditional.mjs';
-import {groups,fileTitle,storeFile} from './free-library.mjs';
+import {groups,fileTitle,storeFile,normalizeGroup,detectHsg} from './free-library.mjs';
 import {readAuthorizedPages} from './documents.mjs';
 
 const uuid=()=>crypto.randomUUID();
@@ -18,10 +18,11 @@ export function fileRole(name){
 }
 function classify(title,fallback){
   const s=fold(title);
-  if(/\b(?:hsg|hoc sinh gioi|olympic)\b/.test(s))return groups[1];
-  if(/\b(?:vao 10|chuyen sinh|chuyen khtn|tuyen sinh 10)\b/.test(s))return groups[2];
+  const hsg=detectHsg(s,fallback);
+  if(hsg)return hsg;
+  if(/\b(?:vao 10|chuyen sinh|chuyen khtn|tuyen sinh 10)\b/.test(s))return groups[3];
   if(/\b(?:thpt|tot nghiep|lop 12)\b/.test(s))return groups[0];
-  return fallback;
+  return normalizeGroup(fallback);
 }
 const stamp=f=>f.id+'@'+f.rev;
 const reviewPath='drive/freeReview';
@@ -100,7 +101,9 @@ export async function planTree(src,entries,excluded=[],previous={},library={},le
     const unique=all.filter(f=>!invalidChoice(f)&&f.rev.length>=32);
     if(unique.some(f=>copies.get(f.rev)?.size>1))notes.push('Trùng tệp với thư mục khác');
     if(new Set(unique.map(f=>f.rev)).size<unique.length)notes.push('Có bản trùng');
-    const r={treeKey,fingerprint,title,group:classify(title,src.group),notes,phase:'review',token:uuid(),
+    const paperName=main.length===1?main[0].name:combined.length===1?combined[0].name:'';
+    const detected=detectHsg(paperName+' '+title,src.group);
+    const r={treeKey,fingerprint,title,group:detected||classify(title,src.group),notes,phase:'review',token:uuid(),
       files:Object.fromEntries(all.map(f=>['f_'+f.id,f])),code:existing?.code||'',base:existing?.version||''};
     if(answers.length===1&&!invalidChoice(answers[0]))r.answer=answers[0].id;
     if(main.length===1&&!invalidChoice(main[0]))r.main=main[0].id;
@@ -118,7 +121,7 @@ export async function planTree(src,entries,excluded=[],previous={},library={},le
     }
     if(same&&old.phase===r.phase&&old.base===r.base&&old.main===r.main&&old.answer===r.answer)r.token=old.token;
     if(existing&&existing.treeFingerprint!==fingerprint&&existing.treeKey)notes.push('Có bản cập nhật');
-    if(existing?.treeKey&&existing.group)r.group=existing.group;
+    if(existing?.group)r.group=normalizeGroup(existing.group);
     if(existing&&!existing.treeKey)r.phase='linked';
     rows['r_'+treeKey]=r;
   }
@@ -129,7 +132,7 @@ function item(r){
   if(a?.containsKey)notes.push('Phát hiện lời giải trong đề');
   if(a?.scanned)notes.push('Bản quét, cần kiểm tra');
   if(b?.scanned)notes.push('Đáp án dạng ảnh');
-  return {treeKey:r.treeKey,token:r.token,title:r.title,group:r.group,phase:r.phase,notes,existing:!!r.code,
+  return {treeKey:r.treeKey,token:r.token,title:r.title,group:normalizeGroup(r.group),phase:r.phase,notes,existing:!!r.code,
     main:r.main||'',answer:r.answer||'',error:r.error||'',files:files(r).map(f=>({
       id:f.id,name:f.name,role:f.role,disabled:!!invalidChoice(f),pages:f.asset?.pageCount||0,size:f.size
     }))};
@@ -189,7 +192,7 @@ export async function reviewTree(store,b,src){
   requireValue(b.action==='approve'&&Array.isArray(b.items)&&b.items.length>0&&b.items.length<=100&&typeof b.publish==='boolean');
   const unique=new Set(),batch=b.items.map(p=>{
     const r=current(state,src,p);
-    requireValue(!unique.has(r.treeKey)&&groups.includes(p.group)&&
+    requireValue(!unique.has(r.treeKey)&&groups.includes(normalizeGroup(p.group))&&
       (r.phase==='ready'&&!jobFor(r)||r.phase==='draft'&&b.publish&&r.code),conflict,409);
     unique.add(r.treeKey);
     requireValue(!r.code||b.publish,'Chọn đăng cập nhật để thay thế bản đã có.');
@@ -203,9 +206,9 @@ export async function reviewTree(store,b,src){
       const old=lib[code];
       requireValue(r.code?old?.treeKey===r.treeKey&&old.version===r.base&&!old.removed:!known.has(r.treeKey)&&!old,conflict,409);
       if(r.phase==='draft'){
-        lib[code]={...old,published:true,version,updatedAt:Date.now()};continue;
+        lib[code]={...old,group:normalizeGroup(old.group),published:true,version,updatedAt:Date.now()};continue;
       }
-      const row={...old,code,title:old?.title||r.title,group:p.group,description:old?.description||'',preview:old?.preview||'',
+      const row={...old,code,title:old?.title||r.title,group:normalizeGroup(p.group),description:old?.description||'',preview:old?.preview||'',
         kind:'essay',published:b.publish,allowDownload:old?.allowDownload??src.allowDownload===true,
         treeKey:r.treeKey,treeFingerprint:r.fingerprint,treeMain:r.main,treeAnswer:r.answer||'',
         main:lookup(r,r.main).asset,version,updatedAt:Date.now()};
