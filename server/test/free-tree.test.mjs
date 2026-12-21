@@ -105,7 +105,9 @@ test('review stays private, batch publication is atomic, no repeat work and upda
   assert.ok(a.notes.includes('Phát hiện lời giải trong đề'));
   assert.equal((await request({...a,action:'preview',file:a.answer,page:1})).image,page);
   await assert.rejects(request({...a,action:'preview',file:files[2].id,page:1}));
+  a.tags=['HSG','Lớp 9'];
   const approve={action:'approve',items:review.items,publish:true};
+  await assert.rejects(request({...approve,items:[a,{...review.items[1],tags:['x'.repeat(41)]}]}));
   await assert.rejects(request({...approve,items:[a,{...review.items[1],token:'stale'}]}),{status:409});
   assert.equal((await browse(store,null)).items.length,0);
   assert.equal((await request(approve)).count,2);
@@ -124,6 +126,7 @@ test('review stays private, batch publication is atomic, no repeat work and upda
   assert.equal((await call('read',{code,part:'pdf'},member)).documentKey,old.documentKey);
   await request({...approve,items:[(await status()).items[0]]});
   assert.notEqual((await call('read',{code,part:'pdf'},member)).documentKey,old.documentKey);
+  assert.deepEqual((await browse(store,null)).items.find(c=>c.code===code).tags,['HSG','Lớp 9']);
   assert.equal((await browse(store,null)).items.length,2);
 });
 test('protect class folders and never let a delegated account pair, read or approve a tree',async()=>{
@@ -172,7 +175,7 @@ test('admin review UI renders classifications, preserves checked rows, saves dra
   const ctx={document,window:{location,history:{pushState(_,__,url){location.hash=new URL(url,'https://example.org').hash;},replaceState(...args){this.pushState(...args);}},addEventListener(event,fn){this[event]=fn;}},
     navigateTo:id=>ctx.window.FreeLibrary.page(id),URL,AbortController,currentUser:owner,studentSubmissions:[],setInterval:()=>1,clearInterval:()=>{},
     confirm:()=>true,fetch:async()=>({json:()=>({freeLibrary:true,freeDocuments:true,freeTree:true})}),
-    BioBling:{browseFree:async()=>({items:[]}),call:async(p,b)=>p==='/drive/free'?configure(b):{items:[]}}};
+    BioBling:{browseFree:async()=>({items:[]}),call:async(p,b)=>p==='/drive/free'?configure(b):{items:[],tagSupport:true}}};
   vm.runInNewContext(readFileSync(new URL('../../free-library.js',import.meta.url),'utf8'),ctx);
   const d=document.querySelector('dialog');
   d.showModal=()=>{d.open=true;};d.close=()=>{d.open=false;};
@@ -188,9 +191,15 @@ test('admin review UI renders classifications, preserves checked rows, saves dra
     const box=[...d.querySelectorAll('.fl-candidate input')].find(x=>!x.disabled);
     box.checked=true;box.onchange();
   }
+  const input=d.querySelector('.fl-candidate .fl-tag-line input');
+  input.value='  Di   truyền ';input.oninput();input.onkeydown({key:'Enter',preventDefault(){}});
+  input.value='DI TRUYỀN';input.oninput();d.querySelector('.fl-candidate .fl-tag-line button').click();
+  assert.equal(d.querySelectorAll('.fl-candidate .fl-tag-pill').length,1);
   pick();click('Lưu nháp');await tick();
   assert.equal((await browse(store,null)).items.length,0);
   assert.match(d.textContent,/Đã lưu nháp/);
+  assert.match(d.querySelector('.fl-candidate .fl-tag-pill').textContent,/Di truyền/);
   pick();click('Đăng đã chọn');await tick();
+  assert.deepEqual(Array.from((await browse(store,null)).items[0].tags),['Di truyền']);
   assert.equal((await browse(store,null)).items.length,1);
 });

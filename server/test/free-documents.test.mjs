@@ -73,7 +73,7 @@ test('Drive requires dedicated folder, skips named keys, deduplicates files and 
   const {store}=setup();
   const cfg={hash:'valid',owner:'owner',freeReader:true,folders:{backup:'backup00001'}};
   const configure=b=>configureFree(store,b,cfg,cfg.owner);
-  const preset={action:'save',folder:'private00001',group:form.group,published:false,allowDownload:false};
+  const preset={action:'save',folder:'private00001',tags:[' Tế bào ','tế bào'],group:form.group,published:false,allowDownload:false};
   await store.put('drive/sources/c_1',{folder:'classroom01'});
   for(const folder of ['classroom01','backup00001'])await assert.rejects(configure({...preset,folder}));
   await configure(preset);
@@ -86,7 +86,7 @@ test('Drive requires dedicated folder, skips named keys, deduplicates files and 
   assert.equal((await run(scan)).file,null);
   assert.equal((await browse(store,null)).items.length,0);
   const rows=Object.values(await store.get('freeLibrary'));assert.equal(rows.length,1);
-  assert.equal(rows[0].title,'Sinh học 2026-2027');assert.equal(rows[0].allowDownload,false);
+  assert.deepEqual(rows[0].tags,['Tế bào']);assert.equal(rows[0].title,'Sinh học 2026-2027');assert.equal(rows[0].allowDownload,false);
   await configure({action:'scan',version:src.version});
   await assert.rejects(run(scan),{status:409});
   assert.equal(fileTitle('Sinh__học - Đề.pdf'),'Sinh học Đề');

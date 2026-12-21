@@ -1,6 +1,6 @@
 import {fileRole,treeStatus,treeTask,reviewTree,processTree} from './free-tree.mjs';
 import {requireValue,id,text,list,object} from './domain.mjs';
-import {fileTitle,groups,storeFile,normalizeGroup,detectHsg} from './free-library.mjs';
+import {fileTitle,groups,storeFile,normalizeGroup,detectHsg,cleanTags} from './free-library.mjs';
 
 const sourcePath='drive/freeSource';
 const uuid=()=>crypto.randomUUID();
@@ -38,7 +38,7 @@ export async function configureFree(store,body,cfg,owner,primary=false){
       requireValue(old,'Chưa kết nối thư mục.');
       return {...old,version,due:0,pending:null,error:'',scanning:false};
     }
-    return {folder:body.folder,version,group:normalizeGroup(body.group),published:body.tree?false:body.published,allowDownload:body.allowDownload,
+    return {folder:body.folder,version,tags:cleanTags(body.tags===undefined&&old?.folder===body.folder?old.tags:body.tags),group:normalizeGroup(body.group),published:body.tree?false:body.published,allowDownload:body.allowDownload,
       tree:body.tree===true,shared:body.tree===true&&body.shared===true,
       due:0,lastScan:old?.folder===body.folder?old.lastScan||0:0,error:''};
   });
@@ -111,7 +111,7 @@ export async function processFree(store,b,cfg,now,render=renderDrivePDF,env={}){
   requireValue(active?.version===source.version&&active.pending?.id===f.id,'Nguồn đã thay đổi.',409);
   const code='free_'+uuid();
   // Index and publication share a single atomic update. There is one connector under the script lock.
-  const row={code,main,title:fileTitle(f.name),kind:'essay',group:detectHsg(f.name,source.group)||normalizeGroup(source.group),description:'',preview:'',
+  const row={code,main,tags:source.tags||[],title:fileTitle(f.name),kind:'essay',group:detectHsg(f.name,source.group)||normalizeGroup(source.group),description:'',preview:'',
     version:uuid(),published:source.published,allowDownload:source.allowDownload,updatedAt:now};
   await store.patch('',{[key]:code,['freeLibrary/'+code]:row});
   await update({lastScan:now,error:'',pending:null,failedId:null,remaining:Math.max(0,source.remaining-1),

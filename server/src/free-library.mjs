@@ -2,6 +2,19 @@ import {admin,id,object,text,requireAdmin,requireValue,list,HttpError} from './d
 import {savePages,readAuthorizedPages} from './documents.mjs';
 import {cleanPaper} from './word.mjs';
 
+// Tags belong to the document, independently of its category or quiz topics.
+export function cleanTags(values=[]){
+  requireValue(Array.isArray(values)&&values.length<=10,'Mỗi tài liệu có tối đa 10 tag.');
+  const unique=new Map();
+  for(const value of values){
+    requireValue(typeof value==='string'&&value.length<=100&&!/[\p{Cc}\p{Cf}]/u.test(value),'Tag không hợp lệ.');
+    const label=value.normalize('NFC').trim().replace(/\s+/g,' ');
+    requireValue(label.length>0&&label.length<=40,'Tag cần từ 1 đến 40 ký tự.');
+    const key=label.toLowerCase();
+    if(!unique.has(key))unique.set(key,label);
+  }
+  return [...unique.values()];
+}
 export const groups=['THPT 9+','HSG Tỉnh THCS','HSG Tỉnh THPT','Chuyên Sinh'];
 export const normalizeGroup=value=>value==='HSG Tỉnh'?groups[1]:value;
 export function detectHsg(name,fallback){
@@ -23,7 +36,7 @@ export function fileTitle(name){
 function card(row,manage=false){
   const {code,title,group,kind,description='',preview='',questions,minutes,updatedAt}=row;
   const file=f=>f?{type:f.type,size:f.size,...(manage?{name:f.name}:{})}:null;
-  return {code,title,group:normalizeGroup(group),kind,description,preview,questions,minutes,updatedAt,
+  return {code,title,tags:row.tags||[],group:normalizeGroup(group),kind,description,preview,questions,minutes,updatedAt,
     hasImage:!!row.imageId,hasPdf:!!row.pdfId,hasRubric:!!(row.answer||row.rubricId),hasExam:!!row.examId,
     main:file(row.main),answer:file(row.answer),allowDownload:row.allowDownload??!row.main};
 }
@@ -136,7 +149,7 @@ export async function freeAction(path,b,user,store,validateExam){
   }
   if(path==='/free/manage'){
     const rows=list(await store.get('freeLibrary')).filter(r=>!r.removed);
-    return {items:rows.map(r=>({...card(r,true),published:r.published,version:r.version}))};
+    return {tagSupport:true,items:rows.map(r=>({...card(r,true),published:r.published,version:r.version}))};
   }
   if(path==='/free/state'){
     requireValue(['hide','publish','remove'].includes(b.action));
@@ -151,7 +164,7 @@ export async function freeAction(path,b,user,store,validateExam){
   const old=b.code?await store.get(key(code)):null;
   requireValue(!b.code||old&&!old.removed&&old.version===b.version,'Tài liệu đã thay đổi. Hãy tải lại.',409);
   requireValue(groups.includes(normalizeGroup(b.group))&&['quiz','essay'].includes(b.kind)&&(!old?.examId||b.kind==='quiz'));
-  const row={...old,code,kind:b.kind,group:normalizeGroup(b.group),title:text(b.title,160,true),description:text(b.description??'',900),
+  const row={...old,code,tags:cleanTags(b.tags===undefined?old?.tags:b.tags),kind:b.kind,group:normalizeGroup(b.group),title:text(b.title,160,true),description:text(b.description??'',900),
     preview:text(b.preview??'',1400),published:b.published===true,version:crypto.randomUUID(),updatedAt:Date.now()};
   delete row.year;delete row.schoolYear;
   if(b.editor===2){
