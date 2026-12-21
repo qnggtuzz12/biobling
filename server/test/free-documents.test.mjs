@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {createHandler} from '../src/worker.mjs';
 import assert from 'node:assert/strict';
 import {browse,freeAction,fileTitle} from '../src/free-library.mjs';
 import {configureFree,processFree,dueFree,claimRender} from '../src/free-drive.mjs';
@@ -177,4 +178,28 @@ test('free reader shares metadata on intent then click and cancels it when leavi
   find('.fl-back').click();assert.ok(requests[1].signal.aborted);
   requests[1].resolve({documentKey:'old'});await tick();
   assert.equal(opened.length,1);
+});
+
+test('free pages require an approved member and return inline, uncached images only',async()=>{
+  const {store,call}=setup();
+  await store.put('accounts',{member:{...member,id:4},pending:{...member,uid:'pending',id:5,status:'pending'}});
+  const {ref}=await call('upload',docx);
+  const {code}=await call('save',{...form,mainRef:ref});
+  const handler=createHandler({storeFactory:()=>store,identityVerifier:async uid=>({uid})});
+  const post=(path,body,uid='student')=>handler(new Request('https://test.invalid/free/'+path,{
+    method:'POST',headers:uid?{Authorization:'Bearer '+uid}:{},body:JSON.stringify(body)
+  }),{RELEASE_ENABLED:'true'});
+  const q={code,part:'pdf'};
+  const info=await (await post('read',q)).json();
+  assert.ok(info.documentKey);assert.equal(info.allowDownload,false);
+  assert.doesNotMatch(JSON.stringify(info),/https?:|\.docx|\.pdf|UEsDB/);
+  const body={...q,documentKey:info.documentKey,page:1};
+  const res=await post('page',body);
+  assert.equal(res.status,200);
+  assert.equal(res.headers.get('content-disposition'),'inline');
+  assert.equal(res.headers.get('cache-control'),'private, no-store');
+  assert.deepEqual(await res.json(),{image:page});
+  assert.equal((await post('page',body,'pending')).status,403);
+  assert.equal((await post('page',body,'')).status,401);
+  assert.equal((await post('resource',body)).status,403);
 });

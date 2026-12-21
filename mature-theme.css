@@ -1330,7 +1330,16 @@ dialog.fl-proof strong{overflow-wrap:anywhere}
   box-shadow:none;pointer-events:none;-webkit-touch-callout:none;
 }
 .reader-flow .reader-sheet::after{
-  content:"BioBling";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-29deg);
-  font-size:clamp(24px,10cqi,160px);font-weight:700;color:rgb(23 80 55 / 6%);pointer-events:none;
+  content:"";position:absolute;inset:0;background-image:var(--bb-stamp);
+  background-position:center;background-repeat:repeat;
+  background-size:clamp(210px,40cqi,340px) auto;opacity:.105;
+  pointer-events:none;user-select:none;
 }
+#bbReader.reader-masked #readerStage{opacity:0}
+#bbReader .reader-curtain{
+  position:absolute;inset:0;z-index:10;display:grid;place-items:center;
+  padding:24px;background:#edf2ef;color:#234a37;font-size:14px;font-weight:600;text-align:center;
+}
+#readerStage.reader-flow{-webkit-user-select:none;-webkit-touch-callout:none}
+@media print{body.bb-view-only{display:none!important}}
 @media(max-width:700px){#readerStage.reader-flow{padding:10px 6px}}

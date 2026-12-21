@@ -468,6 +468,10 @@ export function createHandler({identityVerifier=verifyIdentity,storeFactory=env=
   return async function handle(request,env){
     const origin=request.headers.get('Origin'),allowed=(env.ALLOWED_ORIGINS||'').split(',');
     const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Vary':'Origin',...(allowed.includes(origin)?{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Max-Age':'600'}:{})};
+    if(['/free/read','/free/page','/free/preview','/documents/page'].includes(new URL(request.url).pathname)){
+      headers['Content-Disposition']='inline';
+      headers['Cache-Control']='private, no-store';
+    }
     const reply=(v,status=200)=>new Response(JSON.stringify(v),{status,headers});
     try{
       requireValue(!origin||allowed.includes(origin),'Nguồn yêu cầu không được phép.',403);

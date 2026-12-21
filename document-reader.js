@@ -463,6 +463,74 @@
     }
     prepareNext(s);
   }
+  // Keep the identifier local. Share one repeating tile across all visible sheets.
+  function protectReader(s){
+    const id=String(currentUser.id??currentUser.uid).replace(/[^a-zA-Z0-9_.-]/g,'');
+    const time=new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',
+      day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+    const cover=document.createElement('div');
+    cover.className='reader-curtain';cover.setAttribute('role','status');
+    root.append(cover);
+    document.body.classList.add('bb-view-only');
+    let hidden=!!document.hidden,away=document.hasFocus?.()===false,shot=false,timer,clock;
+    function stamp(){
+      if(active!==s)return;
+      const label=time.format(new Date());
+      const tile='<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180">'+
+        '<g transform="translate(160 90) rotate(-26)" text-anchor="middle" font-family="Arial,sans-serif" fill="#133e30">'+
+        '<text font-size="17" font-weight="bold" y="-12">BioBling</text>'+
+        '<text font-size="13" y="7">ID '+id+'</text>'+
+        '<text font-size="13" y="25">'+label+' (GMT+7)</text></g></svg>';
+      stage.style.setProperty('--bb-stamp','url("data:image/svg+xml,'+encodeURIComponent(tile)+'")');
+      clearTimeout(clock);
+      clock=setTimeout(stamp,60000-Date.now()%60000);
+    }
+    function sync(){
+      const masked=hidden||away||shot;
+      root.classList.toggle('reader-masked',masked);
+      cover.hidden=!masked;
+      cover.textContent=shot?'Tài liệu chỉ xem trực tuyến trên BioBling':masked?'BioBling':'';
+    }
+    function visibility(){
+      hidden=!!document.hidden;
+      if(!hidden&&typeof document.hasFocus==='function')away=!document.hasFocus();
+      sync();
+    }
+    function blur(){away=true;sync();}
+    function focus(){away=false;hidden=!!document.hidden;sync();}
+    function prevent(e){e.preventDefault();}
+    function key(e){
+      if(active!==s)return;
+      const k=(e.key||'').toLowerCase();
+      if(k==='printscreen'||e.code==='PrintScreen'||e.keyCode===44){
+        prevent(e);shot=true;sync();clearTimeout(timer);
+        timer=setTimeout(()=>{shot=false;sync();},1600);
+      }else if(e.type==='keydown'&&(e.ctrlKey||e.metaKey)&&
+        (k==='p'||k==='s'||e.code==='KeyP'||e.code==='KeyS')){
+        prevent(e);e.stopImmediatePropagation();
+      }
+    }
+    const blocked=['contextmenu','dragstart','selectstart','copy','cut'];
+    for(const type of blocked)stage.addEventListener(type,prevent,true);
+    document.addEventListener('keydown',key,true);
+    document.addEventListener('keyup',key,true);
+    document.addEventListener('visibilitychange',visibility);
+    window.addEventListener?.('blur',blur);
+    window.addEventListener?.('focus',focus);
+    stamp();sync();
+    return ()=>{
+      clearTimeout(clock);clearTimeout(timer);
+      for(const type of blocked)stage.removeEventListener(type,prevent,true);
+      document.removeEventListener('keydown',key,true);
+      document.removeEventListener('keyup',key,true);
+      document.removeEventListener('visibilitychange',visibility);
+      window.removeEventListener?.('blur',blur);
+      window.removeEventListener?.('focus',focus);
+      stage.style.removeProperty('--bb-stamp');
+      root.classList.remove('reader-masked');cover.remove();
+      document.body.classList.remove('bb-view-only');
+    };
+  }
   // One persistent sheet per page. Keep decoded images only near the viewport.
   function continuous(s){
     stage.classList.add('reader-flow');
@@ -585,7 +653,7 @@
         top:stage.scrollTop===0?0:sheet.offsetTop+y*sheet.offsetHeight,behavior:'instant'});
     }
     stage.addEventListener('scroll',onScroll,options);
-    stage.addEventListener('contextmenu',event=>event.preventDefault(),{signal:events.signal});
+    const unprotect=protectReader(s);
     for(const type of ['wheel','touchstart','pointerdown'])stage.addEventListener(type,finish,options);
     const observer=typeof ResizeObserver!=='undefined'?new ResizeObserver(schedule):null;
     observer?.observe(stage);
@@ -598,7 +666,7 @@
         }else schedule();
       },
       destroy(){
-        events.abort();observer?.disconnect();clearTimeout(settle);
+        unprotect();events.abort();observer?.disconnect();clearTimeout(settle);
         if(frame)cancelAnimationFrame(frame);
         stage.style.removeProperty('padding-bottom');
         stage.classList.remove('reader-flow');

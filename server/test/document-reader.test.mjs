@@ -394,6 +394,10 @@ test('a large admin catalog retains scroll, mounted rows, and accent-insensitive
 function flowModel(saveData=false){
   const model=setup({saveData}),{ctx,api,item,stage}=model;
   const events=ctx.document.defaultView;
+  const win=ctx.document.createElement('div');
+  ctx.window.addEventListener=win.addEventListener.bind(win);
+  ctx.window.removeEventListener=win.removeEventListener.bind(win);
+  model.win=win;
   const moves=[],frames=new Set();
   ctx.requestAnimationFrame=fn=>{frames.add(fn);return fn;};
   ctx.cancelAnimationFrame=fn=>frames.delete(fn);
@@ -454,4 +458,35 @@ test('view-only data saver fetches visible pages only and revocation closes the 
   scroll(550);assert.equal(calls.length,3);
   calls[2].reject(Object.assign(Error('denied'),{status:403}));await flush();paint();
   assert.equal(stage.childElementCount,0);assert.ok(el('bbReader').hidden);
+});
+
+test('view-only protections are scoped to the reader and overlapping privacy events cannot reveal it early',()=>{
+  const {ctx,el,win,api,stage,tick,item}=flowModel();
+  const doc=ctx.document,root=el('bbReader');
+  const send=(target,type,fields={})=>{
+    const e=new doc.defaultView.Event(type,{bubbles:false,cancelable:true});
+    Object.assign(e,fields);target.dispatchEvent(e);return e.defaultPrevented;
+  };
+  const masked=()=>root.classList.contains('reader-masked');
+  const tile=decodeURIComponent(stage.style.getPropertyValue('--bb-stamp'));
+  assert.match(tile,/BioBling/);assert.match(tile,/ID 4</);assert.match(tile,/GMT\+7/);
+  assert.ok(doc.body.classList.contains('bb-view-only'));
+  for(const type of ['contextmenu','dragstart','selectstart','copy'])assert.ok(send(stage,type));
+  for(const key of ['s','P'])for(const mod of ['ctrlKey','metaKey'])assert.ok(send(doc,'keydown',{key,[mod]:true}));
+  send(el('readerPlus'),'blur');el('readerPlus').onclick();assert.equal(masked(),false);
+  send(win,'blur');assert.ok(masked());
+  send(doc,'keydown',{key:'PrintScreen'});send(win,'focus');
+  assert.match(root.querySelector('.reader-curtain').textContent,/Tài liệu chỉ xem trực tuyến trên BioBling/);
+  assert.ok(masked());
+  send(win,'blur');tick(1600);assert.ok(masked());
+  send(win,'focus');assert.equal(masked(),false);
+  doc.hidden=true;send(doc,'visibilitychange');send(win,'focus');assert.ok(masked());
+  doc.hidden=false;send(doc,'visibilitychange');assert.equal(masked(),false);
+  send(doc,'keyup',{code:'PrintScreen'});assert.ok(masked());
+  api.close();tick(1600);assert.equal(masked(),false);
+  assert.equal(doc.body.classList.contains('bb-view-only'),false);
+  assert.ok(!stage.style.getPropertyValue('--bb-stamp'));
+  assert.ok(!send(stage,'contextmenu'));assert.ok(!send(doc,'keydown',{key:'s',ctrlKey:true}));
+  api.open({...item,allowDownload:true});send(win,'blur');
+  assert.ok(!masked());assert.ok(!el('readerDownload').hidden);api.close();
 });
