@@ -184,3 +184,30 @@ test('public library deep links, search, group filters and back navigation stay 
   document.querySelector('.bb-open').click();
   assert.ok(host.hidden);assert.equal(location.hash,'');assert.equal(host.childElementCount,0);
 });
+
+test('landing preview counts public papers, selects one per group and keeps FREE across navigation',async()=>{
+  const html=readFileSync(new URL('../../index.html',import.meta.url),'utf8');
+  const {document}=parseHTML(html);
+  const link=document.querySelector('#authOverlay .bb-open');
+  assert.equal(link.getAttribute('href'),'#tai-lieu-mien-phi');
+  assert.ok(!link.hidden);
+  assert.equal(document.getElementById('bbHeroFree').textContent,'Xem kho đề miễn phí →');
+  const location={pathname:'/',search:'',hash:''};
+  const window={location,history:{pushState(_,__,url){location.hash=new URL(url,'https://example.org').hash;},replaceState(...args){this.pushState(...args);}},addEventListener(event,fn){this[event]=fn;}};
+  const items=['HSG Tỉnh','HSG Tỉnh','THPT 9+','Chuyên Sinh','THPT 9+'].map((group,i)=>({
+    code:'d'+i,title:'Đề '+i,kind:'quiz',group,updatedAt:i,published:i!==4
+  }));
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  vm.runInNewContext(readFileSync(new URL('../../free-library.js',import.meta.url),'utf8'),{
+    document,window,AbortController,currentUser:null,studentSubmissions:[],
+    fetch:async()=>({json:()=>({freeLibrary:true})}),BioBling:{browseFree:async()=>({items})}
+  });
+  await tick();
+  assert.equal(document.getElementById('bbExamCount').textContent,'3+');
+  assert.equal(document.getElementById('bbHeroFree').textContent,'Xem 4 đề miễn phí →');
+  const cards=[...document.querySelectorAll('#bbSamples a')];
+  assert.deepEqual(cards.map(a=>a.href.split('/').pop()),['d3','d1','d2']);
+  location.hash=cards[0].href;window.hashchange();await tick();
+  assert.equal(document.querySelector('#bbGuestLibrary h1').textContent,'Đề 3');
+  link.click();assert.equal(location.hash,'');assert.equal(link.querySelector('b').textContent,'FREE');
+});
