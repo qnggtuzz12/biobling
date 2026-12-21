@@ -390,3 +390,68 @@ test('a large admin catalog retains scroll, mounted rows, and accent-insensitive
   assert.equal(list.scrollTop,0);
   ctx.mediaDatabase=[];ctx.renderUploadedMediaTable();assert.equal(entries().length,0);
 });
+
+function flowModel(saveData=false){
+  const model=setup({saveData}),{ctx,api,item,stage}=model;
+  const events=ctx.document.defaultView;
+  const moves=[],frames=new Set();
+  ctx.requestAnimationFrame=fn=>{frames.add(fn);return fn;};
+  ctx.cancelAnimationFrame=fn=>frames.delete(fn);
+  function paint(){for(const fn of [...frames]){frames.delete(fn);fn();}}
+  function scroll(top){stage.scrollTop=top;stage.dispatchEvent(new events.Event('scroll'));paint();}
+  stage.scrollTo=options=>{moves.push(options);stage.scrollTop=options.top;};
+  const create=ctx.document.createElement.bind(ctx.document);
+  const scale=()=>Number(stage.style.getPropertyValue('--page-scale'))||1;
+  ctx.document.createElement=tag=>{
+    const el=create(tag);
+    if(tag==='div')Object.defineProperties(el,{
+      offsetHeight:{get:()=>1000*scale()},offsetWidth:{get:()=>700*scale()},
+      offsetLeft:{get:()=>0},offsetTop:{get:()=>16+[...stage.children].indexOf(el)*(el.offsetHeight+18)}
+    });
+    return el;
+  };
+  Object.defineProperties(stage,{clientHeight:{value:800},clientWidth:{value:700},scrollHeight:{get:()=>120*(1000*scale()+18)+14}});
+  api.open({...item,pageCount:120},{code:'exam',part:'pdf',back(){}});
+  return {...model,scroll,paint,moves};
+}
+
+test('free view-only sheets scroll continuously and skip network reads on long jumps',async()=>{
+  const {el,stage,calls,paint,scroll,tick,moves,api}=flowModel();
+  assert.equal(stage.children.length,120);
+  assert.equal(el('readerDownload').hidden,true);
+  assert.deepEqual(calls.map(r=>r.body.page),[1,2]);
+  assert.ok(calls.every(r=>r.path==='/free/page'));
+  calls[0].resolve();calls[1].resolve();await flush();paint();
+  assert.equal(stage.querySelectorAll('img').length,2);
+  scroll(980);assert.equal(el('readerPage').value,'2');
+  el('readerNext').onclick();paint();
+  assert.equal(moves.at(-1).top,2036);assert.equal(moves.at(-1).behavior,'smooth');
+  el('readerPage').onchange({target:{valueAsNumber:91}});
+  assert.equal(moves.at(-1).top,90*1018);
+  scroll(20000);assert.equal(calls.at(-1).body.page,91);
+  assert.ok(!calls.some(r=>r.body.page===20));assert.ok(calls[2].signal.aborted);
+  scroll(90*1018);tick(150);paint();
+  assert.equal(el('readerPage').value,'91');
+  assert.equal(el('readerTotal').textContent,'/ 120');
+  el('readerPlus').onclick();paint();
+  assert.equal(stage.style.getPropertyValue('--page-scale'),'1.25');
+  assert.equal(el('readerPage').value,'91');
+  el('readerFit').onclick();paint();
+  assert.equal(el('readerFit').textContent,'100%');
+  el('readerPrev').onclick();paint();assert.equal(el('readerPage').value,'90');
+  api.close();paint();
+  assert.equal(stage.childElementCount,0);assert.ok(!stage.classList.contains('reader-flow'));
+  assert.ok(calls.every(r=>r.signal.aborted));
+});
+
+test('view-only data saver fetches visible pages only and revocation closes the whole stack',async()=>{
+  const {el,stage,calls,scroll,paint}=flowModel(true);
+  assert.equal(calls.length,1);
+  calls[0].reject(Error('offline'));await flush();paint();
+  stage.querySelector('button').click();paint();
+  calls[1].resolve();await flush();paint();
+  assert.equal(stage.querySelectorAll('img').length,1);
+  scroll(550);assert.equal(calls.length,3);
+  calls[2].reject(Object.assign(Error('denied'),{status:403}));await flush();paint();
+  assert.equal(stage.childElementCount,0);assert.ok(el('bbReader').hidden);
+});

@@ -261,7 +261,8 @@
   function controls(s){
     $('readerPrev').disabled=s.page<=1;
     $('readerNext').disabled=s.page>=s.count;
-    $('readerPage').value=s.page;$('readerPage').max=s.count;
+    if(!s.flow||document.activeElement!==$('readerPage'))$('readerPage').value=s.page;
+    $('readerPage').max=s.count;
     $('readerTotal').textContent='/ '+s.count;
     $('readerFit').textContent=s.zoom+'%';
     $('readerMinus').disabled=s.zoom<=50;$('readerPlus').disabled=s.zoom>=300;
@@ -416,6 +417,7 @@
   async function showPage(n,retry=false,held=false){
     const s=active;
     if(!s)return;
+    if(s.flow)return s.flow.go(n);
     if(!Number.isInteger(n)||n<1||n>s.count){controls(s);return;}
     if(!retry&&s.page===n&&(s.pending||s.shown===n)){controls(s);return;}
     const turn=++s.turn;
@@ -461,9 +463,153 @@
     }
     prepareNext(s);
   }
+  // One persistent sheet per page. Keep decoded images only near the viewport.
+  function continuous(s){
+    stage.classList.add('reader-flow');
+    const sheets=[null],events=new AbortController(),options={signal:events.signal,passive:true};
+    let frame=0,settle,target=0,paused=false;
+    const placeholder=n=>'Trang '+n+' / '+s.count;
+    const fragment=document.createDocumentFragment();
+    for(let n=1;n<=s.count;n++){
+      const sheet=document.createElement('div');
+      sheet.className='reader-sheet';
+      sheet.setAttribute('role','group');sheet.setAttribute('aria-label',placeholder(n));
+      sheet.textContent=placeholder(n);
+      fragment.append(sheet);sheets.push(sheet);
+    }
+    stage.replaceChildren(fragment);
+    stage.scrollTop=stage.scrollLeft=0;
+    controls(s);
+    function schedule(){
+      if(!frame&&active===s&&!paused)frame=requestAnimationFrame(update);
+    }
+    function release(n){
+      discard(s,n);
+      sheets[n].textContent=placeholder(n);
+      sheets[n].removeAttribute('aria-busy');
+    }
+    function fetchSheet(n){
+      const sheet=sheets[n],row=requestPage(s.ref,n,s.count);
+      s.cache.set(n,row);
+      sheet.setAttribute('aria-busy','true');
+      sheet.textContent='Đang tải trang '+n+'…';
+      row.ready.then(()=>{
+        if(active!==s||s.cache.get(n)!==row)return;
+        if(s.account!==owner())return closeDocViewer();
+        sheet.removeAttribute('aria-busy');
+        if(row.error){
+          if(denied(row.error))return failure(row.error);
+          const retry=document.createElement('button');
+          retry.type='button';retry.textContent='Tải lại trang '+n;
+          retry.onclick=()=>{release(n);schedule();};
+          sheet.replaceChildren(retry);
+        }else{
+          const img=row.picture;
+          // Preserve the reading position if a preceding page isn't A4.
+          const above=n<s.page&&!target,oldHeight=above?sheet.offsetHeight:0,oldTop=stage.scrollTop;
+          if(img.naturalWidth&&img.naturalHeight)sheet.style.aspectRatio=img.naturalWidth+' / '+img.naturalHeight;
+          sheet.replaceChildren(img);
+          if(above)stage.scrollTop=oldTop+sheet.offsetHeight-oldHeight;
+        }
+        schedule();
+      });
+    }
+    function update(){
+      frame=0;
+      if(active!==s||paused)return;
+      if(s.account!==owner())return closeDocViewer();
+      // Reserve enough trailing space for navigation even when several short
+      // landscape pages fit in one viewport at reduced zoom.
+      const tail=Math.max(16,stage.clientHeight-sheets[s.count].offsetHeight-sheets[1].offsetTop);
+      if(stage.style.paddingBottom!==tail+'px')stage.style.paddingBottom=tail+'px';
+      const top=stage.scrollTop,bottom=top+stage.clientHeight;
+      const line=top+stage.clientHeight*.35;
+      let first=1,last=s.count;
+      while(first<last){
+        const mid=(first+last+1)>>1;
+        if(sheets[mid].offsetTop<=top)first=mid;
+        else last=mid-1;
+      }
+      let current=first;
+      const visible=[];
+      for(let n=first;n<=s.count;n++){
+        const sheet=sheets[n],y=sheet.offsetTop;
+        if(y>=bottom)break;
+        const end=y+sheet.offsetHeight;
+        if(y<=line&&y-top<=sheet.offsetHeight/2+18)current=n;
+        if(end>top)visible.push(n);
+      }
+      if(top<=1)current=1;
+      else if(bottom>=stage.scrollHeight-1)current=s.count;
+      if(s.page!==current){
+        s.page=current;controls(s);
+      }
+      // While crossing a long document, skip the intermediate network requests.
+      const wanted=new Set(target?[target]:[current,...visible]);
+      if(!target&&canPrepare()&&visible.length){
+        const first=visible[0],last=visible.at(-1);
+        if(last<s.count)wanted.add(last+1);
+        if(first>1)wanted.add(first-1);
+      }
+      for(const [n,row] of s.cache)if(!wanted.has(n)&&!(target&&row.picture&&visible.includes(n)))release(n);
+      let loading=0;
+      for(const row of s.cache.values())if(row.loading)loading++;
+      for(const n of wanted){
+        if(loading>=2)break;
+        if(!s.cache.has(n)){fetchSheet(n);loading++;}
+      }
+      root.classList.toggle('reader-busy',!!s.cache.get(target||current)?.loading);
+    }
+    function finish(){
+      clearTimeout(settle);
+      target=0;schedule();
+    }
+    function onScroll(){
+      if(target){clearTimeout(settle);settle=setTimeout(finish,150);}
+      schedule();
+    }
+    function go(n){
+      if(!Number.isInteger(n)||n<1||n>s.count){controls(s);return;}
+      target=n;
+      const behavior=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'instant':'smooth';
+      stage.scrollTo({top:Math.max(0,sheets[n].offsetTop-sheets[1].offsetTop),behavior});
+      onScroll();
+    }
+    function resize(value){
+      finish();
+      const sheet=sheets[s.page],mid=stage.clientWidth/2;
+      const center=(stage.scrollLeft+mid-sheet.offsetLeft)/Math.max(1,sheet.offsetWidth);
+      const y=(stage.scrollTop-sheet.offsetTop)/Math.max(1,sheet.offsetHeight);
+      s.zoom=Math.max(50,Math.min(300,value));controls(s);
+      stage.scrollTo({left:Math.max(0,sheet.offsetLeft+center*sheet.offsetWidth-mid),
+        top:stage.scrollTop===0?0:sheet.offsetTop+y*sheet.offsetHeight,behavior:'instant'});
+    }
+    stage.addEventListener('scroll',onScroll,options);
+    stage.addEventListener('contextmenu',event=>event.preventDefault(),{signal:events.signal});
+    for(const type of ['wheel','touchstart','pointerdown'])stage.addEventListener(type,finish,options);
+    const observer=typeof ResizeObserver!=='undefined'?new ResizeObserver(schedule):null;
+    observer?.observe(stage);
+    s.flow={go,resize,step:d=>go((target||s.page)+d),
+      visibility(){
+        paused=document.hidden;
+        if(paused){
+          clearTimeout(settle);target=0;
+          for(const [n,row] of s.cache)if(row.loading||n!==s.page)release(n);
+        }else schedule();
+      },
+      destroy(){
+        events.abort();observer?.disconnect();clearTimeout(settle);
+        if(frame)cancelAnimationFrame(frame);
+        stage.style.removeProperty('padding-bottom');
+        stage.classList.remove('reader-flow');
+      }
+    };
+    update();
+  }
   function close(){
     if(!active)return;
     const s=active;active=null;
+    s.flow?.destroy();
     clearTimeout(s.ahead);stopLoading(s);
     for(const n of s.cache.keys())discard(s,n);
     s.saving?.abort();s.free?.contact?.remove();
@@ -498,9 +644,12 @@
     $('docViewerTitle').textContent=item.title;
     download.hidden=!allowed;download.disabled=false;download.textContent=free?'Tải tệp gốc':'Tải PDF';$('readerViewOnly').hidden=allowed;
     $('docViewerModal').classList.add('open');document.body.style.overflow='hidden';
-    showPage(1);stage.focus({preventScroll:true});
+    if(free&&!allowed)continuous(active);
+    else showPage(1);
+    stage.focus({preventScroll:true});
   }
   document.addEventListener('visibilitychange',()=>{
+    if(active?.flow)return active.flow.visibility();
     if(document.hidden){
       resetWarm();
       if(active){
@@ -513,12 +662,12 @@
   // pinch zoom and vertical reading to the browser.
   let touch=null;
   stage.addEventListener('touchstart',e=>{
-    touch=e.touches.length===1&&active?.zoom<=100&&stage.scrollWidth<=stage.clientWidth+1?e.touches[0]:null;
+    touch=!active?.flow&&e.touches.length===1&&active?.zoom<=100&&stage.scrollWidth<=stage.clientWidth+1?e.touches[0]:null;
   },{passive:true});
   stage.addEventListener('touchcancel',()=>{touch=null;},{passive:true});
   stage.addEventListener('touchend',e=>{
     const start=touch;touch=null;
-    if(!start||e.touches.length||!active||active.zoom>100||window.visualViewport?.scale>1.01)return;
+    if(!start||e.touches.length||!active||active.flow||active.zoom>100||window.visualViewport?.scale>1.01)return;
     const end=e.changedTouches[0],dx=end.clientX-start.clientX,dy=end.clientY-start.clientY;
     if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*2)showPage(active.page+(dx<0?1:-1));
   },{passive:true});
@@ -579,12 +728,15 @@
       if(active===s){s.saving=null;download.textContent=s.free?'Tải tệp gốc':'Tải PDF';download.disabled=false;}
     }
   };
-  $('readerPrev').onclick=()=>showPage(active.page-1);
-  $('readerNext').onclick=()=>showPage(active.page+1);
+  const step=(d,held=false)=>active?.flow?active.flow.step(d):showPage(active.page+d,false,held);
+  $('readerPrev').onclick=()=>step(-1);
+  $('readerNext').onclick=()=>step(1);
   $('readerPage').onchange=e=>showPage(e.target.valueAsNumber);
+  $('readerPage').onblur=()=>{if(active?.flow)$('readerPage').value=active.page;};
   $('readerPage').onkeydown=e=>{if(e.key==='Enter')e.target.blur();};
   const zoom=value=>{
     if(!active)return;
+    if(active.flow)return active.flow.resize(value);
     const width=stage.clientWidth,height=stage.clientHeight;
     const x=(stage.scrollLeft+width/2)/Math.max(1,stage.scrollWidth);
     const y=stage.scrollTop>0?(stage.scrollTop+height/2)/Math.max(1,stage.scrollHeight):0;
@@ -598,7 +750,7 @@
     if(!active||e.altKey||e.metaKey||e.ctrlKey||e.isComposing)return;
     if(e.key==='Escape')return closeDocViewer();
     if(e.target.tagName==='INPUT')return;
-    if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();showPage(active.page+(e.key==='ArrowRight'?1:-1),false,e.repeat);}
+    if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();step(e.key==='ArrowRight'?1:-1,e.repeat);}
   });
   document.addEventListener('keyup',e=>{
     if(e.key==='ArrowLeft'||e.key==='ArrowRight')active?.flushTurn?.();
