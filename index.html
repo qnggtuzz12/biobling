@@ -2557,8 +2557,7 @@
       </div>
 
       <div class="landing-corner-actions">
-        <a class="corner-btn-login bb-open" href="#tai-lieu-mien-phi"><span>Tài liệu miễn phí</span><b>FREE</b></a>
-        <a class="corner-btn-login bb-mentors-link" href="#meetMentors" onclick="landingMotion.jump(event)">Mentor</a>
+        <button class="corner-btn-login bb-open" type="button" hidden data-startup-gate disabled>Tài liệu miễn phí</button>
         <a href="#landingContact" class="corner-btn-login" onclick="if(typeof landingMotion!=='undefined')landingMotion.jump(event)">Liên hệ</a>
         <button type="button" class="corner-btn-login" data-startup-gate disabled onclick="openAuthPopup('login')">
           <i class="fa-solid fa-right-to-bracket"></i> Đăng nhập
@@ -2570,70 +2569,35 @@
     </header>
 
     <main id="bbGuestLibrary" aria-label="Tài liệu miễn phí" hidden></main>
+    <div class="landing-ambient-orb orb-1"></div>
+    <div class="landing-ambient-orb orb-2"></div>
+
     <div class="landing-container">
-      <section class="landing-hero" aria-labelledby="bbHeroTitle">
-        <div>
-          <div class="bb-kicker">BioBling · Luyện thi Sinh học</div>
-          <h1 id="bbHeroTitle">Học sâu Sinh học.<br><em>Vững vàng đi thi.</em></h1>
-          <p>Ôn thi THPT 9+, học sinh giỏi và chuyên Sinh cùng Nguyễn Quang Tú và Trần Đức Anh. Học theo lộ trình riêng, xem lại bài giảng và luyện đề ngay trên BioBling.</p>
-          <div class="bb-actions">
-            <a class="bb-primary" href="#tai-lieu-mien-phi" id="bbHeroFree">Xem kho đề miễn phí →</a>
-            <a href="#landingContact" onclick="landingMotion.jump(event)">Liên hệ tư vấn 1:1</a>
+      <!-- Hero giới thiệu trung tâm & tương tác nhanh -->
+      <div class="landing-hero">
+        <span class="landing-pill-badge">
+          <i class="fa-solid fa-dna"></i> BIOBLING · HỌC SINH HỌC CÙNG TÚ & ĐỨC ANH
+        </span>
+        <h1><span class="kinetic-gradient-text">BioBling - 2B</span></h1>
+        <div class="kinetic-typewriter-line">
+          <div class="landing-phrases">
+            <span>Lộ trình cá nhân hóa 1:1 &amp; nhóm nhỏ — Ôn thi THPT 9+, HSG tỉnh &amp; chuyên Sinh</span>
+            <span>Giải Nhì HSG Quốc gia môn Sinh học &amp; tuyển thẳng Y khoa Đại học Y Hà Nội</span>
+            <span>Huy chương Vàng Duyên hải Bắc Bộ &amp; Olympic KHTN</span>
+            <span>Kho bài giảng video, tài liệu chuyên sâu &amp; phòng khảo thí chuẩn Bộ GD&amp;ĐT</span>
           </div>
-          <button type="button" class="bb-enter" data-startup-gate disabled onclick="openAuthPopup('login')">Đã có tài khoản? <strong>Vào lớp →</strong></button>
-          <noscript>Bật JavaScript để đăng nhập và xem kho đề.</noscript>
         </div>
-        <svg class="bb-specimen" viewBox="0 0 520 426" aria-hidden="true" fill="none">
- <defs>
- <linearGradient id="bbLeaf" x2=".7" y2="1"><stop stop-color="#174f37"/><stop offset=".54" stop-color="#42835b"/><stop offset="1" stop-color="#9abb75"/></linearGradient>
- <linearGradient id="bbPod" x2="1" y2=".15"><stop stop-color="#215a34"/><stop offset=".25" stop-color="#689b47"/><stop offset=".45" stop-color="#d9ed99"/><stop offset=".85" stop-color="#98bc57"/><stop offset="1" stop-color="#477c39"/></linearGradient>
- <radialGradient id="bbPea" cx=".32" cy=".25" r=".8"><stop stop-color="#e6f6b7"/><stop offset=".3" stop-color="#bddf79"/><stop offset=".75" stop-color="#80b043"/><stop offset="1" stop-color="#3c702f"/></radialGradient>
- <pattern id="bbDots" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#a2bfa9"/></pattern>
- <clipPath id="bbClip"><path d="M0 0C-46-3-65-51-45-98Q-36-124-14-150C-15-120 34-124 44-75Q57-13 0 0Z"/></clipPath>
- <g id="bbBlade">
- <path d="M0 0C-46-3-65-51-45-98Q-36-124-14-150C-15-120 34-124 44-75Q57-13 0 0Z" fill="url(#bbLeaf)" stroke="#245339"/>
- <path d="M0 0Q14-71-14-150Q-36-124-45-98C-65-51-46-3 0 0" fill="#114c35" opacity=".22"/>
- <g stroke="#e3f6ba" stroke-linecap="round"><path d="M0 4Q14-71-14-149" stroke-width="1.6"/>
- <path clip-path="url(#bbClip)" opacity=".64" stroke-width=".94" d="M1 -9q-22.3 -8 -29 -31M1 -13q22.3 -10 29 -29 M2 -18q-26.18 -8 -34 -31M2 -22q26.18 -10 34 -29 M3 -27q-29.26 -8 -38 -31M3 -31q29.26 -10 38 -29 M3 -36q-31.57 -8 -41 -31M3 -40q31.57 -10 41 -29 M3 -45q-33.11 -8 -43 -31M3 -49q33.11 -10 43 -29 M3 -54q-33.88 -8 -44 -31M3 -58q33.88 -10 44 -29 M2 -63q-33.88 -8 -44 -31M2 -67q33.88 -10 44 -29 M1 -72q-33.11 -8 -43 -31M1 -76q33.11 -10 43 -29 M-1 -81q-31.57 -8 -41 -31M-1 -85q31.57 -10 41 -29 M-2 -90q-30.03 -8 -39 -31M-2 -94q30.03 -10 39 -29 M-4 -99q-26.95 -8 -35 -31M-4 -103q26.95 -10 35 -29 M-6 -108q-23.1 -8 -30 -31M-6 -112q23.1 -10 30 -29 M-8 -117q-19.25 -8 -25 -31M-8 -121q19.25 -10 25 -29 M-10 -126q-13.86 -8 -18 -31M-10 -130q13.86 -10 18 -29"/></g></g>
- <g id="bbPetal"><path d="M0 0C-33-3-57-36-42-56Q-28-76-11-69Q6-86 27-66C55-36 24-7 0 0" fill="#fcfff5" stroke="#77997e"/><path d="M0-2Q-3-37-13-61M-1-3Q-20-43-33-49M2-5Q22-37 17-58M0-4Q-28-32-39-30M2-3Q27-22 31-36" stroke="#abc6a2"/></g>
- </defs>
- <circle cx="266" cy="211" r="185" fill="#e6f1e6"/>
- <circle cx="266" cy="211" r="199" stroke="#b1cdb7" stroke-dasharray="2 5"/>
- <path d="M29 83h148v113H29zM378 258h122v88H378z" fill="url(#bbDots)" opacity=".65"/>
- <g stroke="#326d45" stroke-linecap="round">
- <path d="M175 405Q216 239 283 119Q313 60 391 85M220 262Q187 193 147 164M260 162Q215 90 175 110" stroke-width="5"/>
- <path d="M282 124Q284 72 254 50C215 22 203 60 225 63C250 64 219 10 191 36S137 70 123 37M225 264C111 191 96 337 55 283C38 255 83 242 78 268S31 289 31 248M320 87C330 60 355 63 362 40S343 21 345 38S411 55 419 25" stroke-width="2"/>
- </g>
- <use href="#bbBlade" transform="translate(202 307) rotate(-74) scale(.86 .96)"/>
- <use href="#bbBlade" transform="translate(193 343) rotate(68) scale(.81 .82)"/>
- <use href="#bbBlade" transform="translate(218 253) rotate(-15) scale(.83 .91)"/>
- <use href="#bbBlade" transform="translate(166 178) rotate(-61) scale(.82 .81)"/>
- <use href="#bbBlade" transform="translate(276 136) rotate(26) scale(.63 .79)"/>
- <use href="#bbBlade" transform="translate(348 80) rotate(72) scale(.69 .76)"/>
- <g transform="translate(184 108) rotate(-35)"><use href="#bbPetal"/><use href="#bbPetal" transform="rotate(-65) scale(.72)"/><use href="#bbPetal" transform="rotate(33) scale(.72 .65)"/><path d="M0 6Q-40-2-30-26Q-6-35 4-3L14 7Z" fill="#e2edcd" stroke="#66825c"/></g>
- <g transform="translate(387 83) rotate(17)" stroke="#3c733b">
- <path d="M0-4C61 7 69 170 1 261Q-1 240-11 225C-46 180-41 50 0-4" fill="url(#bbPod)" stroke-width="2"/>
- <path d="M1 8C-19 73-28 172 3 244C26 213 52 85 1 8" fill="#eff4bc"/>
- <path d="M4 11C35 59 43 174 3 244C59 173 61 54 4 11" fill="#649844"/>
- <circle cx="3" cy="40" r="14" fill="url(#bbPea)"/><circle cx="6" cy="74" r="17" fill="url(#bbPea)"/><circle cx="7" cy="111" r="18" fill="url(#bbPea)"/><circle cx="6" cy="148" r="18" fill="url(#bbPea)"/><circle cx="5" cy="184" r="16" fill="url(#bbPea)"/><circle cx="3" cy="214" r="12" fill="url(#bbPea)"/>
- <path d="M-4 0Q-27-2-33 27Q-10 22 0 9L18 23L7 1Z" fill="#346f37"/>
- </g>
- <g stroke="#39694d"><path d="M360 187h84l18-18h46M158 273l-68-75H17"/><circle cx="360" cy="187" r="4" fill="white"/><circle cx="158" cy="273" r="4" fill="white"/></g>
- <g fill="#28593c" font-family="Georgia,serif" font-style="italic"><text x="19" y="191">Lá chét</text><text x="469" y="162">Hạt</text><text font-size="21" x="309" y="392">Pisum sativum</text></g>
-</svg>
-      </section>
-      <ul class="bb-facts">
-        <li><strong>2× <i class="fa-solid fa-medal" aria-hidden="true"></i></strong>Giải Nhì HSG Quốc gia</li>
-        <li><strong>HCV <i class="fa-solid fa-medal" aria-hidden="true"></i></strong>Duyên hải &amp; Olympic KHTN</li>
-        <li><strong id="bbExamCount">Kho đề</strong>Đề Chuyên &amp; HSG miễn phí</li>
-        <li><strong>1:1</strong>Hoặc nhóm 3–4 học sinh</li>
-      </ul>
-      <section class="bb-sampler" aria-labelledby="bbSampleTitle">
-        <div class="landing-mentor-intro"><div><span>LUYỆN ĐỀ</span><h2 id="bbSampleTitle">Kho tài liệu miễn phí</h2></div>
-          <a href="#tai-lieu-mien-phi">Mở toàn bộ kho đề →</a></div>
-        <div id="bbSamples" aria-live="polite">Đang tải đề từ kho…</div>
-      </section>
-      <div class="landing-mentor-intro" id="meetMentors"><div><span>NGƯỜI ĐỒNG HÀNH</span><h2>Gặp gỡ hai Mentor</h2></div></div>
+        <p>
+          Ôn thi THPT, HSG và chuyên Sinh cùng Nguyễn Quang Tú và Trần Đức Anh. Học 1:1 hoặc nhóm nhỏ, có video để xem lại và đề luyện tập ngay trên BioBling.
+        </p>
+        <div class="landing-quick-cta"><a href="#landingContact" class="cta-social-btn fb" onclick="if(typeof landingMotion!=='undefined')landingMotion.jump(event)">Liên hệ tư vấn <span aria-hidden="true">↓</span></a><button type="button" class="cta-social-btn" data-startup-gate disabled onclick="openAuthPopup('login')" style="background:rgba(255,255,255,0.14);border-color:rgba(255,255,255,0.35);">
+            <i class="fa-solid fa-laptop-medical"></i> Đã có tài khoản? Vào lớp →
+          </button></div>
+        <noscript>Bật JavaScript để đăng nhập. Bạn vẫn có thể xem thông tin và liên hệ bên dưới.</noscript>
+        <div class="landing-bottom-line"><a href="#meetMentors" onclick="if(typeof landingMotion!=='undefined')landingMotion.jump(event)">Gặp Mentor <span aria-hidden="true">↓</span></a><button type="button" id="landingMotionToggle" data-startup-gate disabled aria-pressed="false" onclick="landingMotion.toggle()">Tạm dừng hiệu ứng</button></div>
+      </div>
+
+      <div class="landing-mentor-intro" id="meetMentors"><div><span>NGƯỜI ĐỒNG HÀNH</span><h2>THÔNG TIN MENTOR</h2></div></div>
       <!-- Hồ sơ số hóa của 2 Mentor -->
       <div class="mentor-grid">
 
@@ -2645,7 +2609,7 @@
             </div>
             <div class="mentor-head-info">
               <span class="mentor-role-tag"><i class="fa-solid fa-user-doctor"></i> Mentor · Gia Sư Sinh Học</span>
-              <h2>Nguyễn Quang Tú</h2>
+              <h2>NGUYỄN QUANG TÚ</h2>
               <p>Chuyên Sinh THPT Chuyên Bắc Ninh (2023–2026) · Y Khoa Đại học Y Hà Nội</p>
             </div>
           </div>
@@ -2654,8 +2618,7 @@
             <!-- Nút tương tác liên hệ trực tiếp -->
             
 
-            <div class="bb-awards"><span>2× Giải Nhì HSG Quốc gia</span><span>2× HCV Duyên hải</span><span>HCV Olympic KHTN</span></div>
-            <details><summary>Xem chi tiết</summary>
+            <!-- Học vấn -->
             <div class="mentor-sec-block">
               <h3 class="mentor-sec-title"><i class="fa-solid fa-graduation-cap"></i> Học Vấn</h3>
               <ul class="mentor-list">
@@ -2677,7 +2640,7 @@
               </ul>
             </div>
 
-            </details>
+            <!-- Kĩ năng ngoài & Hình thức dạy -->
             
 
             
@@ -2692,7 +2655,7 @@
             </div>
             <div class="mentor-head-info">
               <span class="mentor-role-tag"><i class="fa-solid fa-user-doctor"></i> Mentor · Gia Sư Sinh Học</span>
-              <h2>Trần Đức Anh</h2>
+              <h2>TRẦN ĐỨC ANH</h2>
               <p>Chuyên Sinh THPT Chuyên Bắc Ninh (2023–2026) · Tân Sinh viên Đại học Y Hà Nội</p>
             </div>
           </div>
@@ -2701,8 +2664,7 @@
             <!-- Nút tương tác liên hệ trực tiếp -->
             
 
-            <div class="bb-awards"><span>Giải Nhì HSG Quốc gia</span><span>Học bổng Odon Vallet</span><span>Tuyển thẳng Y Hà Nội</span></div>
-            <details><summary>Xem chi tiết</summary>
+            <!-- Học vấn -->
             <div class="mentor-sec-block">
               <h3 class="mentor-sec-title"><i class="fa-solid fa-graduation-cap"></i> Học Vấn</h3>
               <ul class="mentor-list">
@@ -2740,7 +2702,7 @@
               </div>
             </div>
 
-            </details>
+            <!-- Phương pháp giảng dạy & Đối tượng -->
             
 
             
@@ -2767,10 +2729,9 @@
         <div class="footer-person"><h3>Nguyễn Quang Tú</h3><a href="tel:0868285730">0868 285 730</a><a href="mailto:castanguyen13@gmail.com">castanguyen13@gmail.com</a><a href="https://web.facebook.com/ngcasta" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-facebook" aria-hidden="true"></i> Facebook Quang Tú ↗</a></div>
         
       </div>
-      <div class="footer-bottom"><span>BioBling LMS - 2B</span><button type="button" id="landingMotionToggle" data-startup-gate disabled aria-pressed="false" onclick="landingMotion.toggle()">Tạm dừng hiệu ứng</button></div>
+      <div class="footer-bottom"><span>BioBling LMS - 2B</span></div>
     </footer>
 
-    <a class="bb-dock" href="#tai-lieu-mien-phi">Xem tài liệu miễn phí →</a>
     <!-- MODAL ĐĂNG NHẬP / ĐĂNG KÝ TÀI KHOẢN (Mở khi bấm nút ở góc màn hình) -->
     <div id="authPopupModal" class="auth-popup-backdrop" onclick="if(event.target===this) closeAuthPopup()">
       <div class="auth-card">
@@ -8362,13 +8323,6 @@
     const landingMotion=(()=>{
       const root=document.getElementById('authOverlay');
       const hero=root.querySelector('.landing-hero');
-    const mobile=window.matchMedia('(max-width:680px)');
-    function syncDock(){
-      root.classList.toggle('past-hero',mobile.matches&&root.scrollTop>0&&hero.getBoundingClientRect().bottom<=0);
-    }
-    root.addEventListener('scroll',syncDock,{passive:true});
-    mobile.addEventListener?.('change',syncDock);
-    if(window.ResizeObserver)new ResizeObserver(syncDock).observe(hero);
       const toggle=document.getElementById('landingMotionToggle');
       const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
       const preference='biobling_landing_motion';
@@ -8376,7 +8330,7 @@
       let observer=null,active=false;
       const targets=root.querySelectorAll([
         '.landing-mentor-intro',
-        '.mentor-banner',
+        '.mentor-banner', '.mentor-sec-block', '.mentor-grade-box',
         '.biobling-study-grid article', '.biobling-footer-grid > div', '.footer-bottom'
       ].join(','));
 

@@ -120,9 +120,7 @@ window.FreeLibrary=(()=>{
   function showGuest(active){
     guestHost.hidden=!active;
     $('authOverlay').classList.toggle('fl-public',active);
-    const entry=$('authOverlay').querySelector('.bb-open');
-    (entry.querySelector('span')||entry).textContent=active?'Trang chủ':'Tài liệu miễn phí';
-    if(entry.tagName==='A')entry.setAttribute('href',active?'#':route);
+    $('authOverlay').querySelector('.bb-open').textContent=active?'Trang chủ':'Tài liệu miễn phí';
     if(active&&typeof landingMotion!=='undefined')landingMotion.stop();
   }
   function leave(){
@@ -197,9 +195,8 @@ window.FreeLibrary=(()=>{
     box.setAttribute('role','status');box.append(note('Đang tải danh sách…'));
     catalog.replaceChildren(make('h1','Tài liệu miễn phí'),box);
     try{
-      const data=manage?await BioBling.call('/free/manage',{}, {signal:task.signal}):await (listing||BioBling.browseFree('',task.signal));
+      const data=manage?await BioBling.call('/free/manage',{}, {signal:task.signal}):await BioBling.browseFree('',task.signal);
       if(v!==version)return;
-      if(!manage)preview(data.items);
       rows=data.items.sort((a,b)=>b.updatedAt-a.updatedAt);loaded=true;
       renderRoute(returnTo||routeItem());
     }catch(e){if(v===version)error(box,e,()=>open(manage,returnTo));}
@@ -1114,54 +1111,17 @@ window.FreeLibrary=(()=>{
     if(!userIntent||!currentUser)return;
     navigateTo('free_library');
   }
-  // Preview only the public catalog. Reuse an in-flight request on quick navigation.
-  let listing;
-  function publicList(){
-    if(!listing)listing=BioBling.browseFree('').finally(()=>{listing=null;});
-    return listing;
-  }
-  function preview(items){
-    const host=$('bbSamples');
-    if(!host)return;
-    const exams=items.filter(row=>row.published!==false&&row.code&&row.title).sort((a,b)=>b.updatedAt-a.updatedAt);
-    const total=exams.length,advanced=exams.filter(row=>['Chuyên Sinh','HSG Tỉnh'].includes(row.group)).length;
-    $('bbHeroFree').textContent=total?'Xem '+total+' đề miễn phí →':'Xem kho đề miễn phí →';
-    $('bbExamCount').textContent=advanced?advanced+'+':'0';
-    if(!total){host.textContent='Chưa có đề nào được đăng.';return;}
-    const sample=new Set();
-    for(const group of [...groups].reverse()){
-      const row=exams.find(r=>r.group===group);
-      if(row)sample.add(row);
-    }
-    for(const row of exams){if(sample.size===3)break;sample.add(row);}
-    host.replaceChildren();
-    for(const row of sample){
-      const card=make('a'),label=make('span',row.group,'bb-group');
-      card.href=route+'/'+encodeURIComponent(row.code);
-      label.prepend(icon(quiz(row)?'quiz':'file'));
-      card.append(label,make('strong',row.title),make('small',metadata(row)),icon('next'));
-      host.append(card);
-    }
-  }
   function enable(){
     enabled=true;
     const title=$('bbJoinTitle');
     title.textContent='Học miễn phí ngay sau khi đăng ký';
     title.nextElementSibling.textContent='Dùng Google để vào kho miễn phí. Giảng viên sẽ thêm bạn vào lớp chính thức sau khi xác nhận.';
     document.querySelectorAll('.bb-open').forEach(b=>{
-      b.hidden=false;b.onclick=event=>{
-        if(event?.ctrlKey||event?.metaKey||event?.shiftKey||event?.altKey)return;
-        event?.preventDefault();go();
-      };
+      b.hidden=false;b.onclick=go;
     });
     account(currentUser);
     if(currentUser&&(memberHost.classList.contains('active')||requested()))navigateTo('free_library');
     else guest();
-    if(!currentUser&&!requested()&&$('bbSamples')){
-      publicList().then(data=>preview(data.items)).catch(()=>{
-        $('bbSamples').textContent='Chưa tải được đề xem trước. Mở kho để thử lại.';
-      });
-    }
   }
   // An older Worker still requires account approval. Keep that UI until the release is active.
   let unavailable=false;
@@ -1183,7 +1143,6 @@ window.FreeLibrary=(()=>{
       }
     }catch{}
     unavailable=true;
-    if($('bbSamples'))$('bbSamples').textContent='Kho tài liệu tạm thời chưa sẵn sàng.';
     if(currentUser?memberHost.classList.contains('active'):requested())showUnavailable();
   }
   checkAvailability();
