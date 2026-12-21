@@ -1,6 +1,6 @@
 import {object,requireValue,list,id,text} from './domain.mjs';
 import {contentVersion} from './conditional.mjs';
-import {groups,fileTitle,storeFile,normalizeGroup,detectHsg} from './free-library.mjs';
+import {groups,fileTitle,storeFile,normalizeGroup,detectHsg,cleanTags} from './free-library.mjs';
 import {readAuthorizedPages} from './documents.mjs';
 
 const uuid=()=>crypto.randomUUID();
@@ -103,7 +103,7 @@ export async function planTree(src,entries,excluded=[],previous={},library={},le
     if(new Set(unique.map(f=>f.rev)).size<unique.length)notes.push('Có bản trùng');
     const paperName=main.length===1?main[0].name:combined.length===1?combined[0].name:'';
     const detected=detectHsg(paperName+' '+title,src.group);
-    const r={treeKey,fingerprint,title,group:detected||classify(title,src.group),notes,phase:'review',token:uuid(),
+    const r={treeKey,fingerprint,title,tags:existing?(existing.tags||[]):(src.tags||[]),group:detected||classify(title,src.group),notes,phase:'review',token:uuid(),
       files:Object.fromEntries(all.map(f=>['f_'+f.id,f])),code:existing?.code||'',base:existing?.version||''};
     if(answers.length===1&&!invalidChoice(answers[0]))r.answer=answers[0].id;
     if(main.length===1&&!invalidChoice(main[0]))r.main=main[0].id;
@@ -132,7 +132,7 @@ function item(r){
   if(a?.containsKey)notes.push('Phát hiện lời giải trong đề');
   if(a?.scanned)notes.push('Bản quét, cần kiểm tra');
   if(b?.scanned)notes.push('Đáp án dạng ảnh');
-  return {treeKey:r.treeKey,token:r.token,title:r.title,group:normalizeGroup(r.group),phase:r.phase,notes,existing:!!r.code,
+  return {treeKey:r.treeKey,token:r.token,title:r.title,tags:r.tags||[],group:normalizeGroup(r.group),phase:r.phase,notes,existing:!!r.code,
     main:r.main||'',answer:r.answer||'',error:r.error||'',files:files(r).map(f=>({
       id:f.id,name:f.name,role:f.role,disabled:!!invalidChoice(f),pages:f.asset?.pageCount||0,size:f.size
     }))};
@@ -196,19 +196,19 @@ export async function reviewTree(store,b,src){
       (r.phase==='ready'&&!jobFor(r)||r.phase==='draft'&&b.publish&&r.code),conflict,409);
     unique.add(r.treeKey);
     requireValue(!r.code||b.publish,'Chọn đăng cập nhật để thay thế bản đã có.');
-    return {r,p,code:r.code||'free_'+uuid(),version:uuid()};
+    return {r,p,tags:cleanTags(p.tags===undefined?r.tags:p.tags),code:r.code||'free_'+uuid(),version:uuid()};
   });
   // One conditional write for the whole batch. Never replace a teacher's concurrent edits.
   await store.transaction('freeLibrary',lib=>{
     lib??={};
     const known=new Set(list(lib).map(x=>x.treeKey));
-    for(const {r,p,code,version} of batch){
+    for(const {r,p,tags,code,version} of batch){
       const old=lib[code];
       requireValue(r.code?old?.treeKey===r.treeKey&&old.version===r.base&&!old.removed:!known.has(r.treeKey)&&!old,conflict,409);
       if(r.phase==='draft'){
-        lib[code]={...old,group:normalizeGroup(old.group),published:true,version,updatedAt:Date.now()};continue;
+        lib[code]={...old,tags:p.tags===undefined?old.tags||[]:tags,group:normalizeGroup(old.group),published:true,version,updatedAt:Date.now()};continue;
       }
-      const row={...old,code,title:old?.title||r.title,group:normalizeGroup(p.group),description:old?.description||'',preview:old?.preview||'',
+      const row={...old,code,tags:old&&p.tags===undefined?old.tags||[]:tags,title:old?.title||r.title,group:normalizeGroup(p.group),description:old?.description||'',preview:old?.preview||'',
         kind:'essay',published:b.publish,allowDownload:old?.allowDownload??src.allowDownload===true,
         treeKey:r.treeKey,treeFingerprint:r.fingerprint,treeMain:r.main,treeAnswer:r.answer||'',
         main:lookup(r,r.main).asset,version,updatedAt:Date.now()};
@@ -221,10 +221,10 @@ export async function reviewTree(store,b,src){
   });
   await store.transaction(path,s=>{
     if(s?.version!==src.version)return s;
-    for(const {r,code,version} of batch){
+    for(const {r,tags,code,version} of batch){
       const row=s.rows?.['r_'+r.treeKey];
       if(row?.fingerprint!==r.fingerprint)continue;
-      row.phase=b.publish?'published':'draft';row.code=code;row.base=version;row.token=uuid();
+      row.tags=tags;row.phase=b.publish?'published':'draft';row.code=code;row.base=version;row.token=uuid();
     }
     s.revision=uuid();return s;
   });

@@ -54,6 +54,22 @@ test('Google registration has no inherited all-class or social access; enrolment
   await denied(()=>call('/free/resource',{code:'anything'}));
   assert.equal((await call('/bootstrap')).profile.status,'suspended');
 });
+test('only admins edit document tags, omitted values persist, explicit empty lists clear them',async()=>{
+  const {admin,call}=setup();
+  const tags=['Di   truyền','DI TRUYỀN','Ôn thi'];
+  await call('/bootstrap');
+  await denied(()=>call('/free/save',{...essay,tags}));
+  for(const bad of [null,'abc',[{}],[' '],['a\nb'],Array(11).fill('x')])
+    await assert.rejects(admin('/free/save',{...essay,tags:bad}));
+  const {code}=await admin('/free/save',{...essay,tags});
+  const row=async()=> (await admin('/free/manage',{})).items.find(r=>r.code===code);
+  const first=await row();
+  assert.deepEqual(first.tags,['Di truyền','Ôn thi']);
+  await admin('/free/save',{...essay,code,version:first.version});
+  const second=await row();assert.deepEqual(second.tags,first.tags);
+  await admin('/free/save',{...essay,code,version:second.version,tags:[]});
+  assert.deepEqual((await row()).tags,[]);
+});
 test('legacy categories project as THCS without changing existing IDs or files',async()=>{
   const {store,admin}=setup();
   const {code}=await admin('/free/save',essay);
@@ -170,7 +186,7 @@ test('public library deep links, search, group filters and back navigation stay 
   const window={location,history:{pushState(_,__,url){location.hash=new URL(url,'https://example.org').hash;},replaceState(...args){this.pushState(...args);}},addEventListener(event,fn){this[event]=fn;}};
   let calls=0;
   const items=[
-    {code:'a',title:'Đề 10',kind:'quiz',group:'THPT 9+',description:'Ti thể',updatedAt:2},
+    {code:'a',title:'Đề 10',tags:['Phân bào'],kind:'quiz',group:'THPT 9+',description:'Ti thể',updatedAt:2},
     {code:'b',title:'Đề 2',kind:'pdf',group:'Chuyên Sinh',description:'Điều hòa gen',updatedAt:1},
     {code:'c',title:'Đề 4',kind:'quiz',group:'HSG Tỉnh',description:'',updatedAt:0},
     {code:'d',title:'Đề 5',kind:'quiz',group:'HSG Tỉnh THPT',description:'',updatedAt:0}
@@ -184,6 +200,11 @@ test('public library deep links, search, group filters and back navigation stay 
   assert.equal(find('h1').textContent,'Đề 2');
   find('.fl-back').click();
   assert.equal(find('.fl-copy strong').textContent,'Đề 10');
+  const byTag=find('.fl-tag-filter');
+  byTag.querySelectorAll('option')[1].selected=true;byTag.onchange();
+  assert.equal(host.querySelectorAll('.fl-link').length,1);
+  assert.equal(find('.fl-tag-pill').textContent,'Phân bào');
+  byTag.querySelectorAll('option')[0].selected=true;byTag.onchange();
   const order=find('select');order.querySelectorAll('option')[1].selected=true;order.onchange();
   assert.equal(find('.fl-copy strong').textContent,'Đề 2');
   const input=find('input');input.value='dieu hoa';input.oninput();
