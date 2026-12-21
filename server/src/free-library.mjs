@@ -2,7 +2,19 @@ import {admin,id,object,text,requireAdmin,requireValue,list,HttpError} from './d
 import {savePages,readAuthorizedPages} from './documents.mjs';
 import {cleanPaper} from './word.mjs';
 
-export const groups=['THPT 9+','HSG Tỉnh','Chuyên Sinh'];
+export const groups=['THPT 9+','HSG Tỉnh THCS','HSG Tỉnh THPT','Chuyên Sinh'];
+export const normalizeGroup=value=>value==='HSG Tỉnh'?groups[1]:value;
+export function detectHsg(name,fallback){
+  const s=String(name||'').normalize('NFD').toLowerCase().replace(/[\u0300-\u036f]/g,'')
+    .replace(/đ/g,'d').replace(/[^a-z0-9]+/g,' ').trim();
+  if(!/\b(?:hsg|hoc sinh gioi|olympic)(?=\b|tinh|thpt|thcs|lop|1[012])/.test(s))return '';
+  if(/\b(?:vao|tuyen sinh) (?:lop )?10\b/.test(s)&&/\bchuyen\b/.test(s))return groups[3];
+  if(/(?:lop|khoi|hsg|tinh)\s*(?:1[012])\b/.test(s))return groups[2];
+  if(/(?:lop|khoi|hsg|tinh)\s*[6-9]\b/.test(s))return groups[1];
+  if(/thcs\b|\btrung hoc co so\b/.test(s))return groups[1];
+  if(/thpt\b|\btrung hoc pho thong\b|\bhsg (?:tinh )?(?:mon )?(?:sinh |sinh hoc )?1[012]\b/.test(s))return groups[2];
+  return fallback===groups[2]?groups[2]:groups[1];
+}
 const key=code=>'freeLibrary/'+id(code);
 const available=r=>r?.published===true&&!r.removed;
 export function fileTitle(name){
@@ -11,7 +23,7 @@ export function fileTitle(name){
 function card(row,manage=false){
   const {code,title,group,kind,description='',preview='',questions,minutes,updatedAt}=row;
   const file=f=>f?{type:f.type,size:f.size,...(manage?{name:f.name}:{})}:null;
-  return {code,title,group,kind,description,preview,questions,minutes,updatedAt,
+  return {code,title,group:normalizeGroup(group),kind,description,preview,questions,minutes,updatedAt,
     hasImage:!!row.imageId,hasPdf:!!row.pdfId,hasRubric:!!(row.answer||row.rubricId),hasExam:!!row.examId,
     main:file(row.main),answer:file(row.answer),allowDownload:row.allowDownload??!row.main};
 }
@@ -130,7 +142,7 @@ export async function freeAction(path,b,user,store,validateExam){
     requireValue(['hide','publish','remove'].includes(b.action));
     await store.transaction(key(b.code),old=>{
       requireValue(old&&!old.removed&&old.version===b.version,'Tài liệu đã thay đổi. Hãy tải lại.',409);
-      return {...old,published:b.action==='publish',removed:b.action==='remove',version:crypto.randomUUID(),updatedAt:Date.now()};
+      return {...old,group:normalizeGroup(old.group),published:b.action==='publish',removed:b.action==='remove',version:crypto.randomUUID(),updatedAt:Date.now()};
     });
     return {ok:true};
   }
@@ -138,8 +150,8 @@ export async function freeAction(path,b,user,store,validateExam){
   const code=b.code?id(b.code):'free_'+crypto.randomUUID();
   const old=b.code?await store.get(key(code)):null;
   requireValue(!b.code||old&&!old.removed&&old.version===b.version,'Tài liệu đã thay đổi. Hãy tải lại.',409);
-  requireValue(groups.includes(b.group)&&['quiz','essay'].includes(b.kind)&&(!old?.examId||b.kind==='quiz'));
-  const row={...old,code,kind:b.kind,group:b.group,title:text(b.title,160,true),description:text(b.description??'',900),
+  requireValue(groups.includes(normalizeGroup(b.group))&&['quiz','essay'].includes(b.kind)&&(!old?.examId||b.kind==='quiz'));
+  const row={...old,code,kind:b.kind,group:normalizeGroup(b.group),title:text(b.title,160,true),description:text(b.description??'',900),
     preview:text(b.preview??'',1400),published:b.published===true,version:crypto.randomUUID(),updatedAt:Date.now()};
   delete row.year;delete row.schoolYear;
   if(b.editor===2){
