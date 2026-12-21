@@ -556,8 +556,8 @@
       sheets[n].textContent=placeholder(n);
       sheets[n].removeAttribute('aria-busy');
     }
-    function fetchSheet(n){
-      const sheet=sheets[n],row=requestPage(s.ref,n,s.count);
+    function fetchSheet(n,row=requestPage(s.ref,n,s.count)){
+      const sheet=sheets[n];
       s.cache.set(n,row);
       sheet.setAttribute('aria-busy','true');
       sheet.textContent='Đang tải trang '+n+'…';
@@ -672,6 +672,8 @@
         stage.classList.remove('reader-flow');
       }
     };
+    // Attach the classroom's preloaded first page, including an in-flight decode.
+    if(s.cache.has(1))fetchSheet(1,s.cache.get(1));
     update();
   }
   function close(){
@@ -712,7 +714,7 @@
     $('docViewerTitle').textContent=item.title;
     download.hidden=!allowed;download.disabled=false;download.textContent=free?'Tải tệp gốc':'Tải PDF';$('readerViewOnly').hidden=allowed;
     $('docViewerModal').classList.add('open');document.body.style.overflow='hidden';
-    if(free&&!allowed)continuous(active);
+    if(!allowed)continuous(active);
     else showPage(1);
     stage.focus({preventScroll:true});
   }

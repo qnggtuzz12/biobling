@@ -7,7 +7,7 @@ import {parseHTML} from 'linkedom';
 const text=path=>readFileSync(new URL('../../'+path,import.meta.url),'utf8');
 const source=text('document-reader.js'),html=text('index.html');
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
-function setup({saveData=false,Worker}={}){
+function setup({saveData=false,Worker,allowDownload=true}={}){
   const {document,window}=parseHTML(html);
   const el=id=>document.getElementById(id),stage=el('readerStage');
   stage.scrollTo=()=>{};
@@ -15,10 +15,10 @@ function setup({saveData=false,Worker}={}){
   for(const choice of document.querySelectorAll('.doc-choice'))Object.defineProperty(choice,'value',{writable:true,value:'view'});
   for(const field of document.querySelectorAll('.doc-local'))field.files=[];
   if(Worker)Object.defineProperty(document,'currentScript',{value:{src:'https://example.org/assets/reader.js'}});
-  const item={id:'a',title:'A',documentKey:'file',pageCount:12,allowDownload:false,type:'drive_doc'};
+  const item={id:'a',title:'A',documentKey:'file',pageCount:12,allowDownload,type:'drive_doc'};
   const calls=[],timers=new Map();
   const ctx={
-    document,Worker,window:{},currentUser:{id:4,uid:'alice',role:'student',status:'approved',classIds:['c']},
+    document,Worker,window:{},requestAnimationFrame:fn=>setImmediate(fn),cancelAnimationFrame:clearImmediate,currentUser:{id:4,uid:'alice',role:'student',status:'approved',classIds:['c']},
     navigator:{connection:{saveData}},innerWidth:1200,innerHeight:900,AbortController,queueMicrotask,URL,atob,Blob,
     safeWebUrl:value=>value?new URL(value).href:'',
     setTimeout:(fn,delay)=>{if(delay===0)queueMicrotask(fn);else timers.set(fn,delay);return fn;},clearTimeout:fn=>timers.delete(fn),
@@ -79,7 +79,7 @@ test('a session reset cancels in-flight work, and a new account never inherits a
   reset();assert.equal(stage.firstChild,null);
 });
 test('revoking a class or changing download policy discards preloaded data',async()=>{
-  const {api,item,warm,calls,tick,stage}=setup();
+  const {api,item,warm,calls,tick,stage}=setup({allowDownload:false});
   warm();api.reconcile(new Map());assert.equal(calls[0].signal.aborted,true);
   warm();const updated={...item,allowDownload:true};
   api.reconcile(new Map([[item.id,updated]]));assert.equal(calls[1].signal.aborted,true);
@@ -246,7 +246,7 @@ test('a hung PDF download or module load can be retried without clearing a page 
   let release,created=0;
   const pdf={PDFDocument:{async create(){created++;throw Error('No stale document');}}};
   ctx.loadPdfLib=()=>new Promise(resolve=>release=()=>resolve(pdf));
-  api.open(item);await button.onclick();
+  api.open({...item,allowDownload:false});await button.onclick();
   assert.equal(button.hidden,true);assert.equal(calls.length,1);api.close();
   api.open({...item,allowDownload:true});calls[1].resolve();await flush();
   const failedPage=next();calls[2].reject(Error('offline'));await failedPage;
@@ -391,8 +391,8 @@ test('a large admin catalog retains scroll, mounted rows, and accent-insensitive
   ctx.mediaDatabase=[];ctx.renderUploadedMediaTable();assert.equal(entries().length,0);
 });
 
-function flowModel(saveData=false){
-  const model=setup({saveData}),{ctx,api,item,stage}=model;
+function flowModel(saveData=false,source='free'){
+  const model=setup({saveData,allowDownload:false}),{ctx,api,item,stage}=model;
   const events=ctx.document.defaultView;
   const win=ctx.document.createElement('div');
   ctx.window.addEventListener=win.addEventListener.bind(win);
@@ -415,7 +415,9 @@ function flowModel(saveData=false){
     return el;
   };
   Object.defineProperties(stage,{clientHeight:{value:800},clientWidth:{value:700},scrollHeight:{get:()=>120*(1000*scale()+18)+14}});
-  api.open({...item,pageCount:120},{code:'exam',part:'pdf',back(){}});
+  item.pageCount=120;
+  if(source==='class')model.warm();
+  api.open(item,source==='free'?{code:'exam',part:'pdf',back(){}}:null);
   return {...model,scroll,paint,moves};
 }
 
@@ -460,8 +462,8 @@ test('view-only data saver fetches visible pages only and revocation closes the 
   assert.equal(stage.childElementCount,0);assert.ok(el('bbReader').hidden);
 });
 
-test('view-only protections are scoped to the reader and overlapping privacy events cannot reveal it early',()=>{
-  const {ctx,el,win,api,stage,tick,item}=flowModel();
+for(const source of ['class','free'])test(source+' view-only protections are scoped and overlapping privacy events cannot reveal it early',()=>{
+  const {ctx,el,win,api,stage,tick,item}=flowModel(false,source);
   const doc=ctx.document,root=el('bbReader');
   const send=(target,type,fields={})=>{
     const e=new doc.defaultView.Event(type,{bubbles:false,cancelable:true});
@@ -489,4 +491,24 @@ test('view-only protections are scoped to the reader and overlapping privacy eve
   assert.ok(!send(stage,'contextmenu'));assert.ok(!send(doc,'keydown',{key:'s',ctrlKey:true}));
   api.open({...item,allowDownload:true});send(win,'blur');
   assert.ok(!masked());assert.ok(!el('readerDownload').hidden);api.close();
+});
+
+test('class view-only sheets reuse a pending first page and respect classroom access and revocation',async()=>{
+  const {api,item,ctx,stage,calls,scroll,paint,el}=flowModel(false,'class');
+  assert.equal(stage.children.length,120);
+  assert.equal(ctx.openMediaId,item.id);
+  assert.equal(el('btnDocViewerNewTab').hidden,true);
+  assert.equal(el('readerDownload').hidden,true);
+  assert.equal(api.matches(item),true);
+  assert.equal(api.matches({...item,allowDownload:true}),false);
+  assert.deepEqual(calls.map(r=>r.body.page),[1,2]);
+  assert.ok(calls.every(r=>r.path==='/documents/page'&&r.body.id==='a'&&r.body.readerId==='4'&&!r.signal.aborted));
+  calls[0].resolve();calls[1].resolve();await flush();paint();
+  assert.equal(stage.firstElementChild.querySelector('img').alt,'Trang 1 / 120');
+  scroll(1018);assert.equal(el('readerPage').value,'2');
+  el('readerPlus').onclick();paint();assert.equal(el('readerFit').textContent,'125%');
+  calls[2].reject(Object.assign(Error('revoked'),{status:403}));await flush();paint();
+  assert.equal(stage.childElementCount,0);assert.ok(!ctx.document.body.classList.contains('bb-view-only'));
+  ctx.canUserAccessMedia=()=>false;
+  api.open(item);assert.ok(el('bbReader').hidden);
 });
