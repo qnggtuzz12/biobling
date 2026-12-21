@@ -11,6 +11,34 @@
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
+<style>
+#authOverlay .bb-home-cta{display:grid;grid-template-columns:max-content max-content;justify-content:start;gap:8px 12px;align-items:center}
+#authOverlay .bb-home-cta .cta-social-btn{display:inline-flex;justify-content:center;gap:.5em;min-height:48px;padding:10px 17px;text-align:center;text-decoration:none}
+#authOverlay .bb-home-cta .bb-home-primary{min-width:205px;background:#c7f49b;border-color:#d9ffb4;color:#173b25;font-weight:800}
+#authOverlay .bb-home-cta .bb-home-primary:hover{background:#d9ffb4}
+#authOverlay .bb-home-cta .bb-home-consult{background:transparent;border-color:#a9c1af;color:#f2fbf3}
+#authOverlay .bb-home-cta .bb-home-consult:hover{background:#ffffff19}
+#authOverlay .bb-home-cta .bb-home-enter{grid-column:1/-1;justify-self:start;min-height:44px;padding:5px 0;text-align:left;background:none;border:0;border-radius:4px;box-shadow:none;transform:none;color:#d4e4dd;font:inherit;font-size:14px}
+#authOverlay .bb-home-enter strong{color:#d9ffb4}
+#authOverlay .bb-home-enter:hover strong{text-decoration:underline;text-underline-offset:3px}
+#authOverlay .bb-home-library{margin:0 0 40px;padding:clamp(16px,3vw,28px);border:1px solid #c5ddd1;border-radius:16px;background:#f4f8f5;color:#173d2e}
+#authOverlay .bb-home-library-head{display:flex;align-items:end;justify-content:space-between;gap:8px 20px;flex-wrap:wrap;margin-bottom:18px}
+#authOverlay .bb-home-library-head div>span{color:#2d6a4e;font-size:12px;font-weight:800;letter-spacing:.12em}
+#authOverlay .bb-home-library-head h2{margin:4px 0 0;color:#173d2e;font:inherit;font-size:clamp(24px,4vw,36px);line-height:1.15;font-weight:800}
+#authOverlay .bb-home-library-head a{display:inline-flex;align-items:center;gap:.4em;min-height:44px;color:#174f38;font-weight:750;text-decoration:none;font-size:14px}
+#authOverlay .bb-home-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+#authOverlay .bb-home-card{display:flex;min-width:0;position:relative;flex-direction:column;gap:11px;padding:16px;min-height:142px;border-radius:13px;border:1px solid #d1ded8;background:#fff;color:#173d2e;text-decoration:none;scroll-margin-block:90px 16px}
+#authOverlay .bb-home-card:hover{border-color:#5d8a73}
+#authOverlay .bb-home-library-head a:hover,#authOverlay .bb-home-card:hover strong{text-decoration:underline;text-underline-offset:3px}
+#authOverlay .bb-home-badge{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;padding:5px 8px;border-radius:8px;background:#e5f0e9;color:#174f38;font-size:12px;font-weight:750}
+#authOverlay .bb-home-card strong{font-size:15px;line-height:1.45;overflow-wrap:anywhere}
+#authOverlay .bb-home-card small{margin-top:auto;color:#4d6658;font-size:13px}
+#authOverlay .bb-home-card-arrow{position:absolute;right:15px;top:18px;color:#2b5c46;font-size:18px}
+#authOverlay .bb-home-cta :is(a,button):focus-visible{outline:3px solid #e1ffc8;outline-offset:3px}
+#authOverlay .bb-home-library a:focus-visible{outline:3px solid #2d704d;outline-offset:3px}
+@media(max-width:720px){#authOverlay .bb-home-cards{grid-template-columns:1fr;gap:10px}#authOverlay .bb-home-card{min-height:0}}
+@media(max-width:465px){#authOverlay .bb-home-cta{grid-template-columns:minmax(0,1fr);justify-content:stretch}#authOverlay .bb-home-cta .bb-home-primary{min-width:0}#authOverlay .bb-home-library-head{margin-bottom:9px}}
+</style>
   <title>BioBling - 2B | LMS</title>
   
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -2590,12 +2618,26 @@
         <p>
           Ôn thi THPT, HSG và chuyên Sinh cùng Nguyễn Quang Tú và Trần Đức Anh. Học 1:1 hoặc nhóm nhỏ, có video để xem lại và đề luyện tập ngay trên BioBling.
         </p>
-        <div class="landing-quick-cta"><a href="#landingContact" class="cta-social-btn fb" onclick="if(typeof landingMotion!=='undefined')landingMotion.jump(event)">Liên hệ tư vấn <span aria-hidden="true">↓</span></a><button type="button" class="cta-social-btn" data-startup-gate disabled onclick="openAuthPopup('login')" style="background:rgba(255,255,255,0.14);border-color:rgba(255,255,255,0.35);">
-            <i class="fa-solid fa-laptop-medical"></i> Đã có tài khoản? Vào lớp →
-          </button></div>
+        <div class="landing-quick-cta bb-home-cta">
+          <a class="cta-social-btn bb-home-primary" href="#tai-lieu-mien-phi"><span id="bbHomeFreeLabel">Xem kho đề miễn phí</span><span aria-hidden="true">→</span></a>
+          <a class="cta-social-btn bb-home-consult" href="#landingContact" onclick="if(typeof landingMotion!=='undefined')landingMotion.jump(event)">Liên hệ tư vấn 1:1</a>
+          <button type="button" class="bb-home-enter" data-startup-gate disabled onclick="openAuthPopup('login')">Đã có tài khoản? <strong>Vào lớp <span aria-hidden="true">→</span></strong></button>
+        </div>
         <noscript>Bật JavaScript để đăng nhập. Bạn vẫn có thể xem thông tin và liên hệ bên dưới.</noscript>
         <div class="landing-bottom-line"><a href="#meetMentors" onclick="if(typeof landingMotion!=='undefined')landingMotion.jump(event)">Gặp Mentor <span aria-hidden="true">↓</span></a><button type="button" id="landingMotionToggle" data-startup-gate disabled aria-pressed="false" onclick="landingMotion.toggle()">Tạm dừng hiệu ứng</button></div>
       </div>
+
+      <section class="bb-home-library" aria-labelledby="bbHomeLibraryTitle">
+        <div class="bb-home-library-head">
+          <div><span>LUYỆN ĐỀ</span><h2 id="bbHomeLibraryTitle">Kho tài liệu miễn phí</h2></div>
+          <a href="#tai-lieu-mien-phi">Mở toàn bộ kho đề <span aria-hidden="true">→</span></a>
+        </div>
+        <div class="bb-home-cards">
+          <a class="bb-home-card" href="#tai-lieu-mien-phi/free_17d93bc3-c37b-4c57-82be-6959928b1de5"><span class="bb-home-badge"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 3h8l5 5v13H5V3h1zM14 3v6h5M8 13h8m-8 4h6"/></svg>Chuyên Sinh</span><span class="bb-home-card-arrow" aria-hidden="true">›</span><strong>Thái Nguyên - Đề vào 10 chuyên Sinh - 2026-2027</strong><small>Tự luận · Word · Chỉ xem</small></a>
+          <a class="bb-home-card" href="#tai-lieu-mien-phi/free_681211f1-ca1d-43a1-aab0-be8df6e2002d"><span class="bb-home-badge"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 3h8l5 5v13H5V3h1zM14 3v6h5M8 13h8m-8 4h6"/></svg>HSG Tỉnh</span><span class="bb-home-card-arrow" aria-hidden="true">›</span><strong>Huế - Đề HSG THCS - KHTN - 2025-2026</strong><small>Tự luận · Word · Chỉ xem</small></a>
+          <a class="bb-home-card" href="#tai-lieu-mien-phi/free_30c7d610-f7aa-404b-b9ac-8901d2945963"><span class="bb-home-badge"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 3h8l5 5v13H5V3h1zM14 3v6h5M8 13h8m-8 4h6"/></svg>Chuyên Sinh</span><span class="bb-home-card-arrow" aria-hidden="true">›</span><strong>Quảng Ngãi - Đề vào 10 chuyên Sinh - 2026-2027</strong><small>Tự luận · Word · Chỉ xem</small></a>
+        </div>
+      </section>
 
       <div class="landing-mentor-intro" id="meetMentors"><div><span>NGƯỜI ĐỒNG HÀNH</span><h2>THÔNG TIN MENTOR</h2></div></div>
       <!-- Hồ sơ số hóa của 2 Mentor -->

@@ -1122,6 +1122,14 @@ window.FreeLibrary=(()=>{
     account(currentUser);
     if(currentUser&&(memberHost.classList.contains('active')||requested()))navigateTo('free_library');
     else guest();
+    const homeCount=$('bbHomeFreeLabel');
+    if(homeCount&&!currentUser&&!requested()){
+      BioBling.browseFree('').then(data=>{
+        const items=Array.isArray(data?.items)?data.items:[];
+        const total=new Set(items.filter(row=>row?.published!==false&&row?.code&&row?.title).map(row=>row.code)).size;
+        if(total)homeCount.textContent='Xem '+total+' đề miễn phí';
+      }).catch(()=>{});
+    }
   }
   // An older Worker still requires account approval. Keep that UI until the release is active.
   let unavailable=false;
