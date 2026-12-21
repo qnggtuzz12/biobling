@@ -54,6 +54,20 @@ test('Google registration has no inherited all-class or social access; enrolment
   await denied(()=>call('/free/resource',{code:'anything'}));
   assert.equal((await call('/bootstrap')).profile.status,'suspended');
 });
+test('legacy categories project as THCS without changing existing IDs or files',async()=>{
+  const {store,admin}=setup();
+  const {code}=await admin('/free/save',essay);
+  const path='freeLibrary/'+code;
+  const old=await store.get(path);
+  assert.equal(old.group,'HSG Tỉnh THCS');
+  await store.put(path,{...old,group:'HSG Tỉnh'});
+  const high=await admin('/free/save',{...essay,group:'HSG Tỉnh THPT'});
+  const rows=(await admin('/free/manage',{})).items;
+  assert.equal(rows.find(r=>r.code===code).group,'HSG Tỉnh THCS');
+  assert.equal(rows.find(r=>r.code===high.code).group,'HSG Tỉnh THPT');
+  assert.equal((await store.get(path)).pdfId,old.pdfId);
+  await assert.rejects(admin('/free/save',{...essay,group:'other'}));
+});
 test('public GET only exposes selected metadata, preview and published rows, with an IP quota',async()=>{
   const {store,admin}=setup();
   const {code}=await admin('/free/save',essay);
@@ -62,6 +76,7 @@ test('public GET only exposes selected metadata, preview and published rows, wit
   const get=(url,allowed=true)=>handler(new Request('https://test.invalid'+url),{...env,PUBLIC_LIMITER:{limit:()=>({success:allowed})}});
   const list=await (await get('/free/list')).json();
   assert.equal(list.items.length,1);assert.equal(list.items[0].hasPdf,true);
+  assert.equal(list.items[0].group,'HSG Tỉnh THCS');
   assert.doesNotMatch(JSON.stringify(list),/hidden|JVBER|pdfId|examId|rubricId|imageId|wordId|mcqKeys/);
   assert.equal((await (await get('/free/preview?code='+code)).json()).image,essay.image);
   assert.equal((await get('/free/list',false)).status,429);
@@ -156,7 +171,9 @@ test('public library deep links, search, group filters and back navigation stay 
   let calls=0;
   const items=[
     {code:'a',title:'Đề 10',kind:'quiz',group:'THPT 9+',description:'Ti thể',updatedAt:2},
-    {code:'b',title:'Đề 2',kind:'pdf',group:'Chuyên Sinh',description:'Điều hòa gen',updatedAt:1}
+    {code:'b',title:'Đề 2',kind:'pdf',group:'Chuyên Sinh',description:'Điều hòa gen',updatedAt:1},
+    {code:'c',title:'Đề 4',kind:'quiz',group:'HSG Tỉnh',description:'',updatedAt:0},
+    {code:'d',title:'Đề 5',kind:'quiz',group:'HSG Tỉnh THPT',description:'',updatedAt:0}
   ];
   vm.runInNewContext(readFileSync(new URL('../../free-library.js',import.meta.url),'utf8'),{
     document,window,AbortController,currentUser:null,studentSubmissions:[],
@@ -175,6 +192,11 @@ test('public library deep links, search, group filters and back navigation stay 
   assert.ok(find('.fl-empty'));
   find('.fl-empty button').click();
   assert.equal(input.value,'');
+  for(const [group,title] of [['HSG Tỉnh THCS','Đề 4'],['HSG Tỉnh THPT','Đề 5']]){
+    find('[data-group="'+group+'"]').click();
+    assert.equal(host.querySelectorAll('.fl-link').length,1);
+    assert.equal(find('.fl-copy strong').textContent,title);
+  }
   find('[data-group="Chuyên Sinh"]').click();find('.fl-link').click();
   assert.equal(location.hash,'#tai-lieu-mien-phi/b');
   location.hash='#tai-lieu-mien-phi';window.hashchange();
