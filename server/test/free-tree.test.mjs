@@ -165,15 +165,16 @@ test('Apps Script traverses nested folders, ignores shortcuts, internal and paid
   assert.throws(()=>ctx.reviewFiles_({...link,shared:false}));
 });
 
-test('admin review UI renders classifications, preserves checked rows, saves draft and posts in batch',async()=>{
-  const {configure,scan,transfer,store}=await start();
-  const first=file('folder00001','Đề.pdf'),one=file('folder00002','Bản A.pdf'),two=file('folder00002','Bản B.pdf');
-  await transfer((await scan([first,one,two])).file);
+async function driveEditor(configure){
+  const timers=new Set();
+  let now=Date.now();
+  class Clock extends Date{static now(){return now;}}
   const {document}=parseHTML('<html><body><div><strong id="bbJoinTitle"></strong><p></p></div><div id="authOverlay"><button class="bb-open" hidden></button><main id="bbGuestLibrary" hidden></main></div><section id="free_library" class="page"></section><button id="bbFreeStart"></button></body></html>');
   const tick=()=>new Promise(resolve=>setImmediate(resolve));
   const location={pathname:'/',search:'',hash:''};
   const ctx={document,window:{location,history:{pushState(_,__,url){location.hash=new URL(url,'https://example.org').hash;},replaceState(...args){this.pushState(...args);}},addEventListener(event,fn){this[event]=fn;}},
-    navigateTo:id=>ctx.window.FreeLibrary.page(id),URL,AbortController,currentUser:owner,studentSubmissions:[],setInterval:()=>1,clearInterval:()=>{},
+    navigateTo:id=>ctx.window.FreeLibrary.page(id),URL,AbortController,currentUser:owner,studentSubmissions:[],Date:Clock,
+    setInterval(fn){timers.add(fn);return fn;},clearInterval(fn){timers.delete(fn);},
     confirm:()=>true,fetch:async()=>({json:()=>({freeLibrary:true,freeDocuments:true,freeTree:true})}),
     BioBling:{browseFree:async()=>({items:[]}),call:async(p,b)=>p==='/drive/free'?configure(b):{items:[],tagSupport:true}}};
   vm.runInNewContext(readFileSync(new URL('../../free-library.js',import.meta.url),'utf8'),ctx);
@@ -182,6 +183,84 @@ test('admin review UI renders classifications, preserves checked rows, saves dra
   const click=t=>[...(d.open?d:document.querySelector('#free_library')).querySelectorAll('button')].find(b=>b.textContent.includes(t)).click();
   await tick();document.querySelector('.bb-open').click();await tick();click('Quản lý kho');await tick();click('Thêm tài liệu');
   click('Google Drive');await tick();
+
+  const advance=async ms=>{now+=ms;for(const fn of timers)fn();await tick();};
+  return {d,document,click,tick,advance,ctx,timers};
+}
+
+test('permission errors have no green success message and retry recovers the Drive controls',async()=>{
+  let denied=true;
+  const {d,click,tick}=await driveEditor(async()=>{
+    if(denied)throw Object.assign(Error('Forbidden'),{status:403});
+    return {connected:true,ready:true,source:null};
+  });
+  assert.equal(d.querySelector('.fl-sync').dataset.phase,'error');
+  assert.match(d.querySelector('.fl-state').textContent,/Không có quyền/);
+  assert.ok(d.querySelector('.fl-foot .fl-main').disabled);
+  denied=false;click('Thử lại');await tick();
+  assert.equal(d.querySelector('.fl-sync').dataset.phase,'idle');
+  assert.equal(d.querySelector('.fl-foot .fl-main').disabled,false);
+});
+
+test('an older Drive connector can still use flat imports when subfolder scanning is unavailable',async()=>{
+  const {d}=await driveEditor(async()=>({connected:true,ready:true,treeAvailable:true,treeReady:false}));
+  const tree=[...d.querySelectorAll('input')].find(el=>el.parentElement.textContent.includes('Quét thư mục con và duyệt theo lô'));
+  assert.match(d.querySelector('.fl-sync').textContent,/Cần cập nhật Apps Script/);
+  assert.equal(tree.disabled,false);
+  tree.checked=false;tree.onchange();
+  assert.equal(d.querySelector('.fl-sync').dataset.phase,'idle');
+  assert.equal(d.querySelector('.fl-foot .fl-main').disabled,false);
+});
+
+test('Drive scheduling is acknowledged before close, monitoring survives, reopening never queues a second scan',async()=>{
+  let release,remaining=0,scanning=false,scheduled=false,error='',seen=Date.now(),writes=0;
+  const {d,document,click,tick,advance,timers,ctx}=await driveEditor(async b=>{
+    if(b.action==='scan'){
+      writes++;await new Promise(resolve=>{release=resolve;});scheduled=true;return {ok:true};
+    }
+    assert.equal(b.action,'status');
+    return {connected:true,ready:true,treeReady:true,treeAvailable:true,lastSeen:seen,
+      source:{folder:'folder00001',group:'THPT 9+',version:'a',tree:true,scanning,error,due:scheduled?0:1000,lastScan:1000},
+      review:scheduled||scanning?null:{count:3,remaining,revision:String(remaining),items:[{phase:'ready',treeKey:'a',title:'Đề',token:'a',notes:[],files:[],group:'THPT 9+'}]}};
+  });
+  const phase=()=>document.querySelector(d.open?'dialog .fl-sync':'.fl-sync-strip').dataset.phase;
+  assert.equal(phase(),'review');
+  click('Đồng bộ ngay');await tick();assert.equal(phase(),'checking');
+  d.querySelector('.fl-close').click();assert.equal(d.open,true);
+  release();await tick();assert.equal(phase(),'waiting');
+  click('Đóng và theo dõi');await tick();assert.equal(d.open,false);
+  assert.equal(phase(),'waiting');assert.equal(timers.size,1);
+  scheduled=false;scanning=true;await advance(9000);
+  assert.match(document.querySelector('.fl-sync-strip').textContent,/Đang quét/);
+  scanning=false;remaining=2;await advance(9000);
+  assert.equal(document.querySelector('.fl-sync-strip progress').value,1);
+  click('Mở Drive');await tick();assert.equal(phase(),'active');
+  assert.match(d.querySelector('.fl-sync').textContent,/2\/3 nhóm/);
+  assert.equal(writes,1);
+  remaining=0;await advance(6000);assert.equal(phase(),'review');
+  seen=Date.now()-600000;await advance(31000);assert.equal(phase(),'warning');
+  error='Không đọc được thư mục';await advance(31000);assert.equal(phase(),'error');
+  ctx.window.FreeLibrary.account(null,owner);assert.equal(timers.size,0);
+});
+
+test('flat imports count remaining files and recover after temporary network failure',async()=>{
+  let remaining=4,offline=false;
+  const {d,advance}=await driveEditor(async()=>{
+    if(offline)throw Error('offline');
+    return {connected:true,ready:true,lastSeen:Date.now(),source:{folder:'folder00001',version:'one',lastScan:1000,due:2000,added:2,remaining}};
+  });
+  const box=d.querySelector('.fl-sync');
+  assert.match(box.textContent,/Còn 4 tệp/);
+  offline=true;await advance(6000);assert.equal(box.dataset.phase,'error');
+  offline=false;remaining=0;await advance(31000);assert.equal(box.dataset.phase,'done');
+  assert.match(box.textContent,/Đã nhập 2 tệp/);
+});
+
+test('admin review UI renders classifications, preserves checked rows, saves draft and posts in batch',async()=>{
+  const {configure,scan,transfer,store}=await start();
+  const first=file('folder00001','Đề.pdf'),one=file('folder00002','Bản A.pdf'),two=file('folder00002','Bản B.pdf');
+  await transfer((await scan([first,one,two])).file);
+  const {d,click,tick}=await driveEditor(configure);
   assert.equal(d.querySelectorAll('.fl-candidate').length,2);
   assert.match(d.textContent,/Nhiều bản đề/);
   assert.match(d.textContent,/Phát hiện lời giải/);
