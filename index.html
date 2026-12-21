@@ -948,11 +948,9 @@
       display: inline-flex;
       align-items: center;
       gap: 7px;
-      transition: all .18s ease;
     }
     .corner-btn-login:hover {
       background: rgba(255, 255, 255, 0.18);
-      transform: translateY(-1px);
     }
     .corner-btn-register {
       background: linear-gradient(135deg, #22c55e 0%, #10b981 100%);
@@ -966,11 +964,9 @@
       align-items: center;
       gap: 7px;
       box-shadow: 0 8px 22px rgba(16, 185, 129, 0.35);
-      transition: all .18s ease;
     }
     .corner-btn-register:hover {
       filter: brightness(1.06);
-      transform: translateY(-1px);
     }
     .landing-container {
       max-width: 1240px;
@@ -1030,13 +1026,11 @@
       border-radius: 12px;
       font-size: 12.5px;
       font-weight: 750;
-      transition: all .18s ease;
       border: 1px solid rgba(255, 255, 255, 0.18);
       background: rgba(255, 255, 255, 0.08);
       color: #fff;
     }
     .cta-social-btn:hover {
-      transform: translateY(-2px);
       background: rgba(255, 255, 255, 0.16);
     }
     .cta-social-btn.fb {
@@ -1268,7 +1262,7 @@
       place-items: center;
       padding: 18px;
     }
-    .auth-popup-backdrop.open {
+    .auth-popup-backdrop.open, #authPopupModal[open] {
       display: grid;
       animation: fadeIn .18s ease-out;
     }
@@ -1386,7 +1380,7 @@
       font-size: 12.5px;
       font-weight: 750;
       color: #60796b;
-      transition: all .15s;
+      transition: background-color .15s,color .15s;
     }
     .auth-tab-btn.active {
       background: #fff;
@@ -2603,6 +2597,7 @@
     <div class="landing-container">
       <!-- Hero giới thiệu trung tâm & tương tác nhanh -->
       <div class="landing-hero">
+        <div class="landing-snow" aria-hidden="true"></div>
         <span class="landing-pill-badge">
           <i class="fa-solid fa-dna"></i> BIOBLING · HỌC SINH HỌC CÙNG TÚ & ĐỨC ANH
         </span>
@@ -2775,15 +2770,15 @@
     </footer>
 
     <!-- MODAL ĐĂNG NHẬP / ĐĂNG KÝ TÀI KHOẢN (Mở khi bấm nút ở góc màn hình) -->
-    <div id="authPopupModal" class="auth-popup-backdrop" onclick="if(event.target===this) closeAuthPopup()">
+    <dialog id="authPopupModal" class="auth-popup-backdrop" aria-labelledby="authTitle" onclick="if(event.target===this) closeAuthPopup()">
       <div class="auth-card">
-        <button type="button" onclick="closeAuthPopup()" style="position:absolute;top:16px;right:16px;border:0;background:#f1f5f9;color:#475569;width:32px;height:32px;border-radius:50%;font-size:15px;font-weight:800;" title="Đóng">✕</button>
+        <button type="button" class="auth-close" onclick="closeAuthPopup()" aria-label="Đóng" title="Đóng">✕</button>
 
         <div style="text-align:center;margin-bottom:18px;">
           <div class="brand-mark" style="margin:0 auto 10px;width:72px;height:72px;border-radius:18px;background:#244916;box-shadow:0 10px 24px rgba(27,73,52,.18);">
             <img src="favicon.png" alt="BioBling logo" style="width:100%;height:100%;object-fit:cover;display:block;">
           </div>
-          <h2 style="margin:0;font-size:19px;color:#173d2e;">BioBling - 2B | LMS</h2>
+          <h2 id="authTitle" style="margin:0;font-size:19px;color:#173d2e;">BioBling - 2B | LMS</h2>
           <p style="margin:4px 0 0;font-size:12px;color:#6b8275;">Đăng nhập hoặc tạo tài khoản học viên mới</p>
         </div>
 
@@ -2792,7 +2787,7 @@
           <button type="button" id="btnTabRegister" class="auth-tab-btn" onclick="switchAuthTab('register')">Đăng ký mới</button>
         </div>
 
-        <div id="authNoticeBox" style="display:none; padding:10px 12px; border-radius:10px; font-size:12px; font-weight:650; margin-bottom:14px; line-height:1.45;"></div>
+        <div id="authNoticeBox" role="status" style="display:none; padding:10px 12px; border-radius:10px; font-size:12px; font-weight:650; margin-bottom:14px; line-height:1.45;"></div>
         <!-- Form Đăng Nhập -->
         <form id="formLogin" onsubmit="handleLogin(event)">
           <div class="auth-intro"><h3>Chào mừng bạn trở lại</h3><p>Tiếp tục hành trình học Sinh học cùng BioBling.</p></div>
@@ -2811,7 +2806,7 @@
           <p class="auth-footnote"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>BioBling không lưu mật khẩu Google của bạn.</p>
         </form>
       </div>
-    </div>
+    </dialog>
 
     <!-- MODAL PHÓNG TO MÃ QR ZALO -->
     <div id="qrPreviewModal" class="auth-popup-backdrop" onclick="if(event.target===this) closeQrLightbox()">
@@ -8313,20 +8308,22 @@
       saveAvatarDataUrlImmediately("");
     }
 
+    const authPopup = document.getElementById('authPopupModal');
+    authPopup.addEventListener('cancel', event => {
+      event.preventDefault();
+      closeAuthPopup();
+    });
+
     function openAuthPopup(tab = 'login') {
       switchAuthTab(tab);
-      const modal = document.getElementById('authPopupModal');
-      if (modal) modal.classList.add('open');
-      setTimeout(() => {
-        const inp = document.getElementById(tab === 'register' ? 'regUsername' : 'loginUsername');
-        if (inp) inp.focus();
-      }, 80);
+      if (!authPopup.open) authPopup.showModal();
+      authPopup.querySelector('.auth-card').scrollTop = 0;
+      authPopup.querySelector('.auth-tab-btn.active').focus({preventScroll:true});
     }
 
     function closeAuthPopup() {
       if(!currentUser)window.FreeLibrary?.cancel();
-      const modal = document.getElementById('authPopupModal');
-      if (modal) modal.classList.remove('open');
+      if(authPopup.open)authPopup.close();
     }
 
     function openQrLightbox(src, title) {
@@ -8365,6 +8362,7 @@
     const landingMotion=(()=>{
       const root=document.getElementById('authOverlay');
       const hero=root.querySelector('.landing-hero');
+      const bar=root.querySelector('.landing-topbar');
       const toggle=document.getElementById('landingMotionToggle');
       const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
       const preference='biobling_landing_motion';
@@ -8401,7 +8399,7 @@
               source.unobserve(el);
             }
           }
-        },{root,rootMargin:'0px 0px -16px 0px'});
+        },{root,rootMargin:'0px 0px 64px 0px'});
         observer.observe(hero);
         for(const el of targets){
           if(!el.classList.contains('bb-shown'))observer.observe(el);
@@ -8440,9 +8438,16 @@
           sync();
         },
         jump(event){
-          event.preventDefault();
+          if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
           const dest=document.getElementById(event.currentTarget.hash.slice(1));
-          dest?.scrollIntoView({behavior:root.classList.contains('motion-on')?'smooth':'instant',block:dest.id==='landingContact'?'end':'start'});
+          if(!dest)return;
+          event.preventDefault();
+          const target=dest.id==='landingContact'?dest.querySelector('.footer-person')||dest:dest;
+          // Account for wrapping and zoom without measuring on every scroll.
+          const top=root.scrollTop+target.getBoundingClientRect().top-bar.getBoundingClientRect().bottom-20;
+          target.tabIndex=-1;
+          target.focus({preventScroll:true});
+          root.scrollTo({top,behavior:root.classList.contains('motion-on')?'smooth':'instant'});
         }
       };
     })();
@@ -8470,8 +8475,11 @@
     function switchAuthTab(tab) {
       const box = document.getElementById('authNoticeBox');
       if (box) box.style.display = 'none';
-      document.getElementById('btnTabLogin').classList.toggle('active', tab==='login');
-      document.getElementById('btnTabRegister').classList.toggle('active', tab==='register');
+      for (const [id, name] of [['btnTabLogin','login'], ['btnTabRegister','register']]) {
+        const button=document.getElementById(id);
+        button.classList.toggle('active',tab===name);
+        button.setAttribute('aria-pressed',String(tab===name));
+      }
       document.getElementById('formLogin').style.display = tab==='login' ? 'block' : 'none';
       document.getElementById('formRegister').style.display = tab==='register' ? 'block' : 'none';
     }

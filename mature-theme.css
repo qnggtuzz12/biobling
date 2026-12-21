@@ -144,7 +144,7 @@ body.landing-visible { overflow:hidden!important; }
   #authOverlay .landing-corner-actions > * { padding-inline:7px; }
 }
 @keyframes bb-appear {
-  from { opacity:0; transform:translateY(var(--rise,18px)); }
+  from { opacity:0; transform:translateY(var(--rise,10px)); }
   to { opacity:1; transform:none; }
 }
 @keyframes bb-phrase {
@@ -157,21 +157,16 @@ body.landing-visible { overflow:hidden!important; }
 @media(prefers-reduced-motion:no-preference) {
   #authOverlay.motion-on .bb-rise:not(.bb-shown):not(:focus-within) { opacity:0; }
   #authOverlay.motion-on .bb-rise.bb-entering {
-    animation:bb-appear .58s cubic-bezier(.2,.78,.25,1) var(--wait,0ms) backwards;
+    animation:bb-appear .36s cubic-bezier(.2,.78,.25,1) var(--wait,0ms) backwards;
   }
   #authOverlay.motion-on .bb-rise:focus-within { opacity:1; animation:none; }
-  #authOverlay .landing-hero h1 { --wait:55ms; --rise:22px; }
-  #authOverlay .kinetic-typewriter-line { --wait:100ms; }
-  #authOverlay .landing-hero p { --wait:145ms; }
-  #authOverlay .landing-quick-cta { --wait:185ms; }
-  #authOverlay .landing-bottom-line { --wait:215ms; }
   #authOverlay .mentor-grade-box { --rise:10px; --wait:45ms; }
   #authOverlay.motion-on .landing-phrases span { animation:bb-phrase 18s ease-in-out infinite; }
   #authOverlay.motion-on .landing-phrases span:nth-child(2) { animation-delay:-13.5s; }
   #authOverlay.motion-on .landing-phrases span:nth-child(3) { animation-delay:-9s; }
   #authOverlay.motion-on .landing-phrases span:nth-child(4) { animation-delay:-4.5s; }
   #authOverlay:not(.hero-in-view) .landing-phrases span,
-  #authOverlay:has(#authPopupModal.open) .landing-phrases span { animation-play-state:paused!important; }
+  #authOverlay:has(#authPopupModal[open]) .landing-phrases span { animation-play-state:paused!important; }
   @supports (animation-timeline:scroll()) {
     #authOverlay.motion-on .landing-topbar::after {
       content:''; position:absolute; inset:auto 0 -1px; height:2px; pointer-events:none;
@@ -187,8 +182,11 @@ body.landing-visible { overflow:hidden!important; }
     #authOverlay :is(.biobling-study-grid,.biobling-footer-grid) > :nth-child(3) { --wait:140ms; }
   }
   @media(hover:hover) and (pointer:fine) {
-    #authOverlay.motion-on :is(.cta-social-btn,.landing-bottom-line a) span { display:inline-block; transition:transform .22s ease; }
-    #authOverlay.motion-on :is(.cta-social-btn,.landing-bottom-line a):hover span { transform:translateY(3px); }
+    #authOverlay.motion-on :is(.bb-home-cta,.bb-home-library-head,.landing-bottom-line) span[aria-hidden],
+    #authOverlay.motion-on .bb-home-card-arrow { display:inline-block; transition:transform .18s ease-out; }
+    #authOverlay.motion-on :is(.bb-home-primary,.bb-home-enter,.bb-home-library-head a):hover span[aria-hidden],
+    #authOverlay.motion-on .bb-home-card:hover .bb-home-card-arrow { transform:translateX(3px); }
+    #authOverlay.motion-on .landing-bottom-line a:hover span { transform:translateY(3px); }
     #authOverlay.motion-on .mentor-avatar-wrap img { transition:transform .42s ease; }
     #authOverlay.motion-on .mentor-banner:hover img { transform:scale(1.06); }
   }
@@ -1203,7 +1201,7 @@ body:has(.bb-theater){overflow:hidden}
  #authOverlay .landing-topbar:has(.bb-open:not([hidden])){flex-wrap:wrap;height:auto}
  #authOverlay .landing-corner-actions:has(.bb-open:not([hidden])){display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
  #authOverlay .landing-corner-actions:has(.bb-open:not([hidden])) a{display:none}
- #authOverlay .landing-corner-actions:has(.bb-open:not([hidden])) button{font-size:12px;min-height:40px;padding:8px}
+ #authOverlay .landing-corner-actions:has(.bb-open:not([hidden])) button{font-size:12px;min-height:44px;padding:8px;justify-content:center}
  #authOverlay .landing-corner-actions:has(.bb-open:not([hidden])) i{display:none}
  #freeLibrary{border-radius:0;height:100dvh;width:100vw}
  #freeLibrary .fl-tags{grid-template-columns:minmax(0,1fr)}
@@ -1353,14 +1351,111 @@ dialog.fl-proof strong{overflow-wrap:anywhere}
   }
 }
 
+/* Guest controls: keep hit areas steady when labels or interaction states change. */
+#authOverlay :is(.landing-topbar,.landing-container,#landingContact,#authPopupModal) :is(a,button) {
+  touch-action:manipulation;
+  -webkit-tap-highlight-color:#83dfb333;
+}
+#authOverlay :is(.landing-corner-actions > *, .bb-home-cta > *, .bb-home-card,
+  .landing-bottom-line > *, .auth-card button) {
+  transition:transform .16s ease-out, background-color .16s ease-out,
+             color .16s ease-out, border-color .16s ease-out, box-shadow .16s ease-out;
+}
+#authOverlay .landing-corner-actions > * { min-height:44px; padding-block:7px; }
+#authOverlay .landing-bottom-line > * { display:inline-flex; align-items:center; min-height:44px; }
+#authOverlay #landingMotionToggle { min-width:138px; justify-content:center; font-size:12px; }
+#authOverlay #landingMotionToggle[hidden] { display:none; }
+#authOverlay #landingMotionToggle[aria-pressed=true] { color:#d5f9d4; background:#ceffe912; }
+#authOverlay :is(.landing-topbar,.landing-bottom-line) :is(a,button):focus-visible {
+  outline:3px solid #d5ffab; outline-offset:3px;
+}
+#authOverlay :is(.landing-corner-actions > *, .landing-bottom-line > *, .bb-home-cta > *,
+  .bb-home-card, .auth-card button):not(:disabled):active {
+  transform:scale(.985);
+  transition-duration:60ms;
+}
+#authOverlay .bb-home-card:active { background:#eef8f1; border-color:#74a88a; }
+@media (hover:hover) and (pointer:fine) {
+  #authOverlay.motion-on :is(.landing-corner-actions > *, .bb-home-cta a, .bb-home-card):not(:disabled):hover:not(:active) {
+    transform:translateY(-2px);
+  }
+  #authOverlay .bb-home-card:hover { box-shadow:0 6px 15px #18452d12; }
+  #authOverlay .bb-home-primary:hover { box-shadow:0 5px 18px #bcf77d29; }
+  #authOverlay #landingMotionToggle:hover { color:#fff; border-color:#ffffff70; background:#ffffff12; }
+  #authOverlay .landing-bottom-line a:hover { color:#d5ffab; }
+  #authOverlay .auth-close:hover { background:#e1ede7; color:var(--green-dark); }
+}
+@media (min-width:781px) and (max-width:980px) {
+  #authOverlay:not(.fl-public) .landing-topbar { padding-inline:20px; gap:10px; }
+  #authOverlay:not(.fl-public) .landing-corner-actions { gap:6px; }
+  #authOverlay:not(.fl-public) .landing-corner-actions > * { padding-inline:10px; font-size:12px; }
+}
+@media (min-width:781px) and (max-width:860px) {
+  #authOverlay:not(.fl-public) .landing-corner-actions i { display:none; }
+}
+@media (max-width:780px) {
+  #authOverlay:not(.fl-public) .landing-corner-actions:has(.bb-open:not([hidden])) {
+    flex:1 0 auto;
+    max-width:100%;
+  }
+}
+@media (max-width:560px) {
+  #authOverlay:not(.fl-public) .landing-corner-actions { width:100%; justify-content:center; }
+  #authOverlay:not(.fl-public) .landing-corner-actions:has(.bb-open:not([hidden])) button {
+    flex:1 1 auto;
+    padding-inline:clamp(3px,2vw,10px);
+    line-height:1.2;
+  }
+  #authOverlay .landing-bottom-line { gap:8px; }
+  #authOverlay #landingMotionToggle { min-width:132px; }
+  #landingContact :is(a,button) { min-height:44px; padding-block:10px; }
+}
+@media (max-width:355px) {
+  #authOverlay:not(.fl-public) .landing-topbar { padding-inline:9px; }
+  #authOverlay:not(.fl-public) .landing-corner-actions:has(.bb-open:not([hidden])) button {
+    font-size:11.5px;
+    padding-inline:4px;
+  }
+}
+
+/* Let the browser manage modal focus, Escape and returning to the opener. */
+#authOverlay:has(#authPopupModal[open]) { overflow-y:hidden; }
+#authPopupModal {
+  margin:0; border:0; width:100%; height:100%; max-width:none; max-height:none;
+  backdrop-filter:none; background:rgb(6 22 15 / 74%); overscroll-behavior:contain;
+}
+#authPopupModal::backdrop { background:transparent; }
+#authPopupModal[open] { animation:none; }
+#authPopupModal .auth-card { overscroll-behavior:contain; }
+#authPopupModal .auth-close {
+  display:grid; place-items:center; position:absolute; top:9px; right:9px;
+  width:44px; height:44px; border:0; border-radius:50%; font-size:15px;
+  font-weight:750; color:#475569; background:#f1f5f9;
+}
+#authPopupModal .auth-tab-btn { min-height:44px; }
+#authPopupModal .auth-google-button { min-height:48px; }
+#authPopupModal button:focus-visible { outline:3px solid #367a57; outline-offset:2px; }
+@media (prefers-reduced-motion:no-preference) {
+  #authOverlay:not(.motion-paused) #authPopupModal[open] .auth-card {
+    animation:bb-appear .18s ease-out; --rise:6px;
+  }
+}
+@media (max-width:480px) {
+  #authPopupModal { padding:10px; }
+  #authPopupModal .auth-card { padding:20px 16px; max-height:calc(100dvh - 20px); }
+  #authPopupModal .auth-tab-btn { padding:7px 4px; }
+}
+#authOverlay.motion-paused :is(.landing-topbar,.landing-container,#authPopupModal) :is(a,button):active {
+  transform:none;
+}
+
 /* Public landing page. */
 @media screen {
   #authOverlay .landing-hero .kinetic-gradient-text,
   #authOverlay .landing-hero .landing-bottom-line { position:relative; }
 
   #authOverlay .landing-hero .kinetic-gradient-text::after,
-  #authOverlay .landing-hero .landing-bottom-line::after,
-  #authOverlay .landing-hero::before {
+  #authOverlay .landing-hero .landing-bottom-line::after {
     content:"";
     position:absolute;
     pointer-events:none;
@@ -1380,20 +1475,34 @@ dialog.fl-proof strong{overflow-wrap:anywhere}
     bottom:calc(100% - 3px);
     background:var(--bb-snowmen) center/contain no-repeat;
   }
-  #authOverlay .landing-hero::before {
+  /* Only the two tiled layers move. Keep the mask and clipping stationary. */
+  #authOverlay .landing-snow {
+    position:absolute;
+    pointer-events:none;
     inset:-48px calc(50% - 50vw + 14px) 56px;
     z-index:-1;
-    background-image:var(--bb-flakes),var(--bb-flakes);
-    background-size:418px 300px, 321px 230px;
-    background-position:0 0, 124px -60px;
+    overflow:hidden;
+    contain:strict;
     opacity:.64;
-    mask-image:linear-gradient(90deg,#000 0%,#0004 18%,#0003 44%,#000 72%),
+    mask-image:linear-gradient(90deg,#0008 0%,#0003 16%,#0003 44%,#000 72%),
                linear-gradient(transparent,#000 10% 90%,transparent);
     mask-composite:intersect;
   }
+  #authOverlay .landing-snow::before,
+  #authOverlay .landing-snow::after {
+    content:"";
+    position:absolute;
+    inset:-300px -24px 0;
+    background:var(--bb-flakes) 24px 0 / 418px 300px repeat;
+  }
+  #authOverlay .landing-snow::after {
+    top:-230px;
+    background-position:148px -60px;
+    background-size:321px 230px;
+  }
   @media (max-width:760px) {
     #authOverlay .landing-hero .landing-bottom-line::after { width:80px; right:1%; }
-    #authOverlay .landing-hero::before {
+    #authOverlay .landing-snow {
       top:-28px;
       opacity:.48;
       mask-image:linear-gradient(90deg,#0009,#0003 20% 69%,#000 97%),
@@ -1401,18 +1510,23 @@ dialog.fl-proof strong{overflow-wrap:anywhere}
     }
   }
   @media (prefers-reduced-motion:no-preference) {
-    #authOverlay .landing-hero::before {
-      animation:bb-snowfall 14s linear infinite paused;
-    }
-    #authOverlay.motion-on.hero-in-view:not(:has(#authPopupModal.open)) .landing-hero::before {
+    #authOverlay .landing-snow::before { animation:bb-near-snow 7s linear infinite paused; }
+    #authOverlay .landing-snow::after { animation:bb-far-snow 14s linear infinite paused; }
+    #authOverlay.motion-on.hero-in-view:not(:has(#authPopupModal[open])) .landing-snow::before,
+    #authOverlay.motion-on.hero-in-view:not(:has(#authPopupModal[open])) .landing-snow::after {
       animation-play-state:running;
     }
   }
 }
-@keyframes bb-snowfall {
-  0%   { background-position:0 0, 124px -60px; }
-  50%  { background-position:26px 300px, 107px 55px; }
-  100% { background-position:0 600px, 124px 170px; }
+@keyframes bb-near-snow {
+  0% { transform:translate(0,0); }
+  50% { transform:translate(20px,150px); }
+  100% { transform:translate(0,300px); }
+}
+@keyframes bb-far-snow {
+  0% { transform:translate(0,0); }
+  50% { transform:translate(-17px,115px); }
+  100% { transform:translate(0,230px); }
 }
 
 /* Dashboard only. Snow moves behind the title and stays clipped by the banner. */
