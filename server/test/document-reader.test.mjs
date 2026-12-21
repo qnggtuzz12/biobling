@@ -391,7 +391,7 @@ test('a large admin catalog retains scroll, mounted rows, and accent-insensitive
   ctx.mediaDatabase=[];ctx.renderUploadedMediaTable();assert.equal(entries().length,0);
 });
 
-function flowModel(saveData=false,source='free'){
+function flowModel(saveData=false,source='free',profile={}){
   const model=setup({saveData,allowDownload:false}),{ctx,api,item,stage}=model;
   const events=ctx.document.defaultView;
   const win=ctx.document.createElement('div');
@@ -417,6 +417,7 @@ function flowModel(saveData=false,source='free'){
   Object.defineProperties(stage,{clientHeight:{value:800},clientWidth:{value:700},scrollHeight:{get:()=>120*(1000*scale()+18)+14}});
   item.pageCount=120;
   if(source==='class')model.warm();
+  Object.assign(ctx.currentUser,profile);
   api.open(item,source==='free'?{code:'exam',part:'pdf',back(){}}:null);
   return {...model,scroll,paint,moves};
 }
@@ -463,7 +464,7 @@ test('view-only data saver fetches visible pages only and revocation closes the 
 });
 
 for(const source of ['class','free'])test(source+' view-only protections are scoped and overlapping privacy events cannot reveal it early',()=>{
-  const {ctx,el,win,api,stage,tick,item}=flowModel(false,source);
+  const {ctx,el,win,api,stage,tick,item}=flowModel(false,source,{fullName:'Tú & An'});
   const doc=ctx.document,root=el('bbReader');
   const send=(target,type,fields={})=>{
     const e=new doc.defaultView.Event(type,{bubbles:false,cancelable:true});
@@ -471,7 +472,7 @@ for(const source of ['class','free'])test(source+' view-only protections are sco
   };
   const masked=()=>root.classList.contains('reader-masked');
   const tile=decodeURIComponent(stage.style.getPropertyValue('--bb-stamp'));
-  assert.match(tile,/BioBling/);assert.match(tile,/ID 4</);assert.match(tile,/GMT\+7/);
+  assert.match(tile,/BioBling/);assert.match(tile,/Tú &amp; An/);assert.match(tile,/· ID 4 ·/);assert.match(tile,/GMT\+7/);
   assert.ok(doc.body.classList.contains('bb-view-only'));
   for(const type of ['contextmenu','dragstart','selectstart','copy'])assert.ok(send(stage,type));
   for(const key of ['s','P'])for(const mod of ['ctrlKey','metaKey'])assert.ok(send(doc,'keydown',{key,[mod]:true}));
@@ -511,4 +512,11 @@ test('class view-only sheets reuse a pending first page and respect classroom ac
   assert.equal(stage.childElementCount,0);assert.ok(!ctx.document.body.classList.contains('bb-view-only'));
   ctx.canUserAccessMedia=()=>false;
   api.open(item);assert.ok(el('bbReader').hidden);
+});
+
+test('missing display name uses the signed-in email and account ID',()=>{
+  const {stage}=flowModel(false,'class',{fullName:' ',email:'student@example.com'});
+  const tile=decodeURIComponent(stage.style.getPropertyValue('--bb-stamp'));
+  assert.match(tile,/BioBling · student@example.com/);
+  assert.match(tile,/· ID 4 ·/);
 });

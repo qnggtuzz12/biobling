@@ -463,219 +463,234 @@
     }
     prepareNext(s);
   }
-  // Keep the identifier local. Share one repeating tile across all visible sheets.
-  function protectReader(s){
-    const id=String(currentUser.id??currentUser.uid).replace(/[^a-zA-Z0-9_.-]/g,'');
-    const time=new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',
-      day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
-    const cover=document.createElement('div');
-    cover.className='reader-curtain';cover.setAttribute('role','status');
-    root.append(cover);
-    document.body.classList.add('bb-view-only');
-    let hidden=!!document.hidden,away=document.hasFocus?.()===false,shot=false,timer,clock;
-    function stamp(){
-      if(active!==s)return;
-      const label=time.format(new Date());
-      const tile='<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180">'+
-        '<g transform="translate(160 90) rotate(-26)" text-anchor="middle" font-family="Arial,sans-serif" fill="#133e30">'+
-        '<text font-size="17" font-weight="bold" y="-12">BioBling</text>'+
-        '<text font-size="13" y="7">ID '+id+'</text>'+
-        '<text font-size="13" y="25">'+label+' (GMT+7)</text></g></svg>';
-      stage.style.setProperty('--bb-stamp','url("data:image/svg+xml,'+encodeURIComponent(tile)+'")');
-      clearTimeout(clock);
-      clock=setTimeout(stamp,60000-Date.now()%60000);
-    }
-    function sync(){
-      const masked=hidden||away||shot;
-      root.classList.toggle('reader-masked',masked);
-      cover.hidden=!masked;
-      cover.textContent=shot?'Tài liệu chỉ xem trực tuyến trên BioBling':masked?'BioBling':'';
-    }
-    function visibility(){
-      hidden=!!document.hidden;
-      if(!hidden&&typeof document.hasFocus==='function')away=!document.hasFocus();
-      sync();
-    }
-    function blur(){away=true;sync();}
-    function focus(){away=false;hidden=!!document.hidden;sync();}
-    function prevent(e){e.preventDefault();}
-    function key(e){
-      if(active!==s)return;
-      const k=(e.key||'').toLowerCase();
-      if(k==='printscreen'||e.code==='PrintScreen'||e.keyCode===44){
-        prevent(e);shot=true;sync();clearTimeout(timer);
-        timer=setTimeout(()=>{shot=false;sync();},1600);
-      }else if(e.type==='keydown'&&(e.ctrlKey||e.metaKey)&&
-        (k==='p'||k==='s'||e.code==='KeyP'||e.code==='KeyS')){
-        prevent(e);e.stopImmediatePropagation();
+  // Both catalogs supply the same authenticated page contract. No Drive URLs enter this component.
+  const ProtectedDocumentViewer=(()=>{
+    // Keep the identifier local. Share one repeating tile across all visible sheets.
+    function protectReader(s){
+      const escape=value=>String(value).replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ')
+        .replace(/[\ud800-\udfff]/gu,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+      const fit=value=>value.length>30?' textLength="254" lengthAdjust="spacingAndGlyphs"':'';
+      const time=new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',
+        day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+      const cover=document.createElement('div');
+      cover.className='reader-curtain';cover.setAttribute('role','status');
+      root.append(cover);
+      document.body.classList.add('bb-view-only');
+      let hidden=!!document.hidden,away=document.hasFocus?.()===false,shot=false,timer,clock;
+      function stamp(){
+        if(active!==s)return;
+        const label=time.format(new Date());
+        if(!currentUser||s.account!==owner())return closeDocViewer();
+        const name=String(currentUser.fullName||currentUser.displayName||'').trim();
+        const identity=currentUser.id!=null?'ID '+currentUser.id:currentUser.email||currentUser.uid;
+        const display=name||(currentUser.id!=null?currentUser.email:'');
+        const first=display?'BioBling · '+display:'BioBling';
+        const second='· '+identity+' ·';
+        const tile='<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180">'+
+          '<g transform="translate(160 90) rotate(-23)" text-anchor="middle" font-family="Arial,sans-serif" fill="#133e30">'+
+          '<text font-size="15" font-weight="bold" y="-12"'+fit(first)+'>'+escape(first)+'</text>'+
+          '<text font-size="13" y="7"'+fit(second)+'>'+escape(second)+'</text>'+
+          '<text font-size="13" y="25">'+label+' (GMT+7)</text></g></svg>';
+        stage.style.setProperty('--bb-stamp','url("data:image/svg+xml,'+encodeURIComponent(tile)+'")');
+        clearTimeout(clock);
+        clock=setTimeout(stamp,60000-Date.now()%60000);
       }
-    }
-    const blocked=['contextmenu','dragstart','selectstart','copy','cut'];
-    for(const type of blocked)stage.addEventListener(type,prevent,true);
-    document.addEventListener('keydown',key,true);
-    document.addEventListener('keyup',key,true);
-    document.addEventListener('visibilitychange',visibility);
-    window.addEventListener?.('blur',blur);
-    window.addEventListener?.('focus',focus);
-    stamp();sync();
-    return ()=>{
-      clearTimeout(clock);clearTimeout(timer);
-      for(const type of blocked)stage.removeEventListener(type,prevent,true);
-      document.removeEventListener('keydown',key,true);
-      document.removeEventListener('keyup',key,true);
-      document.removeEventListener('visibilitychange',visibility);
-      window.removeEventListener?.('blur',blur);
-      window.removeEventListener?.('focus',focus);
-      stage.style.removeProperty('--bb-stamp');
-      root.classList.remove('reader-masked');cover.remove();
-      document.body.classList.remove('bb-view-only');
-    };
-  }
-  // One persistent sheet per page. Keep decoded images only near the viewport.
-  function continuous(s){
-    stage.classList.add('reader-flow');
-    const sheets=[null],events=new AbortController(),options={signal:events.signal,passive:true};
-    let frame=0,settle,target=0,paused=false;
-    const placeholder=n=>'Trang '+n+' / '+s.count;
-    const fragment=document.createDocumentFragment();
-    for(let n=1;n<=s.count;n++){
-      const sheet=document.createElement('div');
-      sheet.className='reader-sheet';
-      sheet.setAttribute('role','group');sheet.setAttribute('aria-label',placeholder(n));
-      sheet.textContent=placeholder(n);
-      fragment.append(sheet);sheets.push(sheet);
-    }
-    stage.replaceChildren(fragment);
-    stage.scrollTop=stage.scrollLeft=0;
-    controls(s);
-    function schedule(){
-      if(!frame&&active===s&&!paused)frame=requestAnimationFrame(update);
-    }
-    function release(n){
-      discard(s,n);
-      sheets[n].textContent=placeholder(n);
-      sheets[n].removeAttribute('aria-busy');
-    }
-    function fetchSheet(n,row=requestPage(s.ref,n,s.count)){
-      const sheet=sheets[n];
-      s.cache.set(n,row);
-      sheet.setAttribute('aria-busy','true');
-      sheet.textContent='Đang tải trang '+n+'…';
-      row.ready.then(()=>{
-        if(active!==s||s.cache.get(n)!==row)return;
-        if(s.account!==owner())return closeDocViewer();
-        sheet.removeAttribute('aria-busy');
-        if(row.error){
-          if(denied(row.error))return failure(row.error);
-          const retry=document.createElement('button');
-          retry.type='button';retry.textContent='Tải lại trang '+n;
-          retry.onclick=()=>{release(n);schedule();};
-          sheet.replaceChildren(retry);
-        }else{
-          const img=row.picture;
-          // Preserve the reading position if a preceding page isn't A4.
-          const above=n<s.page&&!target,oldHeight=above?sheet.offsetHeight:0,oldTop=stage.scrollTop;
-          if(img.naturalWidth&&img.naturalHeight)sheet.style.aspectRatio=img.naturalWidth+' / '+img.naturalHeight;
-          sheet.replaceChildren(img);
-          if(above)stage.scrollTop=oldTop+sheet.offsetHeight-oldHeight;
+      function sync(){
+        const masked=hidden||away||shot;
+        root.classList.toggle('reader-masked',masked);
+        cover.hidden=!masked;
+        cover.textContent=shot?'Tài liệu chỉ xem trực tuyến trên BioBling':masked?'BioBling':'';
+      }
+      function visibility(){
+        hidden=!!document.hidden;
+        if(!hidden&&typeof document.hasFocus==='function')away=!document.hasFocus();
+        sync();
+      }
+      function blur(){away=true;sync();}
+      function focus(){away=false;hidden=!!document.hidden;sync();}
+      function prevent(e){e.preventDefault();}
+      function key(e){
+        if(active!==s)return;
+        const k=(e.key||'').toLowerCase();
+        if(k==='printscreen'||e.code==='PrintScreen'||e.keyCode===44){
+          prevent(e);shot=true;sync();clearTimeout(timer);
+          timer=setTimeout(()=>{shot=false;sync();},1600);
+        }else if(e.type==='keydown'&&(e.ctrlKey||e.metaKey)&&
+          (k==='p'||k==='s'||e.code==='KeyP'||e.code==='KeyS')){
+          prevent(e);e.stopImmediatePropagation();
         }
+      }
+      const blocked=['contextmenu','dragstart','selectstart','copy','cut'];
+      for(const type of blocked)stage.addEventListener(type,prevent,true);
+      document.addEventListener('keydown',key,true);
+      document.addEventListener('keyup',key,true);
+      document.addEventListener('visibilitychange',visibility);
+      window.addEventListener?.('blur',blur);
+      window.addEventListener?.('focus',focus);
+      stamp();sync();
+      return ()=>{
+        clearTimeout(clock);clearTimeout(timer);
+        for(const type of blocked)stage.removeEventListener(type,prevent,true);
+        document.removeEventListener('keydown',key,true);
+        document.removeEventListener('keyup',key,true);
+        document.removeEventListener('visibilitychange',visibility);
+        window.removeEventListener?.('blur',blur);
+        window.removeEventListener?.('focus',focus);
+        stage.style.removeProperty('--bb-stamp');
+        root.classList.remove('reader-masked');cover.remove();
+        document.body.classList.remove('bb-view-only');
+      };
+    }
+    // One persistent sheet per page. Keep decoded images only near the viewport.
+    function mount(s){
+      stage.classList.add('reader-flow');
+      const sheets=[null],events=new AbortController(),options={signal:events.signal,passive:true};
+      let frame=0,settle,target=0,paused=false;
+      const placeholder=n=>'Trang '+n+' / '+s.count;
+      const fragment=document.createDocumentFragment();
+      for(let n=1;n<=s.count;n++){
+        const sheet=document.createElement('div');
+        sheet.className='reader-sheet';
+        sheet.setAttribute('role','group');sheet.setAttribute('aria-label',placeholder(n));
+        sheet.textContent=placeholder(n);
+        fragment.append(sheet);sheets.push(sheet);
+      }
+      stage.replaceChildren(fragment);
+      stage.scrollTop=stage.scrollLeft=0;
+      controls(s);
+      function schedule(){
+        if(!frame&&active===s&&!paused)frame=requestAnimationFrame(update);
+      }
+      function release(n){
+        discard(s,n);
+        sheets[n].textContent=placeholder(n);
+        sheets[n].removeAttribute('aria-busy');
+      }
+      function fetchSheet(n,row=requestPage(s.ref,n,s.count)){
+        const sheet=sheets[n];
+        s.cache.set(n,row);
+        sheet.setAttribute('aria-busy','true');
+        sheet.textContent='Đang tải trang '+n+'…';
+        row.ready.then(()=>{
+          if(active!==s||s.cache.get(n)!==row)return;
+          if(s.account!==owner())return closeDocViewer();
+          sheet.removeAttribute('aria-busy');
+          if(row.error){
+            if(denied(row.error))return failure(row.error);
+            const retry=document.createElement('button');
+            retry.type='button';retry.textContent='Tải lại trang '+n;
+            retry.onclick=()=>{release(n);schedule();};
+            sheet.replaceChildren(retry);
+          }else{
+            const img=row.picture;
+            // Preserve the reading position if a preceding page isn't A4.
+            const above=n<s.page&&!target,oldHeight=above?sheet.offsetHeight:0,oldTop=stage.scrollTop;
+            if(img.naturalWidth&&img.naturalHeight)sheet.style.aspectRatio=img.naturalWidth+' / '+img.naturalHeight;
+            sheet.replaceChildren(img);
+            if(above)stage.scrollTop=oldTop+sheet.offsetHeight-oldHeight;
+          }
+          schedule();
+        });
+      }
+      function update(){
+        frame=0;
+        if(active!==s||paused)return;
+        if(s.account!==owner())return closeDocViewer();
+        // Reserve enough trailing space for navigation even when several short
+        // landscape pages fit in one viewport at reduced zoom.
+        const tail=Math.max(16,stage.clientHeight-sheets[s.count].offsetHeight-sheets[1].offsetTop);
+        if(stage.style.paddingBottom!==tail+'px')stage.style.paddingBottom=tail+'px';
+        const top=stage.scrollTop,bottom=top+stage.clientHeight;
+        const line=top+stage.clientHeight*.35;
+        let first=1,last=s.count;
+        while(first<last){
+          const mid=(first+last+1)>>1;
+          if(sheets[mid].offsetTop<=top)first=mid;
+          else last=mid-1;
+        }
+        let current=first;
+        const visible=[];
+        for(let n=first;n<=s.count;n++){
+          const sheet=sheets[n],y=sheet.offsetTop;
+          if(y>=bottom)break;
+          const end=y+sheet.offsetHeight;
+          if(y<=line&&y-top<=sheet.offsetHeight/2+18)current=n;
+          if(end>top)visible.push(n);
+        }
+        if(top<=1)current=1;
+        else if(bottom>=stage.scrollHeight-1)current=s.count;
+        if(s.page!==current){
+          s.page=current;controls(s);
+        }
+        // While crossing a long document, skip the intermediate network requests.
+        const wanted=new Set(target?[target]:[current,...visible]);
+        if(!target&&canPrepare()&&visible.length){
+          const first=visible[0],last=visible.at(-1);
+          if(last<s.count)wanted.add(last+1);
+          if(first>1)wanted.add(first-1);
+        }
+        for(const [n,row] of s.cache)if(!wanted.has(n)&&!(target&&row.picture&&visible.includes(n)))release(n);
+        let loading=0;
+        for(const row of s.cache.values())if(row.loading)loading++;
+        for(const n of wanted){
+          if(loading>=2)break;
+          if(!s.cache.has(n)){fetchSheet(n);loading++;}
+        }
+        root.classList.toggle('reader-busy',!!s.cache.get(target||current)?.loading);
+      }
+      function finish(){
+        clearTimeout(settle);
+        target=0;schedule();
+      }
+      function onScroll(){
+        if(target){clearTimeout(settle);settle=setTimeout(finish,150);}
         schedule();
-      });
-    }
-    function update(){
-      frame=0;
-      if(active!==s||paused)return;
-      if(s.account!==owner())return closeDocViewer();
-      // Reserve enough trailing space for navigation even when several short
-      // landscape pages fit in one viewport at reduced zoom.
-      const tail=Math.max(16,stage.clientHeight-sheets[s.count].offsetHeight-sheets[1].offsetTop);
-      if(stage.style.paddingBottom!==tail+'px')stage.style.paddingBottom=tail+'px';
-      const top=stage.scrollTop,bottom=top+stage.clientHeight;
-      const line=top+stage.clientHeight*.35;
-      let first=1,last=s.count;
-      while(first<last){
-        const mid=(first+last+1)>>1;
-        if(sheets[mid].offsetTop<=top)first=mid;
-        else last=mid-1;
       }
-      let current=first;
-      const visible=[];
-      for(let n=first;n<=s.count;n++){
-        const sheet=sheets[n],y=sheet.offsetTop;
-        if(y>=bottom)break;
-        const end=y+sheet.offsetHeight;
-        if(y<=line&&y-top<=sheet.offsetHeight/2+18)current=n;
-        if(end>top)visible.push(n);
+      function go(n){
+        if(!Number.isInteger(n)||n<1||n>s.count){controls(s);return;}
+        target=n;
+        const behavior=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'instant':'smooth';
+        stage.scrollTo({top:Math.max(0,sheets[n].offsetTop-sheets[1].offsetTop),behavior});
+        onScroll();
       }
-      if(top<=1)current=1;
-      else if(bottom>=stage.scrollHeight-1)current=s.count;
-      if(s.page!==current){
-        s.page=current;controls(s);
+      function resize(value){
+        finish();
+        const sheet=sheets[s.page],mid=stage.clientWidth/2;
+        const center=(stage.scrollLeft+mid-sheet.offsetLeft)/Math.max(1,sheet.offsetWidth);
+        const y=(stage.scrollTop-sheet.offsetTop)/Math.max(1,sheet.offsetHeight);
+        s.zoom=Math.max(50,Math.min(300,value));controls(s);
+        stage.scrollTo({left:Math.max(0,sheet.offsetLeft+center*sheet.offsetWidth-mid),
+          top:stage.scrollTop===0?0:sheet.offsetTop+y*sheet.offsetHeight,behavior:'instant'});
       }
-      // While crossing a long document, skip the intermediate network requests.
-      const wanted=new Set(target?[target]:[current,...visible]);
-      if(!target&&canPrepare()&&visible.length){
-        const first=visible[0],last=visible.at(-1);
-        if(last<s.count)wanted.add(last+1);
-        if(first>1)wanted.add(first-1);
-      }
-      for(const [n,row] of s.cache)if(!wanted.has(n)&&!(target&&row.picture&&visible.includes(n)))release(n);
-      let loading=0;
-      for(const row of s.cache.values())if(row.loading)loading++;
-      for(const n of wanted){
-        if(loading>=2)break;
-        if(!s.cache.has(n)){fetchSheet(n);loading++;}
-      }
-      root.classList.toggle('reader-busy',!!s.cache.get(target||current)?.loading);
+      stage.addEventListener('scroll',onScroll,options);
+      const unprotect=protectReader(s);
+      for(const type of ['wheel','touchstart','pointerdown'])stage.addEventListener(type,finish,options);
+      const observer=typeof ResizeObserver!=='undefined'?new ResizeObserver(schedule):null;
+      observer?.observe(stage);
+      const visible=typeof IntersectionObserver==='function'?new IntersectionObserver(schedule,{root:stage,threshold:[0,0.5,1]}):null;
+      if(visible)for(const sheet of sheets.slice(1))visible.observe(sheet);
+      const viewer={go,resize,step:d=>go((target||s.page)+d),
+        visibility(){
+          paused=document.hidden;
+          if(paused){
+            clearTimeout(settle);target=0;
+            for(const [n,row] of s.cache)if(row.loading||n!==s.page)release(n);
+          }else schedule();
+        },
+        destroy(){
+          unprotect();events.abort();visible?.disconnect();observer?.disconnect();clearTimeout(settle);
+          if(frame)cancelAnimationFrame(frame);
+          stage.style.removeProperty('padding-bottom');
+          stage.classList.remove('reader-flow');
+        }
+      };
+      // Attach the classroom's preloaded first page, including an in-flight decode.
+      if(s.cache.has(1))fetchSheet(1,s.cache.get(1));
+      update();
+      return viewer;
     }
-    function finish(){
-      clearTimeout(settle);
-      target=0;schedule();
-    }
-    function onScroll(){
-      if(target){clearTimeout(settle);settle=setTimeout(finish,150);}
-      schedule();
-    }
-    function go(n){
-      if(!Number.isInteger(n)||n<1||n>s.count){controls(s);return;}
-      target=n;
-      const behavior=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'instant':'smooth';
-      stage.scrollTo({top:Math.max(0,sheets[n].offsetTop-sheets[1].offsetTop),behavior});
-      onScroll();
-    }
-    function resize(value){
-      finish();
-      const sheet=sheets[s.page],mid=stage.clientWidth/2;
-      const center=(stage.scrollLeft+mid-sheet.offsetLeft)/Math.max(1,sheet.offsetWidth);
-      const y=(stage.scrollTop-sheet.offsetTop)/Math.max(1,sheet.offsetHeight);
-      s.zoom=Math.max(50,Math.min(300,value));controls(s);
-      stage.scrollTo({left:Math.max(0,sheet.offsetLeft+center*sheet.offsetWidth-mid),
-        top:stage.scrollTop===0?0:sheet.offsetTop+y*sheet.offsetHeight,behavior:'instant'});
-    }
-    stage.addEventListener('scroll',onScroll,options);
-    const unprotect=protectReader(s);
-    for(const type of ['wheel','touchstart','pointerdown'])stage.addEventListener(type,finish,options);
-    const observer=typeof ResizeObserver!=='undefined'?new ResizeObserver(schedule):null;
-    observer?.observe(stage);
-    s.flow={go,resize,step:d=>go((target||s.page)+d),
-      visibility(){
-        paused=document.hidden;
-        if(paused){
-          clearTimeout(settle);target=0;
-          for(const [n,row] of s.cache)if(row.loading||n!==s.page)release(n);
-        }else schedule();
-      },
-      destroy(){
-        unprotect();events.abort();observer?.disconnect();clearTimeout(settle);
-        if(frame)cancelAnimationFrame(frame);
-        stage.style.removeProperty('padding-bottom');
-        stage.classList.remove('reader-flow');
-      }
-    };
-    // Attach the classroom's preloaded first page, including an in-flight decode.
-    if(s.cache.has(1))fetchSheet(1,s.cache.get(1));
-    update();
-  }
+    return {mount};
+  })();
   function close(){
     if(!active)return;
     const s=active;active=null;
@@ -714,7 +729,7 @@
     $('docViewerTitle').textContent=item.title;
     download.hidden=!allowed;download.disabled=false;download.textContent=free?'Tải tệp gốc':'Tải PDF';$('readerViewOnly').hidden=allowed;
     $('docViewerModal').classList.add('open');document.body.style.overflow='hidden';
-    if(!allowed)continuous(active);
+    if(!allowed)active.flow=ProtectedDocumentViewer.mount(active);
     else showPage(1);
     stage.focus({preventScroll:true});
   }

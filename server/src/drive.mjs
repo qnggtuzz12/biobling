@@ -1,6 +1,6 @@
 import {configureFree,processFree,dueFree} from './free-drive.mjs';
 import {admin,assigned,canAccess,classesOf,HttpError,id,list,object,requireAdmin,requireValue,text} from './domain.mjs';
-import {configureSource,dueSource,importClass} from './drive-import.mjs';
+import {configureSource,dueSource,importClass,dueClassPages,finishClassPage} from './drive-import.mjs';
 import {contentVersion} from './conditional.mjs';
 
 const email=x=>String(x||'').trim().toLowerCase();
@@ -47,7 +47,7 @@ async function status(store,env,user,identity){
   const [jobs,videos,sources,grants]=await Promise.all([store.get(jobsPath),store.get(ledgerPath),store.get('drive/sources'),store.get('drive/accessState')]);
   const [accounts,classes]=await Promise.all([store.get('accounts'),store.get('catalog/classes')]);
   const failed=[...list(jobs),...list(videos),...list(grants)].filter(x=>x.error);
-  return {...base,delegated:email(user.email)!==ownerAddress(env),owner:ownerAddress(env),folders:cfg.folders||null,waiting:!!cfg.next,
+  return {...base,classPages:true,classPageReader:!!cfg.classPageReader,delegated:email(user.email)!==ownerAddress(env),owner:ownerAddress(env),folders:cfg.folders||null,waiting:!!cfg.next,
     sources:list(sources).map(s=>sourceOverview(s,grants,accounts,classes)),folderAcl:cfg.folderAcl===true&&cfg.owner===ownerAddress(env),accessReader:!!cfg.accessReader&&cfg.owner===ownerAddress(env),linked:!!cfg.hash&&cfg.owner===ownerAddress(env),
     accessFiles:list(grants).filter(v=>!v.isFolder&&!v.error&&v.active).length,folderReader:cfg.folderReader===true,sourceHint:env.BIOBLING_DRIVE_SOURCE||'',gradeTenHint:env.BIOBLING_DRIVE_GRADE_TEN||'',
     error:cfg.error||'',saved:cfg.saved||0,pending:list(jobs).filter(x=>x.ready).length,
@@ -266,17 +266,20 @@ export async function driveBridge(body,token,env,store){
   if(['freeScan','freeFile','freeFail','freeTreeStart','freeTreeScan','freeTreeFile','freeTreeFail'].includes(body.op))
     return processFree(store,body,cfg,now,undefined,env);
   if(body.op==='access')return accessReceipt(store,body,now);
+  if(body.op==='classPage')return finishClassPage(store,body,cfg,now,sourceId);
   if(body.op==='scan')return importClass(store,body,cfg,now,sourceId);
   if(body.op==='poll'){
     const reader=[2,3,4].includes(body.reader),accessReader=[3,4].includes(body.reader),folderAcl=body.reader===4;
     const freeReader=body.freeReader===true,freeTree=freeReader&&body.freeTree===true;
-    if(!!cfg.freeTree!==freeTree||!!cfg.freeReader!==freeReader||now-cfg.lastSeen>=90000||!!cfg.folderReader!==reader||!!cfg.accessReader!==accessReader||!!cfg.folderAcl!==folderAcl)
-      await store.patch(cfgPath,{lastSeen:now,freeReader,freeTree,folderReader:reader,accessReader,folderAcl});
+    const classPageReader=body.classPages===true;
+    if(!!cfg.classPageReader!==classPageReader||!!cfg.freeTree!==freeTree||!!cfg.freeReader!==freeReader||now-cfg.lastSeen>=90000||!!cfg.folderReader!==reader||!!cfg.accessReader!==accessReader||!!cfg.folderAcl!==folderAcl)
+      await store.patch(cfgPath,{lastSeen:now,classPageReader,freeReader,freeTree,folderReader:reader,accessReader,folderAcl});
     if(folderAcl)await enrollGradeTen(store,env);
     if(cfg.next)return {next:cfg.next};
     const [work,source,access]=await Promise.all([cfg.folders?nextWork(store,cfg,now):{videos:[],files:[],folders:{}},reader?dueSource(store,now):null,accessReader?accessWork(store,now,folderAcl,env):null]);
     if(access?.length)work.access=access;
     if(source)work.source=source;
+    if(body.classPages===true)work.classPages=await dueClassPages(store,now);
     if(freeReader)work.freeSource=await dueFree(store,now,cfg,env,freeTree);
     return work;
   }
@@ -425,7 +428,8 @@ async function enrollGradeTen(store,env){
 function sourceOverview(row,grants,accounts,classes){
   const state=grants?.['d_'+row.folder],roster=viewers(accounts,classes,{classId:row.classId});
   const synced=list(state?.readers);
-  return {...row,roster,folderStatus:row.folderAccess?{
+  const {pageJobs,...summary}=row;
+  return {...summary,pendingPages:list(pageJobs).length,roster,folderStatus:row.folderAccess?{
     checked:state?.checked||0,warning:state?.error||'',readers:synced,
     managed:list(state?.managed).map(m=>m.address)
   }:null};

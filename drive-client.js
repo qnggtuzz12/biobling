@@ -270,7 +270,7 @@ window.BioDrive=(()=>{
       'Kết nối bằng Gmail quản trị để quét Drive và cấp quyền xem tự động.';
     panel.querySelector('[data-act=privatePair]').textContent=c.folderAcl?'Kết nối lại':c.accessReader?'Cập nhật Apps Script':'Kết nối Drive riêng tư';
     const upgrade=panel.querySelector('[data-act=upgrade]');
-    upgrade.hidden=!(c.accessReader&&!c.folderAcl);
+    upgrade.hidden=!(c.accessReader&&(!c.folderAcl||!c.classPageReader));
     if(!upgrade.hidden)panel.querySelector('[data-act=privatePair]').textContent='Ghép nối lại';
     showWarnings($('bbGrantErrors'),c.problems||[]);
     const list=$('bbFolderList'),opened=new Set();
@@ -305,7 +305,10 @@ window.BioDrive=(()=>{
       }
       stat('clock',!row.due?'Chờ quét tự động':row.lastScan?'Đã quét lúc '+stamp(row.lastScan):'Chưa quét');
       const report=row.folderStatus,notes=box.querySelector('.bb-folder-notes');
-      const warnings=[...new Set([row.error,report?.warning,...(row.issues||[])].filter(Boolean))];
+      if(row.pendingPages)stat('file',row.pendingPages+' tệp chờ tạo bản đọc');
+      const upgradeNote=!c.classPages?'Cần cập nhật máy chủ để bảo vệ PDF và DOCX mới.':
+        !c.classPageReader?'Cần cập nhật Apps Script để tạo bản đọc PDF và DOCX.':'';
+      const warnings=[...new Set([upgradeNote,row.pageError,row.error,report?.warning,...(row.issues||[])].filter(Boolean))];
       if(warnings.length){
         notes.hidden=false;
         notes.querySelector('span').textContent=warnings.length+' lưu ý khi đồng bộ';
@@ -329,7 +332,7 @@ window.BioDrive=(()=>{
       }
       if(!roster.length)line(detail,'p','Chưa có học viên được duyệt và liên kết Google.');
       line(manage,'p',row.folderAccess?'Học viên xem được cả thư mục, bao gồm đáp án và các tệp chưa đăng.':row.manageAccess?'Chỉ cấp quyền theo Gmail cho từng tệp đã đăng.':'Lớp đang dùng liên kết công khai.');
-      if(row.lastScan)line(manage,'p','Lần quét gần nhất đã thêm '+(row.added||0)+' liên kết.');
+      if(row.lastScan)line(manage,'p','Lần quét gần nhất đã thêm '+(row.added||0)+' học liệu trực tiếp.');
       const buttons=line(manage,'div','','bb-drive-actions');
       const actions=[['remove','Ngắt liên kết']];
       if(c.folderAcl&&!row.folderAccess)actions.unshift(['folder','Cấp quyền cả thư mục']);

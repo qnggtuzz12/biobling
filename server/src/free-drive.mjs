@@ -60,7 +60,7 @@ export async function claimRender(store,token){
   });
   return {pdf};
 }
-async function renderDrivePDF(store,pdf){
+export async function renderDrivePDF(store,pdf){
   requireValue(typeof pdf==='string'&&pdf.startsWith('JVBERi0')&&pdf.length<=12000000,'Tệp quá lớn hoặc không phải PDF.');
   const token=uuid(),path='freeRender/'+token;
   await store.put(path,{pdf,until:Date.now()+90000});

@@ -1,3 +1,6 @@
+import {savePages,discardRemoved} from './documents.mjs';
+import {contentVersion} from './conditional.mjs';
+import {renderDrivePDF} from './free-drive.mjs';
 import {assigned,id,list,object,requireValue} from './domain.mjs';
 
 const uuid=()=>crypto.randomUUID();
@@ -34,7 +37,7 @@ export async function configureSource(store,body,owner){
       const row=rows?.[key];
       requireValue(row&&row.version===body.version,'Liên kết lớp đã thay đổi. Hãy kiểm tra lại.',409);
       if(body.action==='remove')delete rows[key];
-      else rows[key]={...row,due:0,version:uuid(),...(['secure','folder'].includes(body.action)?{privateFolder:true,manageAccess:true,folderAccess:body.action==='folder',cursor:0}:{})};
+      else rows[key]={...row,due:0,pageJobs:null,pageError:'',version:uuid(),...(['secure','folder'].includes(body.action)?{privateFolder:true,manageAccess:true,folderAccess:body.action==='folder',cursor:0}:{})};
       return rows;
     });
     return {ok:true};
@@ -67,10 +70,15 @@ function sourceLink(f){
   const base=doc||slide?'https://docs.google.com/'+(doc?'document':'presentation')+'/d/'+f.id+'/edit':'https://drive.google.com/file/d/'+f.id+'/view';
   return base;
 }
+function classLink(item,classId){
+  const targets=assigned(item);
+  return item.type==='drive_doc'&&!item.documentKey&&!item.driveKey&&targets.length===1&&targets[0]===classId;
+}
 function classify(groups,media,sessions,seen,row,sourceId,now,cfg){
   const {classId}=row;
   const counts={videos:0,documents:0,added:0,newSessions:0,ignored:0,issues:[]};
   const issue=msg=>{counts.ignored++;if(counts.issues.length<6)counts.issues.push(clean(msg,180));};
+  const legacy=new Map(media.filter(m=>classLink(m,classId)).map(m=>[sourceId(m.url),m.id]));
   const used=new Set(media.filter(m=>assigned(m).some(k=>k==='all'||k===classId)).map(m=>sourceId(m.url)));
   const rooms=new Map(),numbers=new Map();
   for(const s of sessions.filter(s=>String(s.classId)===classId)){
@@ -81,7 +89,7 @@ function classify(groups,media,sessions,seen,row,sourceId,now,cfg){
     requireValue(object(g)&&Array.isArray(g.files)&&folderId(g.id));
     const n=numberOf(g.title);numbers.set(n,(numbers.get(n)||0)+1);
   }
-  const links=[],added={},stamp=new Date(now).toISOString();
+  const pending=new Map(),links=[],added={},stamp=new Date(now).toISOString();
   for(const g of groups.slice().sort((a,b)=>numberOf(a.title)-numberOf(b.title))){
     const n=numberOf(g.title),topic=clean(g.title);
     if(!n||reserved(cfg,g.id)){issue('Bỏ qua thư mục không xác định buổi · '+topic);continue;}
@@ -92,12 +100,21 @@ function classify(groups,media,sessions,seen,row,sourceId,now,cfg){
       if(excluded(f.name)||excluded(topic)||excluded(f.subName)){issue('Bỏ qua tệp đáp án hoặc riêng tư · '+clean(f.name));continue;}
       if(f.sub)requireValue(folderId(f.sub)&&!reserved(cfg,f.sub));
       const kind=kindOf(f.mime);
+      const type=f.mime==='application/pdf'||/\.pdf$/i.test(f.name)?'pdf':
+        f.mime==='application/vnd.openxmlformats-officedocument.wordprocessingml.document'||/\.docx$/i.test(f.name)?'docx':'';
       if(!kind){issue('Chưa hỗ trợ · '+clean(f.name));continue;}
       if(kind==='Video')counts.videos++;else counts.documents++;
       if(row.manageAccess)links.push({file:f.id,parent:g.id,sub:f.sub||''});
       const fileKey='f_'+f.id;
-      if(seen?.[fileKey]||added[fileKey])continue;
-      if(row.baseline||used.has(f.id)){added[fileKey]=true;continue;}
+      const previous=type&&legacy.get(f.id);
+      if(!previous&&(seen?.[fileKey]||added[fileKey]))continue;
+      if(!previous&&(row.baseline||used.has(f.id))){added[fileKey]=true;continue;}
+      // No catalog entry or browser URL until all protected pages exist.
+      if(type){
+        pending.set(f.id,{previous:previous||null,id:f.id,parent:g.id,sub:f.sub||'',topic,type,title:makeTitle(f,topic,kind),
+          name:clean(f.name,280),token:uuid(),until:now+1800000});
+        continue;
+      }
       if(media.length>=1500||(!session&&sessions.length>=1500)){issue('Kho học liệu đã đạt giới hạn.');continue;}
       if(!session){
         session={id:'ses_'+uuid(),classId,title:topic,createdAt:stamp};
@@ -111,7 +128,7 @@ function classify(groups,media,sessions,seen,row,sourceId,now,cfg){
       counts.added++;used.add(f.id);added[fileKey]=true;
     }
   }
-  return {added,counts,links};
+  return {added,counts,links,pending};
 }
 // One conditional catalog write keeps the session and its materials together.
 export async function importClass(store,body,cfg,now,sourceId){
@@ -131,7 +148,7 @@ export async function importClass(store,body,cfg,now,sourceId){
   const room=list(catalog.classes).find(c=>String(c.id)===classId);
   if(!room){await save({error:'Lớp đã bị xóa. Hãy ngắt liên kết thư mục.'});return {ok:false};}
   const media=list(catalog.media),sessions=list(catalog.sessions);
-  const {added,counts,links}=classify(body.groups,media,sessions,seen,row,sourceId,now,cfg);
+  const {added,counts,links,pending}=classify(body.groups,media,sessions,seen,row,sourceId,now,cfg);
   if((await store.get(path))?.version!==row.version)return {ignored:true};
   if(counts.added){
     await store.put('catalog',{...catalog,media,sessions},current.etag);
@@ -139,7 +156,18 @@ export async function importClass(store,body,cfg,now,sourceId){
   // Remember even removed links. A later scan never resurrects a teacher's deletion.
   if(Object.keys(added).length)await store.patch(history,added);
   if(row.manageAccess)await store.put('drive/sourceFiles/c_'+classId,{folder:row.folder,links});
-  await save({...counts,baseline:!!row.baseline&&!!(body.cursor||body.warning),error:body.warning?clean(body.warning):'',cursor:body.cursor||0,name:room.name,folderName:clean(body.name),total:(row.total||0)+counts.added});
+  const pendingList=[...pending.values()];
+  // Preserve jobs from earlier public listing batches and rotate past broken files.
+  const queue=list(row.pageJobs).filter(j=>j.until>now&&(j.previous||!seen?.['f_'+j.id])&&
+    (pending.has(j.id)||!row.privateFolder&&!body.groups.some(g=>g.id===j.parent&&g.files.length)));
+  const queued=new Set(queue.map(j=>j.id));
+  const fresh=pendingList.filter(j=>!queued.has(j.id));
+  if(fresh.length){
+    const start=(row.pageCursor||0)%fresh.length;
+    queue.push(...fresh.slice(start),...fresh.slice(0,start));
+  }
+  const pageJobs=queue.slice(0,12);
+  await save({...counts,pageJobs,pageCursor:(row.pageCursor||0)+Math.max(0,pageJobs.length-queued.size),baseline:!!row.baseline&&!!(body.cursor||body.warning),error:body.warning?clean(body.warning):'',cursor:body.cursor||0,name:room.name,folderName:clean(body.name),total:(row.total||0)+counts.added});
   return {ok:true,...counts};
 }
 // Read anonymous, visible listing labels only. Never fetch a file or relay credentials.
@@ -215,4 +243,72 @@ export async function syncFolders(store,sourceId,read=listing,now=Date.now()){
   }catch(e){
     return apply({error:e.status===400?e.message:'Tạm thời chưa đọc được danh sách trên Drive. Hệ thống sẽ thử lại.'});
   }
+}
+
+// The paired Apps Script alone sees Drive identifiers. Never accept a target
+// class, title, or file from the browser in place of a validated scan record.
+export async function dueClassPages(store,now){
+  return list(await store.get(importPath)).sort((a,b)=>(a.lastPage||0)-(b.lastPage||0))
+    .flatMap(row=>list(row.pageJobs).filter(j=>j.until>now).map(job=>({
+      ...job,classId:row.classId,folder:row.folder,version:row.version
+    }))).slice(0,2);
+}
+
+export async function finishClassPage(store,b,cfg,now,sourceId,render=renderDrivePDF){
+  const classId=id(b.classId),path=importPath+'/c_'+classId;
+  const getJob=row=>row&&row.version===b.version&&row.folder===b.folder&&
+    list(row.pageJobs).find(j=>j.token===b.token&&j.id===b.file&&j.until>now);
+  const job=getJob(await store.get(path));
+  if(!job)return {ignored:true};
+  const history='drive/importHistory/c_'+classId+'/f_'+job.id;
+  const finish=async(error='')=>{
+    await store.transaction(path,row=>{
+      if(!getJob(row))return row;
+      return {...row,lastPage:now,pageJobs:list(row.pageJobs).filter(j=>j.token!==job.token),
+        pageError:error?clean(job.title+' · '+error,240):row.pageError?.startsWith(job.title+' · ')?'':row.pageError||''};
+    });
+    return {ok:!error};
+  };
+  if(b.error)return finish(clean(b.error,180));
+  if(!job.previous&&await store.get(history))return finish();
+  if([b.folder,job.parent,job.sub].filter(Boolean).some(k=>reserved(cfg,k)))return finish('Thư mục không hợp lệ.');
+  let pages;
+  try{pages=await render(store,b.pdf);}
+  catch{return finish('Chưa tạo được bản đọc. Kiểm tra định dạng, kích thước và số trang.');}
+  const current=await store.request('catalog'),catalog=current.value||{};
+  const media=list(catalog.media),sessions=list(catalog.sessions);
+  const mediaId='med_'+await contentVersion([classId,job.id]);
+  if(!list(catalog.classes).some(c=>String(c.id)===classId))return finish('Lớp đã bị xóa.');
+  const stamp=new Date(now).toISOString();
+  let draft,index=-1;
+  if(job.previous){
+    // Replace only the still-matching link. Preserve teacher edits and session placement.
+    index=media.findIndex(m=>m.id===job.previous&&classLink(m,classId)&&sourceId(m.url)===job.id);
+    if(index<0)return finish();
+    draft=media[index];
+  }else{
+    if(media.some(m=>m.id===mediaId||sourceId(m.url)===job.id&&assigned(m).some(c=>c===classId||c==='all'))){
+      await store.put(history,true);return finish();
+    }
+    const matches=sessions.filter(r=>String(r.classId)===classId&&numberOf(r.title)===numberOf(job.topic));
+    if(matches.length>1||media.length>=1500||(!matches.length&&sessions.length>=1500))return finish('Kiểm tra số buổi hoặc giới hạn học liệu.');
+    const session=matches[0]||{id:'ses_'+uuid(),classId,title:job.topic,createdAt:stamp};
+    if(!matches.length)sessions.push(session);
+    draft={id:mediaId,classId,classIds:[classId],type:'drive_doc',title:job.title,note:'',deadline:'',
+      createdAt:stamp,sessionId:session.id,sessionName:session.title,classSessionIds:{[classId]:session.id}};
+  }
+  if(!getJob(await store.get(path))||(!job.previous&&await store.get(history)))return {ignored:true};
+  const file=await savePages(store,pages);
+  const item={...draft,...file,url:'',allowDownload:false,updatedAt:stamp};
+  media[index<0?media.length:index]=item;
+  if(!getJob(await store.get(path))){
+    await discardRemoved(store,[item],[]);return {ignored:true};
+  }
+  try{await store.put('catalog',{...catalog,media,sessions},current.etag);}
+  catch(error){
+    if(error.status===409)await discardRemoved(store,[item],[]);
+    throw error;
+  }
+  await store.put(history,true);
+  return finish();
 }

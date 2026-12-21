@@ -24,7 +24,7 @@ function callBB_(message,token){
   const key=token||PropertiesService.getUserProperties().getProperty('BB_DRIVE');
   if(!key)throw Error('Cần chạy setupBioBling trước.');
   const response=UrlFetchApp.fetch(ENDPOINT,{method:'post',contentType:'application/json',followRedirects:false,
-    muteHttpExceptions:true,headers:{Authorization:'Bearer '+key,...(['freeFile','freeTreeFile'].includes(message.op)?{'X-BioBling-Scan':'3'}:['access','scan','freeScan','freeTreeScan'].includes(message.op)?{'X-BioBling-Scan':'2'}:{})},payload:JSON.stringify({...message,owner:SETUP.owner})});
+    muteHttpExceptions:true,headers:{Authorization:'Bearer '+key,...(['freeFile','freeTreeFile','classPage'].includes(message.op)?{'X-BioBling-Scan':'3'}:['access','scan','freeScan','freeTreeScan'].includes(message.op)?{'X-BioBling-Scan':'2'}:{})},payload:JSON.stringify({...message,owner:SETUP.owner})});
   if(response.getResponseCode()!==200){
     if(response.getResponseCode()===403&&!token&&!message.op.startsWith('free')){
       for(const job of ScriptApp.getProjectTriggers())if(job.getHandlerFunction()==='syncBioBling')ScriptApp.deleteTrigger(job);
@@ -108,10 +108,10 @@ function driveBytes_(file,exportPDF){
   const response=UrlFetchApp.fetch(url,{headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()}});
   return response.getBlob();
 }
-function freePayload_(f,meta){
+function freePayload_(f,meta,pagesOnly=false){
     bbCheck_(Number(meta.size)<=6291456,'Tệp vượt 6 MB. Hãy giảm dung lượng hoặc chuyển ra ngoài thư mục.');
     const blob=driveBytes_(f.id,false).setName(f.name).setContentType(meta.mimeType);
-    const payload={data:Utilities.base64Encode(blob.getBytes())};
+    const payload=pagesOnly&&f.type==='docx'?{}:{data:Utilities.base64Encode(blob.getBytes())};
     if(f.type==='docx'){
       const tmp=Drive.Files.create({name:'BioBling - bản chuyển đổi tạm',mimeType:'application/vnd.google-apps.document',
         appProperties:{biobling:'free-temp'}},blob,{fields:'id'});
@@ -223,7 +223,37 @@ function syncFreeSource_(link){
     callBB_({...link,op:'freeFile',file:f.id,...freePayload_(f,meta)});
   }catch(err){callBB_({...link,op:'freeFail',error:safeMessage_(err)});}
 }
-function scanSource_(link,folders){
+function classPageMeta_(job,folders){
+  const folderType='application/vnd.google-apps.folder';
+  const clean=(s,n)=>String(s||'').slice(0,280).normalize('NFC').replace(/[\x00-\x1f]+/g,' ').trim().slice(0,n);
+  let parent='';
+  for(const id of [job.folder,job.parent,job.sub,job.id].filter(Boolean)){
+    const m=meta_(id);
+    bbCheck_(m.id===id&&!m.trashed&&id!==folders.backup&&id!==folders.playback&&
+      !m.appProperties?.biobling&&(!parent||m.parents?.includes(parent)),'Tệp không còn thuộc thư mục lớp.');
+    if(id===job.id){
+      const mime=job.type==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      bbCheck_(m.mimeType===mime&&clean(m.name,280)===job.name,'Tên hoặc định dạng tệp đã thay đổi.');
+      return m;
+    }
+    bbCheck_(m.mimeType===folderType&&(id!==job.parent||clean(m.name,260)===job.topic)&&
+      (id!==job.sub||/^\d{1,3}$/.test(m.name)),'Thư mục buổi học đã thay đổi.');
+    parent=id;
+  }
+  throw Error('Thiếu tệp lớp học.');
+}
+function syncClassPage_(job,folders){
+  const message={op:'classPage',file:job.id,folder:job.folder,classId:job.classId,version:job.version,token:job.token};
+  try{
+    const meta=classPageMeta_(job,folders);
+    const payload=freePayload_(job,meta,true);
+    const check=classPageMeta_(job,folders);
+    bbCheck_(check.modifiedTime===meta.modifiedTime&&check.md5Checksum===meta.md5Checksum,'Tệp vừa thay đổi.');
+    message.pdf=job.type==='docx'?payload.converted:payload.data;
+  }catch(e){message.error=safeMessage_(e);}
+  callBB_(message);
+}
+function scanSource_(link,folders,ready=true){
   let report={};
   try{
     const root=meta_(link.folder);
@@ -244,6 +274,8 @@ function scanSource_(link,folders){
       groups.push({id:folder.id,title:folder.name.slice(0,280),files});
     }
     bbCheck_(groups.length,'Không thấy thư mục buổi học. Hãy chọn thư mục chứa các thư mục Buổi 1, Buổi 2…');
+    if(!ready&&groups.some(g=>g.files.some(f=>/\.(pdf|docx)$/i.test(f.name)||['application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(f.mime))))
+      throw Error('BB Cập nhật máy chủ BioBling trước khi nhập PDF và Word.');
     report={name:root.name,groups};
   }catch(e){report={error:safeMessage_(e)};}
   callBB_({...link,...report,op:'scan'});
@@ -297,7 +329,8 @@ function syncBioBling(){
   verifyOwner_();
   const lock=LockService.getScriptLock();if(!lock.tryLock(500))return;
   try{
-    const tasks=callBB_({op:'poll',reader:4,freeReader:true,freeTree:true});
+    const started=Date.now();
+    const tasks=callBB_({op:'poll',reader:4,freeReader:true,freeTree:true,classPages:true});
     if(tasks.next){
       let error='';
       try{checkFolders_(tasks.next);}catch(e){error=safeMessage_(e);}
@@ -315,7 +348,11 @@ function syncBioBling(){
       try{file=original_(job,tasks.folders.backup);}catch(e){error=safeMessage_(e);}
       callBB_({op:'stored',key:job.key,file,retry:tasks.retry,error});
     }
-    if(tasks.source)scanSource_(tasks.source,tasks.folders);
+    if(tasks.source)scanSource_(tasks.source,tasks.folders,Array.isArray(tasks.classPages));
+    for(const job of tasks.classPages||[]){
+      if(Date.now()-started>220000)break;
+      syncClassPage_(job,tasks.folders||{});
+    }
     if(tasks.freeSource)syncFreeSource_(tasks.freeSource);
   }finally{lock.releaseLock();}
 }

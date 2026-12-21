@@ -152,7 +152,7 @@ const rootID='folderClass01';
 const topicID='folderSession21';
 const link={action:'add',folder:rootID,classId:'a'};
 const grouping={id:topicID,mime:'folder',name:'BUỔI 21 DI TRUYỀN'};
-const handout={id:'wordFile0012',name:'Bai_7.docx',mime:'application/msword'};
+const handout={id:'wordFile0012',name:'Bai_7.doc',mime:'application/msword'};
 const record={id:'videoFile012',name:'abc-defg-hij (2026-12-01 14:00 GMT+7)',mime:'video/mp4'};
 const readFolder=async key=>key===rootID?{title:'Class',files:[grouping]}:{files:[handout,record]};
 
@@ -423,4 +423,90 @@ test('Drive manager requires approved admin, exact handle and verified Google id
   await forbid(bridge('poll',{owner:teacher.email}));
   data.accounts.teacher.status='suspended';
   await forbid(bridge('poll',{reader:4}));
+});
+
+test('class PDFs and DOCX publish only protected pages after paired Drive conversion',async t=>{
+  const {call,bridge,data}=setup();
+  await bridge('connect',{code:(await call('drive/pair',{foldersOnly:true})).code,reader:4});
+  await call('drive/source',{...link,privateFolder:true,manageAccess:true});
+  const poll=()=>bridge('poll',{reader:4,classPages:true});
+  const {source}=await poll();
+  const files=[{id:'classPdf0001',name:'Lesson.pdf',mime:'application/pdf'},
+    {id:'classWord001',name:'Tasks.docx',mime:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}];
+  const scan=()=>bridge('scan',{...source,groups:[{id:topicID,title:grouping.name,files}]});
+  await scan();
+  assert.deepEqual(data.catalog.media,[]);
+  const {classPages:jobs,access}=await poll();
+  assert.equal(access,undefined);
+  assert.deepEqual(jobs.map(j=>j.type),['pdf','docx']);
+  assert.equal((await call('drive/settings')).sources[0].pageJobs,undefined);
+  const image='/9j/'+'AAAA'.repeat(12);
+  t.mock.method(globalThis,'fetch',async url=>{
+    assert.equal(url,'https://biobling.vercel.app/api/free-render');
+    return new Response(image+'\nEND 1');
+  });
+  for(const j of jobs){
+    const body={...j,file:j.id,pdf:btoa('%PDF-1.7 sample')};
+    assert.ok((await bridge('classPage',{...body,classId:'b'})).ignored);
+    assert.ok((await bridge('classPage',{...body,token:'wrong'})).ignored);
+    assert.ok((await bridge('classPage',body)).ok);
+    assert.ok((await bridge('classPage',body)).ignored);
+    const {id,documentKey,allowDownload}=data.catalog.media.at(-1);
+    assert.equal(allowDownload,false);
+    const request={id,documentKey,page:1};
+    assert.deepEqual(await call('documents/page',request,'alice'),{image});
+    await forbid(call('documents/page',request,'bob'));
+    await forbid(call('documents/download',request,'alice'));
+  }
+  await scan();
+  assert.equal(data.catalog.media.length,2);
+  assert.equal(data.catalog.sessions.length,1);
+  assert.doesNotMatch(JSON.stringify(data.catalog),/drive.google.com|classPdf0001|classWord001/);
+  assert.deepEqual((await poll()).classPages,[]);
+  const {id,documentKey}=data.catalog.media[0];
+  data.accounts.alice.classIds=['b'];data.accounts.alice.classId='b';
+  await forbid(call('documents/page',{id,documentKey,page:1},'alice'));
+});
+
+test('Drive bridge sends only converted PDF and checks class ancestry again after export',()=>{
+  const ctx={};
+  vm.runInNewContext(readFileSync(new URL('../../drive-connector.gs',import.meta.url),'utf8').replace('__BB_PAIR__','{}'),ctx);
+  const folder='application/vnd.google-apps.folder';
+  const job={type:'docx',folder:rootID,parent:topicID,topic:grouping.name,id:'classWord001',name:'Tasks.docx'};
+  const file={id:job.id,name:job.name,mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',parents:[topicID]};
+  ctx.meta_=id=>id===job.id?file:{id,mimeType:folder,name:job.topic,parents:[rootID]};
+  let sent;
+  ctx.callBB_=m=>sent=m;
+  ctx.freePayload_=()=>({converted:'PDF',data:'WORD'});
+  ctx.syncClassPage_(job,{});
+  assert.equal(sent.pdf,'PDF');assert.equal(sent.data,undefined);
+  ctx.freePayload_=()=>{file.parents=['different'];return {converted:'PDF'};};
+  ctx.syncClassPage_(job,{});
+  assert.ok(sent.error);assert.equal(sent.pdf,undefined);
+});
+
+test('legacy class link stays usable until successful conversion and keeps teacher metadata',async t=>{
+  const {call,bridge,data}=setup();
+  await bridge('connect',{code:(await call('drive/pair',{foldersOnly:true})).code,reader:4});
+  await call('drive/source',{...link,privateFolder:true});
+  const poll=()=>bridge('poll',{reader:4,classPages:true});
+  const {source}=await poll();
+  const pdf={id:'classPdf0001',name:'read.pdf',mime:'application/pdf'};
+  const legacy={id:'original',type:'drive_doc',classId:'a',url:'https://drive.google.com/file/d/'+pdf.id+'/view',title:'Edited',note:'Read me'};
+  data.catalog.media=[structuredClone(legacy)];
+  data.drive.importHistory={c_a:{['f_'+pdf.id]:true}};
+  const next=async()=>{
+    await bridge('scan',{...source,groups:[{id:topicID,title:grouping.name,files:[pdf]}]});
+    const [job]=(await poll()).classPages;
+    return {...job,file:job.id};
+  };
+  await bridge('classPage',{...await next(),error:'Drive busy'});
+  assert.deepEqual(data.catalog.media,[legacy]);
+  t.mock.method(globalThis,'fetch',async()=>new Response('/9j/'+'AAAA'.repeat(12)+'\nEND 1'));
+  await bridge('classPage',{...await next(),pdf:btoa('%PDF-1.7 sample')});
+  const rows=(await call('snapshot',{},'alice')).media;
+  assert.equal(rows.length,1);assert.equal(rows[0].id,legacy.id);
+  assert.equal(rows[0].note,legacy.note);assert.equal(rows[0].title,legacy.title);
+  assert.ok(rows[0].documentKey);assert.ok(!rows[0].url);
+  assert.doesNotMatch(JSON.stringify(rows),/drive.google.com|classPdf0001/);
 });
