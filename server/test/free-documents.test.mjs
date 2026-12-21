@@ -124,6 +124,13 @@ test('admin editor defaults, automatic title, hand edits, draft and independent 
     d.querySelectorAll('.fl-zone')[index].ondrop({preventDefault(){},dataTransfer:{files:[{name,size:260,arrayBuffer:async()=>new ArrayBuffer(1)}]}});
     await tick();
   };
+  const selected=()=>d.querySelector('.fl-chips [aria-pressed="true"]').textContent;
+  await drop('HSG_Tinh_lop_11.pdf');assert.equal(selected(),'HSG Tỉnh THPT');
+  await drop('HSG tỉnh THCS.pdf');assert.equal(selected(),'HSG Tỉnh THCS');
+  title.value='Đề HSG tỉnh lớp 12';title.oninput();assert.equal(selected(),'HSG Tỉnh THPT');
+  click('HSG Tỉnh THCS');
+  title.value='HSG tỉnh THPT';title.oninput();assert.equal(selected(),'HSG Tỉnh THCS');
+  title.value='';title.oninput();
   await drop('Sinh_học--mới.pdf');assert.equal(title.value,'Sinh học mới');assert.equal(cover.parentElement.hidden,false);
   title.value='Tên tự đặt';title.oninput();await drop('Khác.pdf');assert.equal(title.value,'Tên tự đặt');
   click('Google Drive');await tick();
