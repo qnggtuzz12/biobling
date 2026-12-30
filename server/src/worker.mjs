@@ -527,7 +527,7 @@ export function createHandler({identityVerifier=verifyIdentity,storeFactory=env=
 }
 export default {
   fetch:createHandler(),
-  // Configure the Worker cron as "* * * * *". Each class is due every five minutes.
+  // Configure the Worker cron as "* * * * *". Folder discovery runs daily. Keep the heartbeat for manual scans and upload cleanup.
   async scheduled(event,env){
     if(env.RELEASE_ENABLED!=='true')return;
     if(new Date(event.scheduledTime).getUTCMinutes()===20)await discardExpiredUploads(new Store(env),event.scheduledTime);

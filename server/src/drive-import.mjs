@@ -1,3 +1,4 @@
+import {driveScanDay,driveScanDue} from './drive-schedule.mjs';
 import {savePages,discardRemoved} from './documents.mjs';
 import {contentVersion} from './conditional.mjs';
 import {renderDrivePDF} from './free-drive.mjs';
@@ -59,7 +60,7 @@ export async function configureSource(store,body,owner){
   return {ok:true};
 }
 export async function dueSource(store,now,viaAccount=true){
-  const row=list(await store.get(importPath)).filter(s=>s.due<=now&&!!s.privateFolder===viaAccount).sort((a,b)=>a.due-b.due)[0];
+  const row=list(await store.get(importPath)).filter(s=>driveScanDue(s,now)&&!!s.privateFolder===viaAccount).sort((a,b)=>a.due-b.due)[0];
   if(row)return {folder:row.folder,version:row.version,classId:row.classId};
 }
 function makeTitle(f,topic,kind){
@@ -144,7 +145,7 @@ export async function importClass(store,body,cfg,now,sourceId){
   if(!row||!!row.privateFolder!==(body.op==='scan')||row.version!==body.version||row.folder!==body.folder)return {ignored:true};
   const save=async report=>store.transaction(path,latest=>{
     if(!latest||latest.version!==row.version)return latest;
-    return {...latest,...report,lastScan:now,due:now+300000};
+    return {...latest,...report,lastScan:now,due:now+(report.cursor>0?60_000:driveScanDay)};
   });
   if(body.error){await save({error:clean(body.error)});return {ok:false};}
   if(reserved(cfg,row.folder)){await save({error:'Thư mục trùng với kho riêng.'});return {ok:false};}

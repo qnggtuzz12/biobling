@@ -179,15 +179,16 @@ test('direct class links use original files, match the same class and session, n
   assert.deepEqual((await bridge('poll')).videos,[]);
   assert.equal((await call('snapshot',{},'bob')).media.length,0);
   assert.equal((await call('snapshot',{},'alice')).media.length,2);
-  const later=Date.now()+400000;
+  const later=Date.now()+86_400_000;
+  assert.equal(await syncFolders(store,sourceId,readFolder,Date.now()+400000),undefined);
   const two=await syncFolders(store,sourceId,readFolder,later);
   assert.equal(two.added,0);
   data.catalog.media.pop();
-  const three=await syncFolders(store,sourceId,readFolder,later+400000);
+  const three=await syncFolders(store,sourceId,readFolder,later+86_400_000);
   assert.equal(three.added,0);assert.equal(data.catalog.media.length,1);
   const row=(await call('drive/settings')).sources[0];
   await call('drive/source',{...link,version:row.version,action:'remove'});
-  assert.equal(await syncFolders(store,sourceId,readFolder,later+800000),undefined);
+  assert.equal(await syncFolders(store,sourceId,readFolder,later+2*86_400_000),undefined);
   assert.equal(data.catalog.media.length,1);
 });
 

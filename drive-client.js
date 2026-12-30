@@ -127,7 +127,7 @@ window.BioDrive=(()=>{
       <section class="bb-drive-body">
         <section class="bb-class-drive">
           <div class="bb-drive-heading">
-            <div><h3 tabindex="-1" id="bbClassHeading">Thư mục theo lớp</h3><p>Tự động quét khoảng 5 phút một lần</p></div>
+            <div><h3 tabindex="-1" id="bbClassHeading">Thư mục theo lớp</h3><p>Tự động quét mỗi 24 giờ. Bấm Quét lại để cập nhật sớm hơn.</p></div>
             <button class="primary" type="button" id="bbLinkToggle" aria-controls="bbLinkForm" aria-expanded="false">${icon('plus')}Liên kết lớp</button>
           </div>
           <details class="bb-drive-alert" id="bbGrantErrors" hidden>
@@ -180,7 +180,7 @@ window.BioDrive=(()=>{
             <li>Mở <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener noreferrer">Apps Script</a> bằng Gmail trên. Thay toàn bộ mã mặc định bằng đoạn vừa sao chép rồi lưu.</li>
             <li>Trong <b>Dịch vụ</b>, chọn <b>+ → Drive API → v3 → Thêm</b>.</li>
             <li>Chọn <b>setupBioBling → Chạy</b>. Xem quyền yêu cầu và cho phép nếu đồng ý. Không cần triển khai ứng dụng web.</li>
-            <li>Quay lại đây và bấm <b>Kiểm tra</b>. Tác vụ sẽ tự chạy mỗi phút.</li>
+            <li>Quay lại đây và bấm <b>Kiểm tra</b>. Hệ thống nhận lệnh mỗi phút và tự quét thư mục mỗi 24 giờ.</li>
           </ol>
         </section>
       </section>

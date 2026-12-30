@@ -1,3 +1,4 @@
+import {driveScanDay,driveScanDue} from './drive-schedule.mjs';
 import {fileRole,treeStatus,treeTask,reviewTree,processTree} from './free-tree.mjs';
 import {requireValue,id,text,list,object} from './domain.mjs';
 import {fileTitle,groups,storeFile,normalizeGroup,detectHsg,cleanTags} from './free-library.mjs';
@@ -24,7 +25,7 @@ export async function configureFree(store,body,cfg,owner,primary=false){
   if(['choose','approve','preview'].includes(body.action))return reviewTree(store,body,current);
   if(body.action==='status')return {connected,treeAvailable:primary,treeReady:primary&&connected&&!!cfg.freeTree,
     review:current?.tree?await treeStatus(store,current,body.revision):null,ready:connected&&!!cfg.freeReader,lastSeen:cfg?.lastSeen||0,
-    source:current?{...current,group:normalizeGroup(current.group),pending:undefined,renderAttempts:undefined}:null};
+    source:current?{...current,group:normalizeGroup(current.group),pending:undefined,processing:!!current.pending,renderAttempts:undefined}:null};
   requireValue(['save','scan','remove'].includes(body.action));
   const version=uuid();
   if(body.action!=='remove')requireValue(connected&&cfg.freeReader,'Cập nhật Apps Script Google Drive trước khi đồng bộ.',409);
@@ -49,7 +50,7 @@ export async function configureFree(store,body,cfg,owner,primary=false){
 export async function dueFree(store,now,cfg,env,capable=false){
   const src=await store.get(sourcePath);
   if(src?.tree)return capable?treeTask(store,src,now,cfg,env):undefined;
-  if(src&&src.due<=now)return {folder:src.folder,version:src.version};
+  if(src&&driveScanDue(src,now))return {folder:src.folder,version:src.version};
 }
 
 // Only the server renderer receives the short-lived, single-use job ID.
@@ -89,7 +90,7 @@ export async function processFree(store,b,cfg,now,render=renderDrivePDF,env={}){
     return {...old,...patch};
   });
   if(b.op==='freeFail'){
-    await update({failedId:source.pending?.id||null,pending:null,error:text(b.error,250,true),lastScan:now,due:now+300000});
+    await update({failedId:source.pending?.id||null,pending:null,error:text(b.error,250,true),lastScan:now,due:now+driveScanDay});
     return {ok:true};
   }
   await dedicated(store,cfg,b.folder);
@@ -102,7 +103,7 @@ export async function processFree(store,b,cfg,now,render=renderDrivePDF,env={}){
     const file=ready.find(f=>f.id!==source.pending?.id&&f.id!==source.failedId)||ready[0];
     const blocked=files.find(f=>retryState(source,f,now)==='stopped');
     const pending=file?{id:file.id,name:file.name,type:file.type,...(revision(file)?{rev:revision(file)}:{})}:null;
-    await update({pending,lastScan:now,due:now+(file?60000:300000),remaining:files.length,
+    await update({pending,lastScan:now,due:now+driveScanDay,remaining:files.length,
       error:blocked?blocked.name.slice(0,100)+' · '+stopped:(!file&&files.length?'Đang chờ thử lại tệp lỗi.':'')});
     return {file:pending};
   }
@@ -124,7 +125,7 @@ export async function processFree(store,b,cfg,now,render=renderDrivePDF,env={}){
   await store.transaction(sourcePath,row=>{
     if(row?.version!==source.version||row.pending?.id!==f.id||revision(row.pending)!==revision(f))return row;
     return {...clearAttempt(row,f),lastScan:now,error:'',pending:null,failedId:null,
-      remaining:Math.max(0,row.remaining-1),added:(row.added||0)+1,due:now+(row.remaining>1?0:300000)};
+      remaining:Math.max(0,row.remaining-1),added:(row.added||0)+1,due:now+driveScanDay};
   });
   return {ok:true};
 }

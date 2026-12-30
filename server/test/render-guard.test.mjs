@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {configureSource,dueClassPages,finishClassPage,importClass} from '../src/drive-import.mjs';
-import {configureFree,processFree} from '../src/free-drive.mjs';
+import {configureSource,dueSource,dueClassPages,finishClassPage,importClass} from '../src/drive-import.mjs';
+import {configureFree,dueFree,processFree} from '../src/free-drive.mjs';
 import {sourceId} from '../src/drive.mjs';
 import {contentVersion} from '../src/conditional.mjs';
 
@@ -142,4 +142,66 @@ test('a duplicate tree job cannot render a second copy while the first one runs'
   release.resolve();
   assert.equal((await first).file,null);
   assert.equal(calls,1);
+});
+
+const day=1440*minute;
+test('only one automatic class scan per 24 hours, with immediate manual scans and queued jobs',async()=>{
+  const {store,scan}=fixture();
+  const start=10*day;
+  await scan(start);
+  for(let i=1;i<1440;i++)assert.equal(await dueSource(store,start+i*minute),undefined);
+  assert.equal((await dueClassPages(store,start+minute)).length,1);
+  assert.equal((await dueSource(store,start+day)).classId,classId);
+  await store.patch('drive/sources/c_a',{due:start+5*minute});
+  assert.equal(await dueSource(store,start+20*minute),undefined);
+  await configureSource(store,{action:'scan',classId,version});
+  assert.equal((await dueSource(store,start+20*minute)).classId,classId);
+});
+
+test('public folders finish a multi-page scan and then wait a day',async()=>{
+  const {store}=fixture();
+  const start=10*day;
+  await store.patch('drive/sources/c_a',{privateFolder:false});
+  for(const cursor of [24,0]){
+    const now=cursor?start:start+minute;
+    await importClass(store,{folder,version,classId,groups:[],cursor},cfg,now,sourceId);
+    if(cursor)assert.equal((await dueSource(store,now+minute,false)).folder,folder);
+    else{
+      assert.equal(await dueSource(store,now+day-1,false),undefined);
+      assert.equal((await dueSource(store,now+day,false)).folder,folder);
+    }
+  }
+});
+
+test('a flat import, remaining files and a failure all respect the daily interval',async()=>{
+  const {store}=fixture();
+  const start=10*day,link={folder:'freeFolder001',version,group:'Chuyên Sinh'};
+  await store.put('drive/freeSource',{...link,due:0});
+  const run=(b,now=start)=>processFree(store,{...link,...b},cfg,now,async()=>[page]);
+  const scan=await run({op:'freeScan',files:[file,{...file,id:'document002'}]});
+  await run({op:'freeFile',file:scan.file.id,data:pdf});
+  assert.equal(await dueFree(store,start+day-1,cfg,{}),undefined);
+  assert.equal((await dueFree(store,start+day,cfg,{})).folder,link.folder);
+  await run({op:'freeFail',error:'offline'},start+day);
+  assert.equal(await dueFree(store,start+2*day-1,cfg,{}),undefined);
+  await configureFree(store,{action:'scan',version},cfg,'admin');
+  assert.equal((await dueFree(store,start+day+minute,cfg,{})).folder,link.folder);
+});
+
+test('subfolder scans do not repeat on errors and can still finish the current queue',async()=>{
+  const {store}=fixture();
+  const start=10*day,link={folder:'freeFolder001',version,tree:true,group:'Chuyên Sinh'};
+  await store.put('drive/freeSource',{...link,due:0});
+  const run=(b,now=start)=>processFree(store,{...link,...b},cfg,now,async()=>[page]);
+  const due=now=>dueFree(store,now,cfg,{},true);
+  await run({op:'freeTreeStart'});
+  assert.equal(await due(start+5*minute),undefined);
+  await run({op:'freeTreeFail',error:'offline'});
+  assert.equal(await due(start+day-1),undefined);
+  assert.equal((await due(start+day)).folder,link.folder);
+  const {file:job}=await run({op:'freeTreeScan',files:[{...file,rev:'rev1',parent:link.folder,size:120}]},start+day);
+  assert.equal((await due(start+day+minute)).file.id,job.id);
+  await run({...job,op:'freeTreeFile',file:job.id,data:pdf},start+day+minute);
+  assert.equal(await due(start+2*day-1),undefined);
+  assert.equal((await due(start+2*day)).folder,link.folder);
 });

@@ -1,3 +1,4 @@
+import {driveScanDay,driveScanDue} from './drive-schedule.mjs';
 import {object,requireValue,list,id,text} from './domain.mjs';
 import {contentVersion} from './conditional.mjs';
 import {groups,fileTitle,storeFile,normalizeGroup,detectHsg,cleanTags} from './free-library.mjs';
@@ -152,9 +153,9 @@ export async function treeStatus(store,src,known){
 }
 export async function treeTask(store,src,now,cfg,env){
   const state=await store.get(pathFor(src));
-  const blocked=await blockFolders(store,cfg,env);
   const file=state?.version===src.version?next(state):null;
-  if(!file&&src.due>now)return;
+  if(!file&&!driveScanDue(src,now))return;
+  const blocked=await blockFolders(store,cfg,env);
   return {tree:true,folder:src.folder,version:src.version,shared:src.shared===true,blocked,file};
 }
 
@@ -235,12 +236,12 @@ export async function processTree(store,b,src,cfg,now,render,env){
   requireValue(src?.tree&&src.folder===b.folder&&src.version===b.version,conflict,409);
   const path=pathFor(src),blocked=await blockFolders(store,cfg,env);
   if(b.op==='freeTreeFail'&&!b.treeKey){
-    await wake(store,src,{error:text(b.error,250,true),due:now+300000,scanning:false});
+    await wake(store,src,{error:text(b.error,250,true),due:now+driveScanDay,scanning:false});
     return {ok:true};
   }
   requireValue(!blocked.includes(src.folder),'Thư mục trùng với nguồn của lớp.');
   if(b.op==='freeTreeStart'){
-    await wake(store,src,{scanning:true,started:now,error:'',due:now+180000});
+    await wake(store,src,{scanning:true,started:now,error:'',due:now+driveScanDay});
     return {ok:true};
   }
   if(b.op==='freeTreeScan'){
@@ -252,7 +253,7 @@ export async function processTree(store,b,src,cfg,now,render,env){
       requireValue(old?.revision===prior?.revision,conflict,409);
       return state;
     });
-    await wake(store,src,{scanning:false,lastScan:now,due:now+300000,error:''});
+    await wake(store,src,{scanning:false,lastScan:now,due:now+driveScanDay,error:''});
     return {file:next(state)};
   }
   requireValue(['freeTreeFile','freeTreeFail'].includes(b.op));

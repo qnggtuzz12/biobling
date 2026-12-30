@@ -83,6 +83,9 @@ window.FreeLibrary=(()=>{
       return state('active', 'Đang tạo bản đọc · Còn '+r.remaining+'/'+r.count+' nhóm đề',
         background,n,r.count);
     }
+    if(!s.tree&&s.remaining>0&&s.due>now&&s.lastScan&&s.due-s.lastScan>=86400000&&!s.processing)
+      return state('waiting','Còn '+s.remaining+' tệp · Lần quét tiếp theo '+date(s.due),
+        'Bấm Đồng bộ ngay nếu muốn nhập sớm hơn.');
     if(!s.tree&&s.remaining>0)return state('active','Đang đồng bộ · Còn '+s.remaining+' tệp',
       'Đã nhập '+(s.added||0)+' tệp từ thư mục. '+background);
     if(s.due===0||!s.lastScan)return state('waiting','Đã lên lịch · Chờ Drive nhận lệnh',
@@ -94,7 +97,7 @@ window.FreeLibrary=(()=>{
       if(check||ready||drafts)return state(check?'warning':'review','Đã quét · Chờ duyệt',
         [ready&&ready+' sẵn sàng',check&&check+' cần kiểm tra',drafts&&drafts+' bản nháp'].filter(Boolean).join(' · ')+'. Chưa tự động đăng các đề này.');
     }
-    return state('done','Đã đồng bộ',(!s.tree?'Đã nhập '+(s.added||0)+' tệp. ':'')+'Drive sẽ tự kiểm tra lại theo lịch.');
+    return state('done','Đã đồng bộ',(!s.tree?'Đã nhập '+(s.added||0)+' tệp. ':'')+'Drive sẽ tự quét lại sau 24 giờ.');
   }
   function driveIndicator(){
     const box=make('div',null,'fl-sync'),body=make('div',null,'fl-sync-body');
@@ -1360,7 +1363,7 @@ window.FreeLibrary=(()=>{
       if(document.hidden||!cloud||busy||dirty||reading||statusError?.status===403||
         review.contains(document.activeElement)&&['SELECT','INPUT'].includes(document.activeElement.tagName))return;
       if(!s&&!statusError)return;
-      const active=s&&(s.due===0||s.scanning||s.remaining||settings.review?.remaining);
+      const active=s&&(s.due===0||s.scanning||s.processing||settings.review?.remaining);
       if(Date.now()-lastPoll>=(active&&!statusError?5000:30000))loadStatus();
     },5000);
     signal.addEventListener('abort',()=>clearInterval(timer),{once:true});
