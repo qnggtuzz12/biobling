@@ -55,6 +55,9 @@ export default async function convert(req,res){
     const doc=await task.promise;
     if(!doc.numPages||doc.numPages>120)return res.status(413).end();
     res.setHeader('Content-Type','text/plain; charset=utf-8');
+    // Never stream a partial document. Even a discarded prefix counts as
+    // Fast Origin Transfer, and a late failure would look like HTTP 200.
+    const images=[];
     let size=0,letters=0,containsKey=false;
     for(let n=1;n<=doc.numPages;n++){
       const page=await doc.getPage(n);
@@ -67,13 +70,16 @@ export default async function convert(req,res){
       const viewport=page.getViewport({scale:Math.min(2100/Math.max(base.height,base.width),1600/base.width)});
       const canvas=createCanvas(Math.ceil(viewport.width),Math.ceil(viewport.height));
       await page.render({canvas,canvasContext:canvas.getContext('2d'),viewport,background:'#fff'}).promise;
-      let jpeg=canvas.toBuffer('image/jpeg',85).toString('base64');
-      if(jpeg.length>Math.max(145000,(10000000-size)/(doc.numPages-n+1)))jpeg=canvas.toBuffer('image/jpeg',70).toString('base64');
+      const target=Math.min(1500000,Math.max(145000,(10000000-size)/(doc.numPages-n+1)));
+      let jpeg=canvas.toBuffer('image/jpeg',78).toString('base64');
+      if(jpeg.length>target)jpeg=canvas.toBuffer('image/jpeg',65).toString('base64');
       page.cleanup();canvas.width=1;canvas.height=1;
       if(jpeg.length>1500000||(size+=jpeg.length)>10000000)throw Error('size');
-      res.write(jpeg+'\n');
+      images.push(jpeg);
     }
     const flags=req.headers['x-biobling-review']==='1'?(containsKey?' key':'')+(letters<doc.numPages*25?' scan':''):'';
+    // Keep chunked output for documents larger than a buffered response.
+    for(const jpeg of images)res.write(jpeg+'\n');
     res.end('END '+doc.numPages+flags);
   }catch{if(!res.headersSent)res.status(422);res.end('ERROR');}
   finally{await task?.destroy().catch(()=>{});}

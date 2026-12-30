@@ -92,7 +92,7 @@ function sourceFiles_(folder,onlyFolders){
   let pageToken;
   do{
     const q="'"+folder+"' in parents and trashed=false and mimeType"+(onlyFolders?'=':'!=')+"'application/vnd.google-apps.folder'";
-    const options={q,pageSize:1000,fields:'nextPageToken,incompleteSearch,files(id,name,mimeType,appProperties)'};
+    const options={q,pageSize:1000,fields:'nextPageToken,incompleteSearch,files(id,name,mimeType,appProperties,md5Checksum,modifiedTime)'};
     if(pageToken)options.pageToken=pageToken;
     const result=Drive.Files.list(options);
     bbCheck_(!result.incompleteSearch,'Drive chưa trả đủ thư mục. Hệ thống sẽ thử lại.');
@@ -211,14 +211,14 @@ function syncFreeSource_(link){
   try{
     privateFolder_(link.folder);
     const types={'application/pdf':'pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document':'docx'};
-    const files=sourceFiles_(link.folder,false).map(f=>({id:f.id,name:f.name,type:types[f.mimeType]}))
+    const files=sourceFiles_(link.folder,false).map(f=>({id:f.id,name:f.name,type:types[f.mimeType],rev:f.md5Checksum||f.modifiedTime||''}))
       .filter(f=>f.type&&f.name.length<=255&&f.name.toLowerCase().endsWith('.'+f.type));
     const selected=callBB_({...link,op:'freeScan',files}).file;
     if(!selected)return;
     const f=files.find(item=>item.id===selected.id);
     bbCheck_(f&&f.name===selected.name&&f.type===selected.type,'Tệp đã thay đổi.');
     const meta=meta_(f.id);
-    bbCheck_(exclusive_(meta)&&meta.parents.includes(link.folder)&&meta.name===f.name&&types[meta.mimeType]===f.type,
+    bbCheck_((!selected.rev||selected.rev===(meta.md5Checksum||meta.modifiedTime))&&exclusive_(meta)&&meta.parents.includes(link.folder)&&meta.name===f.name&&types[meta.mimeType]===f.type,
       'Tệp cần thuộc Gmail quản trị và chỉ chia sẻ riêng tư.');
     callBB_({...link,op:'freeFile',file:f.id,...freePayload_(f,meta)});
   }catch(err){callBB_({...link,op:'freeFail',error:safeMessage_(err)});}
@@ -246,6 +246,7 @@ function syncClassPage_(job,folders){
   const message={op:'classPage',file:job.id,folder:job.folder,classId:job.classId,version:job.version,token:job.token};
   try{
     const meta=classPageMeta_(job,folders);
+    bbCheck_(!job.rev||job.rev===(meta.md5Checksum||meta.modifiedTime),'Tệp vừa thay đổi.');
     const payload=freePayload_(job,meta,true);
     const check=classPageMeta_(job,folders);
     bbCheck_(check.modifiedTime===meta.modifiedTime&&check.md5Checksum===meta.md5Checksum,'Tệp vừa thay đổi.');
@@ -264,11 +265,11 @@ function scanSource_(link,folders,ready=true){
     for(const folder of sourceFiles_(root.id,true)){
       if(folder.id===folders.backup||folder.id===folders.playback)continue;
       const files=sourceFiles_(folder.id,false).map(f=>({
-        id:f.id,name:f.name.slice(0,280),mime:f.mimeType
+        id:f.id,name:f.name.slice(0,280),mime:f.mimeType,rev:f.md5Checksum||f.modifiedTime||''
       }));
       for(const sub of sourceFiles_(folder.id,true)){
         if(!/^\d{1,3}$/.test(sub.name)||sub.id===folders.backup||sub.id===folders.playback)continue;
-        for(const f of sourceFiles_(sub.id,false))files.push({id:f.id,name:f.name.slice(0,280),mime:f.mimeType,sub:sub.id,subName:sub.name});
+        for(const f of sourceFiles_(sub.id,false))files.push({id:f.id,name:f.name.slice(0,280),mime:f.mimeType,rev:f.md5Checksum||f.modifiedTime||'',sub:sub.id,subName:sub.name});
       }
       count+=files.length;bbCheck_(count<=1500,'Lớp có quá 1.500 tệp. Hãy giảm số tệp để tiếp tục.');
       groups.push({id:folder.id,title:folder.name.slice(0,280),files});

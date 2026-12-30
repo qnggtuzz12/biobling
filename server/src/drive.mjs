@@ -428,7 +428,7 @@ async function enrollGradeTen(store,env){
 function sourceOverview(row,grants,accounts,classes){
   const state=grants?.['d_'+row.folder],roster=viewers(accounts,classes,{classId:row.classId});
   const synced=list(state?.readers);
-  const {pageJobs,...summary}=row;
+  const {pageJobs,renderAttempts,...summary}=row;
   return {...summary,pendingPages:list(pageJobs).length,roster,folderStatus:row.folderAccess?{
     checked:state?.checked||0,warning:state?.error||'',readers:synced,
     managed:list(state?.managed).map(m=>m.address)

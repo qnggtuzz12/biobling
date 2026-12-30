@@ -3,6 +3,8 @@ import {contentVersion} from './conditional.mjs';
 import {renderDrivePDF} from './free-drive.mjs';
 import {assigned,id,list,object,requireValue} from './domain.mjs';
 
+import {reserveRender,retryState,clearAttempt,revision,stopped} from './render-guard.mjs';
+
 const uuid=()=>crypto.randomUUID();
 const folderId=x=>typeof x==='string'&&/^[\w-]{10,180}$/.test(x);
 const clean=(s,n=260)=>String(s||'').normalize('NFC').replace(/[\x00-\x1f]+/g,' ').trim().slice(0,n);
@@ -37,7 +39,7 @@ export async function configureSource(store,body,owner){
       const row=rows?.[key];
       requireValue(row&&row.version===body.version,'Liên kết lớp đã thay đổi. Hãy kiểm tra lại.',409);
       if(body.action==='remove')delete rows[key];
-      else rows[key]={...row,due:0,pageJobs:null,pageError:'',version:uuid(),...(['secure','folder'].includes(body.action)?{privateFolder:true,manageAccess:true,folderAccess:body.action==='folder',cursor:0}:{})};
+      else rows[key]={...row,due:0,pageJobs:null,renderAttempts:null,pageError:'',version:uuid(),...(['secure','folder'].includes(body.action)?{privateFolder:true,manageAccess:true,folderAccess:body.action==='folder',cursor:0}:{})};
       return rows;
     });
     return {ok:true};
@@ -111,7 +113,12 @@ function classify(groups,media,sessions,seen,row,sourceId,now,cfg){
       if(!previous&&(row.baseline||used.has(f.id))){added[fileKey]=true;continue;}
       // No catalog entry or browser URL until all protected pages exist.
       if(type){
-        pending.set(f.id,{previous:previous||null,id:f.id,parent:g.id,sub:f.sub||'',topic,type,title:makeTitle(f,topic,kind),
+        const state=retryState(row,f,now);
+        if(state!=='ready'){
+          if(state==='stopped')issue(clean(f.name,100)+' · '+stopped);
+          continue;
+        }
+        pending.set(f.id,{rev:revision(f),previous:previous||null,id:f.id,parent:g.id,sub:f.sub||'',topic,type,title:makeTitle(f,topic,kind),
           name:clean(f.name,280),token:uuid(),until:now+1800000});
         continue;
       }
@@ -158,7 +165,8 @@ export async function importClass(store,body,cfg,now,sourceId){
   if(row.manageAccess)await store.put('drive/sourceFiles/c_'+classId,{folder:row.folder,links});
   const pendingList=[...pending.values()];
   // Preserve jobs from earlier public listing batches and rotate past broken files.
-  const queue=list(row.pageJobs).filter(j=>j.until>now&&(j.previous||!seen?.['f_'+j.id])&&
+  const queue=list(row.pageJobs).filter(j=>j.until>now&&retryState(row,j,now)==='ready'&&
+    (!pending.has(j.id)||revision(j)===revision(pending.get(j.id)))&&(j.previous||!seen?.['f_'+j.id])&&
     (pending.has(j.id)||!row.privateFolder&&!body.groups.some(g=>g.id===j.parent&&g.files.length)));
   const queued=new Set(queue.map(j=>j.id));
   const fresh=pendingList.filter(j=>!queued.has(j.id));
@@ -249,7 +257,7 @@ export async function syncFolders(store,sourceId,read=listing,now=Date.now()){
 // class, title, or file from the browser in place of a validated scan record.
 export async function dueClassPages(store,now){
   return list(await store.get(importPath)).sort((a,b)=>(a.lastPage||0)-(b.lastPage||0))
-    .flatMap(row=>list(row.pageJobs).filter(j=>j.until>now).map(job=>({
+    .flatMap(row=>list(row.pageJobs).filter(j=>j.until>now&&retryState(row,j,now)==='ready').map(job=>({
       ...job,classId:row.classId,folder:row.folder,version:row.version
     }))).slice(0,2);
 }
@@ -258,32 +266,44 @@ export async function finishClassPage(store,b,cfg,now,sourceId,render=renderDriv
   const classId=id(b.classId),path=importPath+'/c_'+classId;
   const getJob=row=>row&&row.version===b.version&&row.folder===b.folder&&
     list(row.pageJobs).find(j=>j.token===b.token&&j.id===b.file&&j.until>now);
-  const job=getJob(await store.get(path));
+  const prior=await store.get(path),job=getJob(prior);
   if(!job)return {ignored:true};
   const history='drive/importHistory/c_'+classId+'/f_'+job.id;
   const finish=async(error='')=>{
     await store.transaction(path,row=>{
       if(!getJob(row))return row;
+      if(!error)clearAttempt(row,job);
+      const message=error&&retryState(row,job,now)==='stopped'?stopped:error;
       return {...row,lastPage:now,pageJobs:list(row.pageJobs).filter(j=>j.token!==job.token),
-        pageError:error?clean(job.title+' · '+error,240):row.pageError?.startsWith(job.title+' · ')?'':row.pageError||''};
+        pageError:message?clean(job.title+' · '+message,240):row.pageError?.startsWith(job.title+' · ')?'':row.pageError||''};
     });
     return {ok:!error};
   };
-  if(b.error)return finish(clean(b.error,180));
   if(!job.previous&&await store.get(history))return finish();
   if([b.folder,job.parent,job.sub].filter(Boolean).some(k=>reserved(cfg,k)))return finish('Thư mục không hợp lệ.');
+  if(b.error)return finish(clean(b.error,180));
+  // A previous catalog write may have succeeded just before history was saved.
+  const mediaId='med_'+await contentVersion([classId,job.id]);
+  const existing=job.previous||prior?.renderAttempts?.['f_'+job.id]?
+    list(await store.get('catalog/media')):[];
+  const linked=m=>m.id===job.previous&&classLink(m,classId)&&sourceId(m.url)===job.id;
+  if(job.previous&&!existing.some(linked))return finish();
+  if(!job.previous&&existing.some(m=>m.id===mediaId)){
+    await store.put(history,true);
+    return finish();
+  }
+  await reserveRender(store,path,job,now,getJob);
   let pages;
   try{pages=await render(store,b.pdf);}
   catch{return finish('Chưa tạo được bản đọc. Kiểm tra định dạng, kích thước và số trang.');}
   const current=await store.request('catalog'),catalog=current.value||{};
   const media=list(catalog.media),sessions=list(catalog.sessions);
-  const mediaId='med_'+await contentVersion([classId,job.id]);
   if(!list(catalog.classes).some(c=>String(c.id)===classId))return finish('Lớp đã bị xóa.');
   const stamp=new Date(now).toISOString();
   let draft,index=-1;
   if(job.previous){
     // Replace only the still-matching link. Preserve teacher edits and session placement.
-    index=media.findIndex(m=>m.id===job.previous&&classLink(m,classId)&&sourceId(m.url)===job.id);
+    index=media.findIndex(linked);
     if(index<0)return finish();
     draft=media[index];
   }else{

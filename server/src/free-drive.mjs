@@ -2,6 +2,8 @@ import {fileRole,treeStatus,treeTask,reviewTree,processTree} from './free-tree.m
 import {requireValue,id,text,list,object} from './domain.mjs';
 import {fileTitle,groups,storeFile,normalizeGroup,detectHsg,cleanTags} from './free-library.mjs';
 
+import {reserveRender,retryState,clearAttempt,revision,stopped} from './render-guard.mjs';
+
 const sourcePath='drive/freeSource';
 const uuid=()=>crypto.randomUUID();
 const folderId=x=>typeof x==='string'&&/^[\w-]{10,180}$/.test(x);
@@ -22,7 +24,7 @@ export async function configureFree(store,body,cfg,owner,primary=false){
   if(['choose','approve','preview'].includes(body.action))return reviewTree(store,body,current);
   if(body.action==='status')return {connected,treeAvailable:primary,treeReady:primary&&connected&&!!cfg.freeTree,
     review:current?.tree?await treeStatus(store,current,body.revision):null,ready:connected&&!!cfg.freeReader,lastSeen:cfg?.lastSeen||0,
-    source:current?{...current,group:normalizeGroup(current.group),pending:undefined}:null};
+    source:current?{...current,group:normalizeGroup(current.group),pending:undefined,renderAttempts:undefined}:null};
   requireValue(['save','scan','remove'].includes(body.action));
   const version=uuid();
   if(body.action!=='remove')requireValue(connected&&cfg.freeReader,'Cập nhật Apps Script Google Drive trước khi đồng bộ.',409);
@@ -36,7 +38,7 @@ export async function configureFree(store,body,cfg,owner,primary=false){
     if(body.action==='remove')return null;
     if(body.action==='scan'){
       requireValue(old,'Chưa kết nối thư mục.');
-      return {...old,version,due:0,pending:null,error:'',scanning:false};
+      return {...old,version,due:0,pending:null,renderAttempts:null,failedId:null,error:'',scanning:false};
     }
     return {folder:body.folder,version,tags:cleanTags(body.tags===undefined&&old?.folder===body.folder?old.tags:body.tags),group:normalizeGroup(body.group),published:body.tree?false:body.published,allowDownload:body.allowDownload,
       tree:body.tree===true,shared:body.tree===true&&body.shared===true,
@@ -95,26 +97,34 @@ export async function processFree(store,b,cfg,now,render=renderDrivePDF,env={}){
     requireValue(Array.isArray(b.files)&&b.files.length<=1500&&b.files.every(validFile));
     const seen=await store.get('drive/freeIndex')||{};
     const files=b.files.filter(f=>!isAnswer(f.name)&&!seen['f_'+f.id]);
-    // Rotate past a failed file so a corrupt PDF cannot block the folder.
-    const file=files.find(f=>f.id!==source.pending?.id&&f.id!==source.failedId)||files[0];
-    const pending=file?{id:file.id,name:file.name,type:file.type}:null;
-    await update({pending,lastScan:now,due:now+(file?60000:300000),remaining:files.length,error:''});
+    // A single failed file used to fall through to files[0] on every scan.
+    const ready=files.filter(f=>retryState(source,f,now)==='ready');
+    const file=ready.find(f=>f.id!==source.pending?.id&&f.id!==source.failedId)||ready[0];
+    const blocked=files.find(f=>retryState(source,f,now)==='stopped');
+    const pending=file?{id:file.id,name:file.name,type:file.type,...(revision(file)?{rev:revision(file)}:{})}:null;
+    await update({pending,lastScan:now,due:now+(file?60000:300000),remaining:files.length,
+      error:blocked?blocked.name.slice(0,100)+' · '+stopped:(!file&&files.length?'Đang chờ thử lại tệp lỗi.':'')});
     return {file:pending};
   }
   const f=source.pending;
   requireValue(b.op==='freeFile'&&f&&f.id===b.file&&validFile(f),'Tệp không nằm trong đợt đồng bộ.',409);
   const key='drive/freeIndex/f_'+f.id;
   const prior=await store.get(key);if(prior)return {ok:true};
+  await reserveRender(store,sourcePath,f,now,row=>row.version===source.version&&
+    row.pending?.id===f.id&&revision(row.pending)===revision(f));
   const pages=await render(store,f.type==='pdf'?b.data:b.converted);
   const main=await storeFile(store,{type:f.type,name:f.name,data:b.data,pages});
   const active=await store.get(sourcePath);
-  requireValue(active?.version===source.version&&active.pending?.id===f.id,'Nguồn đã thay đổi.',409);
+  requireValue(active?.version===source.version&&active.pending?.id===f.id&&revision(active.pending)===revision(f),'Nguồn đã thay đổi.',409);
   const code='free_'+uuid();
   // Index and publication share a single atomic update. There is one connector under the script lock.
   const row={code,main,tags:source.tags||[],title:fileTitle(f.name),kind:'essay',group:detectHsg(f.name,source.group)||normalizeGroup(source.group),description:'',preview:'',
     version:uuid(),published:source.published,allowDownload:source.allowDownload,updatedAt:now};
   await store.patch('',{[key]:code,['freeLibrary/'+code]:row});
-  await update({lastScan:now,error:'',pending:null,failedId:null,remaining:Math.max(0,source.remaining-1),
-    added:(source.added||0)+1,due:now+(source.remaining>1?0:300000)});
+  await store.transaction(sourcePath,row=>{
+    if(row?.version!==source.version||row.pending?.id!==f.id||revision(row.pending)!==revision(f))return row;
+    return {...clearAttempt(row,f),lastScan:now,error:'',pending:null,failedId:null,
+      remaining:Math.max(0,row.remaining-1),added:(row.added||0)+1,due:now+(row.remaining>1?0:300000)};
+  });
   return {ok:true};
 }

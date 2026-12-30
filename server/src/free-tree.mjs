@@ -262,6 +262,16 @@ export async function processTree(store,b,src,cfg,now,render,env){
   let asset,error;
   if(b.op==='freeTreeFile'){
     requireValue(f.rev===b.rev,conflict,409);
+    // A second delivery of the same token must not start a parallel render.
+    // Limit the lease to the job and allow recovery after a disconnected client.
+    const lease=uuid();
+    const locked=await store.transaction(path+'/rows/r_'+id(b.treeKey),pending=>{
+      requireValue(pending?.token===b.token&&pending.phase==='queued',conflict,409);
+      if(pending.renderToken===b.token&&pending.renderUntil>now)return pending;
+      return {...pending,renderToken:b.token,renderUntil:now+180000,lease};
+    });
+    // A 409 would make Apps Script report failure for the active job.
+    if(locked.lease!==lease)return {file:null};
     const pages=await render(store,f.type==='pdf'?b.data:b.converted);
     asset=await storeFile(store,{...f,data:b.data,pages});
     if(pages.containsKey)asset.containsKey=true;
@@ -274,6 +284,7 @@ export async function processTree(store,b,src,cfg,now,render,env){
       lookup(r,b.file).asset=asset;
       r.phase=jobFor(r)?'queued':'ready';
     }else{r.error=error;r.phase='error';}
+    delete r.renderToken;delete r.renderUntil;delete r.lease;
     r.token=uuid();s.revision=uuid();return s;
   });
   return {file:next(updated)};
