@@ -3,17 +3,33 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+// Draw the sparks once at build time. Only the two bursts move in the browser.
+function sparkRing(count, radius) {
+  return Array.from({ length: count }, (_, i) => {
+    const angle = i * 2 * Math.PI / count;
+    const point = r => [Math.cos(angle), Math.sin(angle)].map(n => Math.round(n * r)).join(' ');
+    return `M${point(radius - 17)}L${point(radius - (i % 3) * 2)}`;
+  }).join('');
+}
+
 module.exports = function decorateHome(html, emitAsset) {
   const asset = (file, ext) => emitAsset(fs.readFileSync(path.join(__dirname, file)), ext);
   const art = asset('tet-dao.webp', 'webp');
   const style = asset('tet.css', 'css');
   const script = asset('tet.js', 'js');
-  const tree = `<button type="button" class="tet-tree" aria-haspopup="dialog" aria-controls="tetGift" data-startup-gate disabled>
+  const burst = `<span class="tet-firework">
+    <svg viewBox="-50 -50 100 100" fill="none" stroke-linecap="round" stroke-width="1.6">
+      <path d="${sparkRing(20, 47)}" stroke="currentColor" stroke-dasharray="1 4 6 4 2"/>
+      <path d="${sparkRing(13, 31)}" stroke="#fff1bc" stroke-dasharray="6 4 1 4 2"/>
+    </svg>
+  </span>`;
+  const tree = (fireworks = '') => `<button type="button" class="tet-tree" aria-haspopup="dialog" aria-controls="tetGift" data-startup-gate disabled>
   <span class="tet-scene" aria-hidden="true">
+    ${fireworks}
     <img src="${art}" width="980" height="735" alt="" decoding="async">
     <span class="tet-petals"><i></i><i></i><i></i><i></i><i></i><i></i></span>
   </span>
-  <span class="tet-open"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M5 5q7 8 14 0"/><circle cx="12" cy="10" r="2" fill="#ffe394"/><path d="M9 18h6"/></svg>Mở lì xì</span>
+  <span class="tet-open cta-social-btn"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M5 6q7 8 14 0M10 17h4"/></svg>Mở lì xì</span>
 </button>`;
   const dialog = `<dialog id="tetGift" aria-labelledby="tetTitle" aria-describedby="tetWish" lang="vi">
   <div class="tet-letter">
@@ -36,11 +52,11 @@ module.exports = function decorateHome(html, emitAsset) {
     .replace('<div class="landing-snow" aria-hidden="true"></div>', '<div class="tet-intro">')
     .replace(/<span class="landing-pill-badge">[\s\S]*?<\/span>/,
       '<span class="landing-pill-badge">Xuân Đinh Mùi 2027</span>')
-    .replace('<div class="landing-bottom-line">', `</div>${tree}<div class="landing-bottom-line">`)
+    .replace('<div class="landing-bottom-line">', `</div>${tree(burst + burst)}<div class="landing-bottom-line">`)
     .replace('<span class="eyebrow">BioBling Learning Management System</span>',
       '<span class="eyebrow">Xuân Đinh Mùi 2027</span>')
     .replace('<h1>Ứng Dụng Quản Lí Học Sinh</h1>', '<h1>Khai xuân cùng BioBling</h1>')
-    .replace(/<div class="hero-art" aria-hidden="true">[\s\S]*?<\/div>/, tree)
+    .replace(/<div class="hero-art" aria-hidden="true">[\s\S]*?<\/div>/, tree())
     .replace('</body>', `${dialog}<script src="${script}"></script></body>`);
   if (!page.includes('class="tet-intro"') || (page.match(/class="tet-tree"/g) || []).length !== 2 ||
       !page.includes('id="tetGift"')) throw Error('Check seasonal home markup');
