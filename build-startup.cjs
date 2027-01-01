@@ -61,5 +61,6 @@ module.exports = async function optimizeStartup(html, out, emitAsset) {
   const stylesheet = cdn + '/css/all.min.css';
   if (!html.includes(stylesheet)) throw Error('Check the Font Awesome source and package versions');
   const [mark, sheet] = await Promise.all([logo(emitAsset), icons(html, out, emitAsset)]);
+  html = require('./tet-theme.cjs')(html, emitAsset);
   return html.replaceAll('"favicon.png"', '"' + mark + '"').replace(stylesheet, sheet);
 };
