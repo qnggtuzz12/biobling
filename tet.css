@@ -37,11 +37,11 @@
 #authOverlay .landing-hero .kinetic-typewriter-line { color:#fff4db; }
 #authOverlay .landing-phrases::before { background:#ffadaa; box-shadow:0 0 0 4px #ffc2b41a; }
 #authOverlay .bb-home-cta .bb-home-primary,
-:is(#authOverlay,#dashboard) .tet-open {
+#authOverlay .tet-open {
   background:#ffda8e; border-color:#ffe6b6; color:#38260b;
 }
 #authOverlay .bb-home-cta .bb-home-primary:hover,
-:is(#authOverlay,#dashboard) .tet-tree:enabled:hover .tet-open { background:#ffe8b8; }
+#authOverlay .tet-tree:enabled:hover .tet-open { background:#ffe8b8; }
 #authOverlay .bb-home-cta .bb-home-enter strong { color:#ffdc94; }
 #authOverlay .landing-bottom-line {grid-column:1/-1;margin-top:24px;padding-top:14px;border-color:#edcf933d}
 #authOverlay .bb-home-library { background:#fbf8ee; border-color:#e7dcc4; }
@@ -68,7 +68,7 @@
   background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 500 360' fill='none' stroke='%23ffdb82' stroke-opacity='.63' stroke-width='1.1' stroke-linecap='round'%3E%3Cpath d='M4 228h120a8 8 0 1 0 0-16h-22a20 20 0 0 0-39-2 12 12 0 0 0-22 7H20m36 0h42m-80 20h36m374-25h49m-93 9h107m-95 8h67a6 6 0 0 1 0 12h-28m-60-20a13 13 0 0 1 17-12 17 17 0 0 1 33-5m-15 45h14M15 66h81m-61-8h42m-15 16h55m-52 0a5 5 0 0 0 0 10h12'/%3E%3Cpath stroke='none' fill='%23ffda80' d='M310 37q1 7 7 8-6 1-7 8-1-7-7-8 6-1 7-8M118 87q1 5 5 6-4 1-5 6-1-5-5-6 4-1 5-6M199 185q1 5 5 6-4 1-5 6-1-5-5-6 4-1 5-6'/%3E%3C/svg%3E") center/contain no-repeat;
 }
 .tet-scene img { display:block; width:100%; height:auto; }
-:is(#authOverlay,#dashboard) .tet-open {
+#authOverlay .tet-open {
   gap:6px; min-height:44px; padding:9px 17px; border-radius:9px;
   font-size:13px; font-weight:700; white-space:nowrap;
 }
@@ -128,8 +128,7 @@
 
 #dashboard .hero { gap:14px; padding-block:18px; }
 #dashboard .hero .eyebrow { color:#fff0be; font-size:11px; }
-#dashboard .tet-tree { width:clamp(155px,18vw,212px); gap:6px; flex:none; z-index:1; }
-#dashboard .tet-petals { display:none; }
+#dashboard .tet-scene { width:clamp(155px,18vw,212px); flex:none; z-index:1; align-self:center; }
 #dashboard .tet-scene::before { border-width:1px; }
 
 /* Small paired scrolls hang from the top edge. Leave the text its own space. */
@@ -191,13 +190,11 @@
   #dashboard .hero h1 { font-size:20px; margin:6px 0; }
   #dashboard .hero .eyebrow { font-size:10px; letter-spacing:.06em; gap:5px; }
   #dashboard .hero .eyebrow::before { width:17px; height:17px; }
-  #dashboard .tet-tree { width:100%; }
-  #dashboard .tet-open { padding:6px 12px; gap:4px; }
+  #dashboard .tet-scene { width:100%; }
 }
 @media(max-width:360px) {
   #dashboard .hero { grid-template-columns:1fr; }
-  #dashboard .tet-tree { display:flex; gap:12px; align-items:center; justify-content:center; }
-  #dashboard .tet-scene { width:108px; }
+  #dashboard .tet-scene { width:108px; justify-self:center; }
 }
 
 /* The wish is visible immediately. Answering the riddle is optional. */
@@ -245,7 +242,7 @@ body:has(#tetGift[open]), body:has(#tetGift[open]) #authOverlay { overflow:hidde
 #tetGift button:focus-visible { outline:3px solid #197358; outline-offset:2px; }
 #tetGift .tet-close:focus-visible { outline-color:#fff3ce; }
 @media print {
-  .tet-tree, #tetGift { display:none; }
+  .tet-tree, #dashboard .tet-scene, #tetGift { display:none; }
   #dashboard :is(.stat,.card)::before, #dashboard :is(.stat,.card)::after { display:none; }
   #dashboard .stat, #dashboardAssignmentsContainer .card-top { padding-right:0; }
 }
