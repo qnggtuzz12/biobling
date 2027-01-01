@@ -3897,6 +3897,12 @@
             <span><i class="legend-done" aria-hidden="true"></i>Đã làm</span>
             <span><i class="legend-marked" aria-hidden="true"></i>Xem lại</span>
           </div>
+          <div class="exam-review-controls" aria-label="Kết quả từng câu">
+            <span class="review-right">✓ Đúng</span>
+            <span class="review-wrong">✕ Sai</span>
+            <span class="review-empty">– Còn trống</span>
+            <button id="examWrongOnly" type="button" aria-pressed="false" aria-controls="examQuestionGroups liveAnswerSheetList" onclick="setExamWrongOnly(this.getAttribute('aria-pressed') !== 'true')">Chỉ câu sai</button>
+          </div>
           <p class="exam-question-hint">Bấm số để tới câu. Bấm cờ cạnh câu để đánh dấu.</p>
           <div id="examQuestionGroups" class="custom-scrollbar"></div>
         </details>
@@ -5445,6 +5451,7 @@
 
       const reviewExam = {
         ...exam,
+        submissionId: submission.id,
         feedback: submission.feedback || null,
         corrections: submission.corrections || null,
         ...(submission.questionStructure || {}),
@@ -6857,7 +6864,14 @@
       isAdminEditingExamKeys = false;
       examDraftCompleted = !!reviewOnly;
       examMarkedQuestions=normalizeExamMarks(reviewOnly?null:restoredDraft?.markedQuestions);
-      const navigator=document.getElementById('examQuestionNavigator');if(navigator){navigator.open=true;const hint=navigator.querySelector('.exam-question-hint');if(hint)hint.textContent=reviewOnly?'Bấm số để tới câu và xem lại bài làm.':'Bấm số để tới câu. Bấm cờ cạnh câu để đánh dấu.';}
+      const navigator = document.getElementById('examQuestionNavigator');
+      if (navigator) {
+        navigator.open = true;
+        const hint = navigator.querySelector('.exam-question-hint');
+        if (hint) hint.textContent = !reviewOnly ? 'Bấm số để tới câu. Bấm cờ cạnh câu để đánh dấu.'
+          : exam.answersHidden && !exam.feedback ? 'Bài này chưa có kết quả chấm từng câu.'
+          : 'Bấm số để xem lại câu hỏi.';
+      }
       document.getElementById('liveExamModal').classList.toggle('is-taking',!reviewOnly);
       const absenceNotice=document.getElementById('examAbsenceNotice');if(absenceNotice)absenceNotice.hidden=!!reviewOnly;
 
@@ -6927,7 +6941,7 @@
         },15000);
       } else {
         stopExamDraftHeartbeat();
-        showExamDraftStatus(isLiveSpectatorMode ? 'Đang theo dõi bài làm trực tiếp' : (exam.feedback || !exam.answersHidden ? 'Xem lại từng câu: ✓ Đúng · ✕ Sai · ⚪ Chưa làm' : 'Bài cũ chưa có dữ liệu chấm chi tiết từng câu.'));
+        showExamDraftStatus('');
       }
 
       renderLiveExamAnswerSheet();
@@ -7069,14 +7083,10 @@
 
     function renderLiveExamAnswerSheet(changed=null) {
       const feedback = activeExam?.feedback;
-      const correctionLabel=(part,q,sub)=>{
-        const value=sub?activeExam?.corrections?.[part]?.[q]?.[sub]:activeExam?.corrections?.[part]?.[q];
-        if(value===undefined||value===null)return '';
-        const label=part==='tf'?(value==='Đ'?'Đúng':'Sai'):String(value);
-        return '<span class="review-correction">Đáp án đúng: <strong>'+escapeHTML(label)+'</strong></span>';
-      };
       const revealKeys = isLiveReviewMode && !activeExam?.answersHidden;
       const showCorrectAnswers = isLiveReviewMode && (revealKeys || !!feedback);
+      const reviewResults = showCorrectAnswers && !isLiveSpectatorMode && !isAdminEditingExamKeys
+        && (feedback || activeExam.submissionId) ? new Map() : null;
       // Firebase omits empty maps; an unanswered section is valid, including old attempts.
       studentLiveAnswers = {mcq:{...(studentLiveAnswers?.mcq || {})},tf:{...(studentLiveAnswers?.tf || {})},sa:{...(studentLiveAnswers?.sa || {})}};
       const container = document.getElementById('liveAnswerSheetList');
@@ -7090,7 +7100,9 @@
         repainted.push([part,q]);
         return true;
       };
-      function placeRow(list,row){
+      function placeRow(list,row) {
+        const result = reviewResults?.get(row.id);
+        if (result) row.dataset.review = result.status;
         if(!changed)list.appendChild(row);
         else document.getElementById(row.id)?.replaceWith(row);
       }
@@ -7114,6 +7126,48 @@
       let reviewWrongCount = 0;
       let reviewBlankCount = 0;
 
+      // Use the same verdict for the answer, totals and navigator. A hidden key is
+      // only a placeholder. Learners receive corrections with the graded receipt.
+      function reviewAnswer(part, q, sub) {
+        if (!showCorrectAnswers) return {};
+        const read = values => sub ? values?.[q]?.[sub] : values?.[q];
+        const pick = read(studentLiveAnswers[part]);
+        const key = revealKeys ? read(activeExam[part+'Keys']) : undefined;
+        let status = read(feedback?.[part]);
+        if (!status && key != null && key !== '') {
+          const matches = part === 'sa' ? normalizeShortExamAnswer(pick) === normalizeShortExamAnswer(key) : pick === key;
+          status = !String(pick ?? '').trim() ? 'blank' : matches ? 'correct' : 'wrong';
+        }
+        if (status === 'correct') reviewCorrectCount++;
+        else if (status === 'wrong') reviewWrongCount++;
+        else if (status === 'blank') reviewBlankCount++;
+        else return {};
+
+        const correct = key || (status === 'correct' ? pick : read(activeExam.corrections?.[part]));
+        const label = part === 'tf' ? ({'Đ':'Đúng', S:'Sai'})[correct] : correct;
+        const correction = status === 'wrong' && label != null && label !== ''
+          ? '<span class="review-correction">Đáp án đúng: <strong>'+escapeHTML(label)+'</strong></span>' : '';
+
+        if (reviewResults) {
+          const id = examQuestionTargetId(part,q);
+          if (part === 'tf') {
+            const result = reviewResults.get(id) || {wrong:[], blank:[]};
+            if (status === 'wrong') result.wrong.push(sub);
+            if (status === 'blank') result.blank.push(sub);
+            // A wrong statement takes priority even if other statements are blank.
+            result.status = result.wrong.length ? 'wrong' : result.blank.length ? 'blank' : 'correct';
+            reviewResults.set(id,result);
+          } else reviewResults.set(id,{status});
+        }
+        return {status, correct, correction};
+      }
+
+      function reviewChoiceStyle(review, option, selected) {
+        if (review.correct === option) return "background:#dcfce7; color:#14532d; border:1px solid #4ba16d; font-weight:700;";
+        if (selected) return "background:#fee2e2; color:#991b1b; border:1px solid #e78383; font-weight:700;";
+        return "color:#52645a; border:1px solid #cbd5e1; background:#fff;";
+      }
+
       // 1. MCQ
       if (Object.keys(mcqKeys).length > 0) {
         const wrap1 = document.createElement('div');
@@ -7124,44 +7178,36 @@
 
         Object.keys(mcqKeys).sort((a,b)=>Number(a)-Number(b)).forEach(q => {
           const userPick = studentLiveAnswers.mcq[q] || null;
-          const isUnanswered = !userPick;
-          const isQuestionCorrect = feedback ? feedback.mcq?.[q] === 'correct' : userPick === mcqKeys[q];
-
-          if (showCorrectAnswers) {
-            if (isUnanswered) reviewBlankCount++;
-            else if (isQuestionCorrect) reviewCorrectCount++;
-            else reviewWrongCount++;
-          }
+          const review = reviewAnswer('mcq',q);
+          const isUnanswered = review.status === 'blank';
+          const isQuestionCorrect = review.status === 'correct';
 
           if(!needsRow('mcq',q))return;
           const row = document.createElement('div');
-          const rowBorder = showCorrectAnswers
+          const rowBorder = review.status
             ? (isUnanswered ? '#fdba74' : (isQuestionCorrect ? '#bbf7d0' : '#fecaca'))
             : '#e2e8f0';
           const rowBg = showCorrectAnswers && isUnanswered ? '#fffaf5' : '#f8fafc';
           row.style.cssText = `display:flex; justify-content:space-between; align-items:center; background:${rowBg}; border:1px solid ${rowBorder}; border-radius:8px; padding:6px 10px; font-size:12px; gap:6px; flex-wrap:wrap;`;
           
           let statusBadge = '';
-          if (showCorrectAnswers) {
+          if (review.status) {
             if (isUnanswered) {
               statusBadge = `<span class="unanswered-pill" title="Câu này học sinh bỏ trống chưa chọn đáp án">⚪ Chưa làm</span>`;
             } else if (isQuestionCorrect) {
               statusBadge = `<span class="correct-pill">✓ Đúng</span>`;
             } else {
-              statusBadge = `<span class="wrong-pill">✕ Sai (Chọn ${escapeHTML(userPick)})</span>${correctionLabel('mcq',q)}`;
+              statusBadge = `<span class="wrong-pill">✕ Sai (chọn ${escapeHTML(userPick)})</span>${review.correction}`;
             }
           }
 
           let btns = '';
           ['A', 'B', 'C', 'D'].forEach(opt => {
             const isSelected = userPick === opt;
-            const isCorrect = mcqKeys[q] === opt;
 
             let st = "width:28px; height:28px; border-radius:50%; font-weight:700; border:1px solid #cbd5e1; display:inline-flex; align-items:center; justify-content:center; font-size:12px; margin-left:3px; transition:0.15s; cursor:pointer;";
-            if (revealKeys || isAdminEditingExamKeys) {
-              if (isCorrect) st += "background:#16a34a; color:#fff; border-color:#16a34a; box-shadow:0 0 0 2px rgba(22,163,74,.25);";
-              else if (isSelected && !isCorrect) st += "background:#dc2626; color:#fff; border-color:#dc2626;";
-              else st += "color:#94a3b8; background:#fff;";
+            if (review.status || isAdminEditingExamKeys) {
+              st += reviewChoiceStyle(review,opt,isSelected);
             } else {
               if (isSelected) st += "background:#2563eb; color:#fff; border-color:#2563eb;";
               else st += "background:#fff; color:#475569;";
@@ -7202,31 +7248,22 @@
           let subRows = '';
           ['a', 'b', 'c', 'd'].forEach(sub => {
             const userPick = (studentLiveAnswers.tf[q] && studentLiveAnswers.tf[q][sub]) || null;
-            const correctPick = tfKeys[q] ? tfKeys[q][sub] : null;
-            const isSubBlank = !userPick;
-            const isSubCorrect = feedback ? feedback.tf?.[q]?.[sub] === 'correct' : userPick === correctPick;
-
-            if (showCorrectAnswers) {
-              if (isSubBlank) { reviewBlankCount++; blankSubsInQ++; }
-              else if (isSubCorrect) reviewCorrectCount++;
-              else reviewWrongCount++;
-            }
+            const review = reviewAnswer('tf',q,sub);
+            const isSubBlank = review.status === 'blank';
+            const isSubCorrect = review.status === 'correct';
+            if (isSubBlank) blankSubsInQ++;
 
             if(!redraw)return;
             let subBadge = '';
-            if (showCorrectAnswers) {
+            if (review.status) {
               if (isSubBlank) subBadge = `<span class="unanswered-pill" style="font-size:9.5px;padding:1px 6px;">⚪ Chưa làm</span>`;
               else if (isSubCorrect) subBadge = `<span class="correct-pill" style="font-size:9.5px;padding:1px 6px;">✓ Đúng</span>`;
-              else subBadge = `<span class="wrong-pill" style="font-size:9.5px;padding:1px 6px;">✕ Sai</span>${correctionLabel('tf',q,sub)}`;
+              else subBadge = `<span class="wrong-pill" style="font-size:9.5px;padding:1px 6px;">✕ Sai</span>${review.correction}`;
             }
 
             const getStyle = (val) => {
               const sel = userPick === val;
-              if (revealKeys || isAdminEditingExamKeys) {
-                if (correctPick === val) return "background:#16a34a; color:#fff; border-color:#16a34a; font-weight:700;";
-                if (sel && correctPick !== val) return "background:#dc2626; color:#fff; border-color:#dc2626; font-weight:700;";
-                return "color:#94a3b8; border-color:#e2e8f0; background:#fff;";
-              }
+              if (review.status || isAdminEditingExamKeys) return reviewChoiceStyle(review,val,sel);
               return sel ? "background:#16a34a; color:#fff; font-weight:700; border:1px solid #16a34a;" : "background:#fff; color:#334155; border:1px solid #cbd5e1;";
             };
 
@@ -7235,8 +7272,8 @@
             const disabledAttr = (isLiveReviewMode && !isAdminEditingExamKeys) ? 'disabled' : '';
 
             subRows += `
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-top:5px; padding:3px 6px; border-radius:6px; background:${showCorrectAnswers && isSubBlank ? '#fff7ed' : 'transparent'};">
-                <div style="display:flex;align-items:center;gap:6px;">
+              <div style="display:flex; flex-wrap:wrap; gap:5px; justify-content:space-between; align-items:center; margin-top:5px; padding:3px 6px; border-radius:6px; background:${showCorrectAnswers && isSubBlank ? '#fff7ed' : 'transparent'};">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">
                   <span style="font-weight:700; color:#475569;">Ý (${sub})</span>
                   ${subBadge}
                 </div>
@@ -7249,9 +7286,10 @@
           });
 
           if(!redraw)return;
-          const qHeaderBadge = (showCorrectAnswers && blankSubsInQ === 4)
-            ? `<span class="unanswered-pill">⚪ Bỏ trống cả câu</span>`
-            : '';
+          const wrongSubs = reviewResults?.get(examQuestionTargetId('tf',q))?.wrong;
+          const qHeaderBadge = wrongSubs?.length
+            ? `<span class="wrong-pill">✕ Sai ý ${wrongSubs.join(', ')}</span>`
+            : blankSubsInQ === 4 ? '<span class="unanswered-pill">Bỏ trống cả câu</span>' : '';
 
           card.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:4px;"><strong style="color:#1e293b;">Câu ${q} (Đ/S):</strong>${qHeaderBadge}</div>${subRows}`;
           card.id = examQuestionTargetId('tf', q);
@@ -7272,34 +7310,29 @@
         list3.style.gap = "6px";
 
         Object.keys(saKeys).sort((a,b)=>Number(a)-Number(b)).forEach(q => {
-          const val = studentLiveAnswers.sa[q] || "";
-          const isBlank = String(val).trim() === "";
+          const val = studentLiveAnswers.sa[q] ?? "";
+          const review = reviewAnswer('sa',q);
+          const isBlank = review.status === 'blank';
+          const isCorrect = review.status === 'correct';
           const correctVal = saKeys[q];
-          const isCorrect = feedback ? feedback.sa?.[q] === 'correct' : !isBlank && (normalizeShortExamAnswer(val) === normalizeShortExamAnswer(correctVal));
-
-          if (showCorrectAnswers) {
-            if (isBlank) reviewBlankCount++;
-            else if (isCorrect) reviewCorrectCount++;
-            else reviewWrongCount++;
-          }
 
           if(!needsRow('sa',q))return;
           const card = document.createElement('div');
-          const borderCol = showCorrectAnswers
+          const borderCol = review.status
             ? (isBlank ? '#fdba74' : (isCorrect ? '#bbf7d0' : '#fecaca'))
             : '#e2e8f0';
           const bgCol = showCorrectAnswers && isBlank ? '#fffaf5' : '#f8fafc';
           card.style.cssText = `background:${bgCol}; border:1px solid ${borderCol}; border-radius:8px; padding:7px 10px; font-size:12px; display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;`;
 
           let statusBadge = '';
-          if (showCorrectAnswers) {
+          if (review.status) {
             if (isBlank) statusBadge = `<span class="unanswered-pill">⚪ Chưa làm</span>`;
             else if (isCorrect) statusBadge = `<span class="correct-pill">✓ Đúng</span>`;
-            else statusBadge = `<span class="wrong-pill">✕ Sai</span>${correctionLabel('sa',q)}`;
+            else statusBadge = `<span class="wrong-pill">✕ Sai</span>${review.correction}`;
           }
 
           let inputSt = "border:1px solid #cbd5e1; border-radius:6px; padding:4px 8px; font-size:12px; font-family:monospace; width:105px; outline:none; ";
-          if (showCorrectAnswers) {
+          if (review.status) {
             if (isBlank) inputSt += "background:#fff7ed; border-color:#fdba74; color:#c2410c; font-style:italic;";
             else if (isCorrect) inputSt += "background:#dcfce7; border-color:#22c55e; color:#15803d; font-weight:700;";
             else inputSt += "background:#fee2e2; border-color:#ef4444; color:#991b1b; text-decoration:line-through;";
@@ -7319,7 +7352,7 @@
             rightControlHtml = `
               <div style="display:flex; align-items:center; gap:6px;">
                 <input type="text" maxlength="300" value="${escapeHTML(displayVal)}" ${isLiveReviewMode ? 'disabled' : ''} aria-label="Đáp án câu ${q}, phần trả lời ngắn" oninput="pickLiveSaAnswer('${q}', this.value)" style="${inputSt}" placeholder="Đáp án...">
-                ${revealKeys ? `<span style="font-size:11px; font-weight:800; color:#15803d; font-family:monospace; background:#dcfce7; padding:2px 6px; border-radius:5px;">Đ/A: ${escapeHTML(correctVal)}</span>` : ''}
+                ${revealKeys && !review.correction ? `<span style="font-size:11px; font-weight:800; color:#15803d; font-family:monospace; background:#dcfce7; padding:2px 6px; border-radius:5px;">Đ/A: ${escapeHTML(correctVal)}</span>` : ''}
               </div>
             `;
           }
@@ -7341,12 +7374,13 @@
       }
 
       if (statsBanner) {
-        if (showCorrectAnswers) {
+        if (showCorrectAnswers && (reviewCorrectCount || reviewWrongCount || reviewBlankCount)) {
           statsBanner.style.display = 'flex';
           statsBanner.style.justifyContent = 'space-between';
           statsBanner.style.flexWrap = 'wrap';
           statsBanner.style.gap = '6px';
           statsBanner.innerHTML = `
+            ${Object.keys(tfKeys).length ? '<span class="review-count-note">Mỗi ý Đúng/Sai được tính riêng.</span>' : ''}
             <span style="color:#15803d;font-weight:800;">✓ Đúng: ${reviewCorrectCount}</span>
             <span style="color:#b91c1c;font-weight:800;">✕ Sai: ${reviewWrongCount}</span>
             <span style="color:#c2410c;font-weight:800;">⚪ Chưa làm (Bỏ trống): ${reviewBlankCount}</span>
@@ -7356,7 +7390,7 @@
         }
       }
 
-      if(!changed)updateLiveProgress();
+      if(!changed)updateLiveProgress(null,null,reviewResults);
       else for(const [part,q] of repainted)updateLiveProgress(part,q);
     }
 
@@ -7469,11 +7503,30 @@
       }
     }
     const questionLabels={mcq:'I · Trắc nghiệm',tf:'II · Đúng / Sai',sa:'III · Trả lời ngắn',essay:'Tự luận · Làm trên giấy'};
-    function renderExamQuestionMap(items=examQuestionItems()) {
+    function setExamWrongOnly(enabled) {
+      const panel = document.getElementById('liveExamRightPanel');
+      const filter = document.getElementById('examWrongOnly');
+      panel.classList.toggle('wrong-only',enabled);
+      filter.setAttribute('aria-pressed',String(enabled));
+      filter.textContent = enabled ? 'Xem tất cả' : 'Chỉ câu sai';
+      for (const id of ['examQuestionNavigator','examQuestionGroups','examAnswerScroll']) {
+        document.getElementById(id).scrollTop = 0;
+      }
+    }
+    function renderExamQuestionMap(items=examQuestionItems(),reviews=null) {
       const host=document.getElementById('examQuestionGroups');if(!host)return;
       const labels=questionLabels;
+      const graded = !!reviews?.size;
+      const panel = document.getElementById('liveExamRightPanel');
+      panel.classList.toggle('graded-review',graded);
+      if (graded || panel.classList.contains('wrong-only')) setExamWrongOnly(false);
+      if (graded) {
+        const wrong = [...reviews.values()].filter(result=>result.status==='wrong').length;
+        setElText('examQuestionRemaining',wrong+' câu sai');
+        document.getElementById('examWrongOnly').hidden = !wrong;
+      }
       if(activeExam?.essayNumbers?.length)items=items.concat(activeExam.essayNumbers.map(q=>({type:'essay',q,status:'paper'})));
-      const signature=JSON.stringify([activeExam?.code,items.map(({type,q})=>[type,q])]);
+      const signature=JSON.stringify([activeExam?.code,graded,items.map(({type,q})=>[type,q])]);
       if(questionMapSignature!==signature||!host.childElementCount){
         questionMapSignature=signature;const fragment=document.createDocumentFragment();
         for(const type of Object.keys(labels)){
@@ -7487,13 +7540,26 @@
         }
         host.replaceChildren(fragment);if(!items.length)host.textContent='Đề chưa có câu hỏi.';
       }
-      items.forEach(paintQuestionItem);
+      for (const item of items) {
+        const result = reviews?.get(examQuestionTargetId(item.type,item.q));
+        paintQuestionItem(item,result);
+      }
     }
-    function paintQuestionItem(item){
+    function paintQuestionItem(item,result){
         const button=document.getElementById('map-'+examQuestionTargetId(item.type,item.q));if(!button)return;
         const marked=!isLiveReviewMode&&examMarkedQuestions[item.type]?.[item.q]===true;
-        button.classList.toggle('done',item.status==='done');button.classList.toggle('partial',item.status==='partial');button.classList.toggle('marked',marked);
-        const state=item.status==='paper'?'Làm trên giấy':item.status==='done'?'Đã làm':item.status==='partial'?'Chưa xong, đã chọn '+item.count+'/4 ý':'Chưa làm';
+        button.classList.toggle('done',!result && item.status==='done');
+        button.classList.toggle('partial',!result && item.status==='partial');
+        button.classList.toggle('marked',marked);
+        let state=item.status==='paper'?'Làm trên giấy':item.status==='done'?'Đã làm':item.status==='partial'?'Chưa xong, đã chọn '+item.count+'/4 ý':'Chưa làm';
+        if (result) {
+          button.dataset.review = result.status;
+          state = {correct:'Đúng', wrong:'Sai', blank:'Bỏ trống'}[result.status];
+          if (item.type==='tf' && result.status!=='correct') {
+            state = [result.wrong.length && 'Sai ý '+result.wrong.join(', '),
+              result.blank.length && 'Bỏ trống ý '+result.blank.join(', ')].filter(Boolean).join('. ');
+          }
+        } else delete button.dataset.review;
         const description=questionLabels[item.type]+', câu '+item.q+', '+state+(marked?', đã đánh dấu':'');
         if(button.getAttribute('aria-label')!==description){button.setAttribute('aria-label',description);button.title=description;}
     }
@@ -7504,11 +7570,13 @@
       clearTimeout(questionHighlightTimer);
       highlightedQuestion?.classList.remove('question-map-target');
       highlightedQuestion=target;
-      target.classList.add('question-map-target');target.scrollIntoView({block:'nearest',behavior:'auto'});target.focus({preventScroll:true});
+      target.classList.add('question-map-target');
+      target.scrollIntoView({block:target.dataset.review ? 'start' : 'nearest',behavior:'auto'});
+      target.focus({preventScroll:true});
       questionHighlightTimer=setTimeout(()=>{target.classList.remove('question-map-target');highlightedQuestion=null;},1500);
     }
     let mapDone=0,mapTotal=0;
-    function updateLiveProgress(type,q) {
+    function updateLiveProgress(type,q,reviews=null) {
       const button=type&&document.getElementById('map-'+examQuestionTargetId(type,q));
       if(button){
         const item=questionItem(type,q);
@@ -7520,10 +7588,11 @@
         const items=examQuestionItems();
         mapTotal=items.length;
         mapDone=items.filter(x=>x.status==='done').length;
-        renderExamQuestionMap(items);
+        renderExamQuestionMap(items,reviews);
       }
       const done=mapDone;
-      setElText('liveAnsweredCount',done);setElText('examQuestionRemaining',activeExam?.essayNumbers?.length?(mapTotal?done+'/'+mapTotal+' trên web':'Làm trên giấy'):done+'/'+mapTotal);
+      setElText('liveAnsweredCount',done);
+      if(!reviews?.size)setElText('examQuestionRemaining',activeExam?.essayNumbers?.length?(mapTotal?done+'/'+mapTotal+' trên web':'Làm trên giấy'):done+'/'+mapTotal);
       const counter=document.getElementById('liveTotalCount');
       if(counter?.parentElement)counter.parentElement.hidden=!!activeExam?.essayMax&&!mapTotal;
       document.getElementById('liveProgressBar').style.width=(mapTotal?done/mapTotal*100:0)+'%';
