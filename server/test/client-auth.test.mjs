@@ -35,9 +35,12 @@ test('login help and the old host redirect point to the authorized production or
   const origin='https://biobling.id.vn';
   const readConfig=file=>JSON.parse(readFileSync(new URL(file,import.meta.url),'utf8'));
   const {redirects}=readConfig('../../vercel.json');
-  const rule=redirects.find(r=>r.has?.some(h=>h.type==='host'&&h.value==='biobling.vercel.app'));
-  assert.equal(rule.source,'/:path*');
-  assert.equal(rule.destination,origin+'/:path*');
+  // QR and hash links request "/" without a path segment.
+  for(const path of ['/','/:path*']){
+    const rule=redirects.find(r=>r.source===path);
+    assert.deepEqual(rule.has,[{type:'host',value:'biobling.vercel.app'}]);
+    assert.equal(rule.destination,origin+path);
+  }
   assert.ok(readConfig('../wrangler.jsonc').vars.ALLOWED_ORIGINS.split(',').includes(origin));
   for(const code of ['auth/popup-blocked','auth/unauthorized-domain']){
     assert.ok(api.loginError({code}).message.includes(new URL(origin).hostname));

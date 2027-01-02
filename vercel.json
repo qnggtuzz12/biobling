@@ -10,6 +10,12 @@
   "outputDirectory": "dist",
   "redirects": [
     {
+      "source": "/",
+      "has": [{ "type": "host", "value": "biobling.vercel.app" }],
+      "destination": "https://biobling.id.vn/",
+      "permanent": false
+    },
+    {
       "source": "/:path*",
       "has": [{ "type": "host", "value": "biobling.vercel.app" }],
       "destination": "https://biobling.id.vn/:path*",
