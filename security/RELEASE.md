@@ -26,7 +26,9 @@
 
 ## Operations
 
-Website: https://biobling.vercel.app/
+Website: https://biobling.id.vn/
+
+Keep the old Vercel domain attached for existing links and QR codes. The host rule in vercel.json redirects visitors to the same path on the primary domain. The Cloudflare Worker posts directly to https://biobling.id.vn/api/free-render because the renderer request must never follow a redirect. Deploy the Worker change before enabling the redirect. Keep the primary origin in both Firebase Authorized Domains and the Worker's ALLOWED_ORIGINS. Existing users may need to sign in again on the new origin.
 
 Use **Đăng nhập → Tiếp tục với Google**. Legacy passwords no longer sign into BioBling. Existing students sign in once, then a teacher confirms identity and chooses **Liên kết hồ sơ cũ** in account approvals. This preserves class membership and submission history. New students are approved and assigned to a class. Teachers use their own Google accounts; the owner grants their role.
 

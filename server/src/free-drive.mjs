@@ -68,7 +68,7 @@ export async function renderDrivePDF(store,pdf){
   const token=uuid(),path='freeRender/'+token;
   await store.put(path,{pdf,until:Date.now()+90000});
   try{
-    const res=await fetch('https://biobling.vercel.app/api/free-render',{method:'POST',redirect:'manual',
+    const res=await fetch('https://biobling.id.vn/api/free-render',{method:'POST',redirect:'manual',
       headers:{Authorization:'Bearer '+token,'X-BioBling-Review':'1'},signal:AbortSignal.timeout(85000)});
     requireValue(res.ok,'Không chuyển được tệp sang bản xem trên web.',502);
     const data=await res.text();

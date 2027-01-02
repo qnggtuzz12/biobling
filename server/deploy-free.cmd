@@ -28,7 +28,7 @@ call "%CLI%" deploy --keep-vars
 if errorlevel 1 goto fail
 node -e "const base='https://biobling-api.biobling-secure-api.workers.dev';(async()=>{for(let i=0;i<10;i++){try{const h=await(await fetch(base+'/health')).json();const l=await(await fetch(base+'/free/list')).json();if(h.freeTree&&h.freeDocuments&&h.freeLibrary&&h.driveSync&&h.wordExams&&!h.maintenance&&Array.isArray(l.items))return;}catch{}await new Promise(r=>setTimeout(r,3000));}throw Error('Could not verify the release. Check the Worker before retrying.')})()"
 if errorlevel 1 goto fail
-echo SUCCESS - BioBling Free Library is active. Reload https://biobling.vercel.app/
+echo SUCCESS - BioBling Free Library is active. Reload https://biobling.id.vn/
 pause
 exit /b 0
 :fail

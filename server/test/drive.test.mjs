@@ -442,8 +442,10 @@ test('class PDFs and DOCX publish only protected pages after paired Drive conver
   assert.deepEqual(jobs.map(j=>j.type),['pdf','docx']);
   assert.equal((await call('drive/settings')).sources[0].pageJobs,undefined);
   const image='/9j/'+'AAAA'.repeat(12);
-  t.mock.method(globalThis,'fetch',async url=>{
-    assert.equal(url,'https://biobling.vercel.app/api/free-render');
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    assert.equal(url,'https://biobling.id.vn/api/free-render');
+    assert.equal(options.method,'POST');
+    assert.equal(options.redirect,'manual');
     return new Response(image+'\nEND 1');
   });
   for(const j of jobs){

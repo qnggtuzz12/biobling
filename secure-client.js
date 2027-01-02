@@ -13,10 +13,10 @@ window.BioBling = (() => {
     const messages={
       'auth/popup-closed-by-user':'Đăng nhập chưa hoàn tất. Bạn có thể chọn lại tài khoản Google.',
       'auth/cancelled-popup-request':'Một cửa sổ đăng nhập đang mở. Hãy hoàn tất trong cửa sổ Google đó.',
-      'auth/popup-blocked':'Trình duyệt đang chặn cửa sổ Google. Cho phép cửa sổ bật lên tại biobling.vercel.app, rồi bấm đăng nhập lại. Nếu mở từ Zalo hoặc Facebook, hãy mở trang bằng Chrome, Edge hoặc Safari.',
+      'auth/popup-blocked':'Trình duyệt đang chặn cửa sổ Google. Cho phép cửa sổ bật lên tại biobling.id.vn, rồi bấm đăng nhập lại. Nếu mở từ Zalo hoặc Facebook, hãy mở trang bằng Chrome, Edge hoặc Safari.',
       'auth/web-storage-unsupported':'Trình duyệt đang chặn lưu đăng nhập. Hãy cho phép dữ liệu trang web và mở BioBling trong cửa sổ duyệt web thông thường.',
       'auth/network-request-failed':'Chưa kết nối được với Google. Kiểm tra mạng rồi thử đăng nhập lại.',
-      'auth/unauthorized-domain':'Địa chỉ website này chưa được cho phép đăng nhập. Hãy truy cập https://biobling.vercel.app.',
+      'auth/unauthorized-domain':'Địa chỉ website này chưa được cho phép đăng nhập. Hãy truy cập https://biobling.id.vn.',
       'auth/too-many-requests':'Có quá nhiều lần đăng nhập liên tiếp. Bạn đợi một lúc rồi thử lại nhé.'
     };
     return {message:messages[error?.code]||error?.userMessage||'Chưa thể đăng nhập Google. Vui lòng thử lại bằng Chrome, Edge hoặc Safari.',neutral:['auth/popup-closed-by-user','auth/cancelled-popup-request'].includes(error?.code)};

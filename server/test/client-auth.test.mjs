@@ -30,6 +30,19 @@ test('repeated clicks share one popup; cancellation can be retried and is explai
   assert.equal(notice.neutral,true);assert.match(notice.message,/chưa hoàn tất/);assert.ok(!notice.message.includes('Firebase'));
   h.auth.signInWithPopup=async()=>({user:h.user});assert.equal((await h.api.login()).user.uid,'student');
 });
+test('login help and the old host redirect point to the authorized production origin',()=>{
+  const {api}=harness();
+  const origin='https://biobling.id.vn';
+  const readConfig=file=>JSON.parse(readFileSync(new URL(file,import.meta.url),'utf8'));
+  const {redirects}=readConfig('../../vercel.json');
+  const rule=redirects.find(r=>r.has?.some(h=>h.type==='host'&&h.value==='biobling.vercel.app'));
+  assert.equal(rule.source,'/:path*');
+  assert.equal(rule.destination,origin+'/:path*');
+  assert.ok(readConfig('../wrangler.jsonc').vars.ALLOWED_ORIGINS.split(',').includes(origin));
+  for(const code of ['auth/popup-blocked','auth/unauthorized-domain']){
+    assert.ok(api.loginError({code}).message.includes(new URL(origin).hostname));
+  }
+});
 test('restored 29-day session remains valid; reopening does not reset its age',async()=>{
   for(let reopen=0;reopen<2;reopen++){const h=harness(29*86400*1000);await h.observe();assert.equal(h.signouts,0);assert.equal(h.requests.length,1);assert.equal(h.api.profile.uid,'student');}
 });
